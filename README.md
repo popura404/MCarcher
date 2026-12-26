@@ -1,12 +1,39 @@
 # 方域 MCarcher
 
-**供 AI Agent 直接调用的 Minecraft Java 1.20.1 地图设计 MCP 服务。** Codex 等客户端通过本地 stdio 读取大存档、采样地形、规划道路、设计整栋建筑与室内细节，并把修改保存为可续编工程。服务可以独立运行。需要查看、微调或复核 AI 的方案时，可以启动同一仓库里的[方域桌面编辑器](docs/桌面编辑器.md)。
+方域 MCarcher 是面向 **Minecraft Java 版 1.20.1** 的地图设计项目，提供独立 MCP 服务和桌面编辑器。独立服务通过本地 stdio 接入 Codex 等 AI 客户端，支持读取大型存档、规划道路、生成建筑和编辑选区。桌面编辑器提供俯视、三维和漫游视图，支持模型预览、局部调整和设计提案复核。
 
-[独立 MCP](docs/MCP.md) · [桌面编辑与 AI 协作](docs/桌面编辑器.md) · [区块管理与恢复](docs/区块管理.md) · [Agent 指令](skills/map-studio/SKILL.md) · [设计技能](skills/) · [Forge 施工](forge/README.md) · [性能与验证](docs/开发与构建.md)
+[MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md)
 
-## 接入独立 MCP
+[![方域桌面编辑器中的三维地图与建筑属性](docs/images/editor.png)](docs/桌面编辑器.md)
 
-需要 Node.js 22.13+ 和 npm。安装时自动构建服务。以下命令会生成使用本机绝对路径的 Codex 配置。
+## 项目功能
+
+| 模块 | 功能 |
+| --- | --- |
+| 存档与工程 | 按世界坐标定位地块，按需加载区块。在已有存档上叠加设计，保存为可续编的 `.mcs` 工程 |
+| 地形 | 采样地表高程和方块状态。导入 8 位或 16 位灰度 PNG，设置高程范围、采样方式、地表材料和水位 |
+| 道路 | 编辑路线节点、标高、车道、人行道、标线和路灯，检查纵坡、路基、挖填量与净空 |
+| 建筑 | 按楼层配置用途、立面、分区和室内陈设，生成门窗、楼梯与屋顶，检查楼层通行情况 |
+| [地图选区](docs/MCP.md#地图选区) | 预览并执行复制、移动、填充、替换和清空，支持撤销、重做与区域保护 |
+| 投影与模组 | 导入 `.schem`、`.nbt`、`.litematic` 投影，扫描 JAR、ZIP 和资源目录，读取方块名称、模型与贴图 |
+| [区块管理](docs/区块管理.md) | 查询区块索引、预览删除范围、估算磁盘占用，支持生成存档副本或备份后原地删除 |
+
+## MCP 接口
+
+| 项目 | 独立服务 | 桌面协作 |
+| --- | --- | --- |
+| 入口 | [`mcp/stdio.cjs`](mcp/stdio.cjs) | [`mcp/editor.cjs`](mcp/editor.cjs) |
+| 工具 | [23 个](mcp/tools.cjs) | [15 个](mcp/editor-tools.cjs) |
+| 工程状态 | 每个进程独立维护一份工程 | 连接桌面编辑器当前打开的工程 |
+| 方案提交 | `apply_design` 校验并写入草稿 | `submit_design` 提交待审提案，复核通过的条目进入草稿 |
+| 地图预览 | 根据方块数据生成俯视图或指定高度的切片 | 开启画面共享后读取当前视图 |
+| 工程保存 | `save_project` | 编辑器保存 |
+
+两种模式共用 `.mcs` 工程格式。独立进程与桌面编辑器的内存草稿相互隔离，跨模式续编以最近保存的工程文件为准。
+
+### 独立服务配置
+
+运行环境为 Node.js 22.13 及以上版本和 npm。`npm ci` 在安装依赖后自动构建服务。仅部署独立服务时支持 `npm ci --omit=dev`。
 
 ```sh
 git clone https://github.com/popura404/MCarcher.git
@@ -16,54 +43,67 @@ mkdir workspace
 node mcp/stdio.cjs --print-config codex --workspace workspace
 ```
 
-把输出合并到 Codex 的 `.codex/config.toml` 或用户配置。其他 stdio 客户端使用 `--print-config json`。命令只打印配置，不改动客户端设置。可把 `workspace` 换成已有的地图工作目录。
+`--print-config codex` 输出适用于 `.codex/config.toml` 的 TOML 配置，`--print-config json` 输出通用 JSON 配置。两种格式均使用本机绝对路径，仅输出配置内容，不修改客户端配置文件。
 
-MCP 客户端实际启动的命令如下。路径含空格时，将每个完整路径作为单独的参数。
+**stdio 启动命令**
 
 ```sh
 node /path/to/MCarcher/mcp/stdio.cjs --workspace /path/to/maps
 ```
 
-- **继续工程**　追加 `--project district.mcs`。也可以在连接后通过 `open_project` 切换。
-- **从现有世界开工**　追加 `--world saves/Town`，按需指定 `--dimension minecraft:overworld`。世界目录中应包含 `level.dat`。
-- **控制资源**　`--cache-mib 64` 设置解码区块缓存预算。只开放指定技能可用 `--skills street-layout,building-design`，全部禁用用 `--skills none`。
-- **最小安装**　仅运行服务可用 `npm ci --omit=dev`。源码变更后执行 `npm run build` 并重启 MCP 进程。
+| 启动选项 | 作用 |
+| --- | --- |
+| `--workspace DIR` | 限定文件访问范围。目录须已存在，工具中的文件路径相对于该目录解析 |
+| `--project district.mcs` | 加载已有工程，与 `--world` 互斥 |
+| `--world saves/Town` | 关联含 `level.dat` 的存档目录，支持通过 `--dimension minecraft:overworld` 指定维度 |
+| `--cache-mib 64` | 设置已解码区块的缓存预算，默认 64 MiB，范围 4–512 MiB |
+| `--skills street-layout,building-design` | 指定启用的技能列表，替换默认列表。`--skills none` 关闭全部技能 |
 
-## 可选桌面编辑器
+未指定工程或存档时，服务创建地面高度为 Y=64 的空白平地工程。源码更新后的构建命令为 `npm run build`，新版本在 MCP 进程重启后生效。
 
-已在根目录执行 `npm ci` 后，首次使用时安装桌面依赖。以后只需 `npm run desktop`。
+### 桌面编辑器
+
+桌面编辑器使用项目根目录的构建工具和 `desktop/` 目录的运行依赖。
 
 ```sh
 npm --prefix desktop ci
 npm run desktop
 ```
 
-在编辑器左下角打开 **MCP 连接**，选择 **开启当前工程**，将面板生成的设置交给 Codex 等客户端。桌面协作入口 `mcp/editor.cjs` 提供 15 个工具，Agent 可以读图和提交方案，人在地图上预览、逐项接受或撤销。独立入口 `mcp/stdio.cjs` 提供 23 个工具，可以直接修改和保存草稿、管理存档区块。两种方式能接续编辑同一份 `.mcs`，只有桌面协作入口连接正在编辑的内存草稿。
+后续启动命令为 `npm run desktop`。桌面协作配置位于 **MCP 连接 → 开启当前工程**，当前地图画面共享默认关闭。[桌面协作协议](docs/桌面编辑器.md#与-agent-协作)列出连接配置与提案复核流程。
 
-[![方域桌面编辑器，三维仓储区和建筑属性](docs/images/editor.png)](docs/桌面编辑器.md)
+## 独立服务的设计流程
 
-## 独立 MCP 的 AI 调用路径
-
-| 任务 | 建议调用 |
+| 阶段 | 工具与结果 |
 | --- | --- |
-| 确认世界和设计范围 | `studio_status` → `read_map`。远处地块直接给世界坐标，无需移动相机 |
-| 核对真实地形 | `read_surface` 粗采样 → `read_blocks` 查精确位置。需要俯视图或楼层剖切时再调用 `capture_view` |
-| [编辑地图选区](docs/MCP.md#地图选区) | `edit_selection` 检查模组方块与保护范围，预览复制、移动、填充、替换或清空，再按版本提交到草稿 |
-| [管理区块](docs/区块管理.md) | `inspect_chunks` 查区块索引，指定 `mode` 预览删除范围和磁盘用量。确认后用 `delete_chunks` 处理，默认保留原存档 |
-| 规划道路和建筑 | 按需读取 `design_schema`。使用 `road.add`、`building.add`、`structure.add` 或 `prefab.add`，用 `edit` 微调 |
-| 检查方案 | `inspect_road` 查坡度、挖填和路基，`inspect_building` 查楼梯、门、通道及单层平面 |
-| 高效提交 | `validate_design` 返回 `planId`，直接交给 `apply_design`。也可以单次调用 `apply_design` 完成校验和修改 |
-| 复用材料与规范 | `import_asset` 导入灰度 PNG、投影、模组资源或 Forge 目录。按需查询 `search_blocks`、`list_skills`、`read_skill` |
-| 持久化与输出 | `save_project` 保存 `.mcs`，`export_design` 输出新世界、施工包或 `.schem` 投影 |
+| 工程定位 | `studio_status` 返回工程版本和存档状态，`open_project` 加载或切换工程 |
+| 地图查询 | `read_map` 查询区域对象，`read_surface` 采样地表，`read_blocks` 读取指定坐标的方块，`capture_view` 生成 PNG |
+| 资源与设计 | `import_asset` 导入资源，`search_blocks` 查询材料，`design_schema` 返回道路、建筑、结构、投影和编辑操作的参数定义 |
+| 方案校验 | `validate_design` 试算并返回 `planId`，`apply_design` 复用试算结果或直接校验并应用整批操作 |
+| 检查与调整 | `inspect_road` 检查道路纵断面，`inspect_building` 检查建筑平面与通行，`manage_design` 管理撤销、重做和保护区 |
+| 持久化与导出 | `save_project` 保存工程，`export_design` 生成存档、投影或增量施工包 |
 
-**每个独立 MCP 进程维护一份工程。** 写操作携带最新 `revision`，每批最多 32 项设计，整批校验通过后直接进入草稿。版本冲突时重新读取受影响的对象。可用 `manage_design` 撤销、重做、保护区域或移除对象。断开前必须显式保存工程。
+每批设计最多包含 32 项操作。试算、修改、导入、保存和导出均校验当前 `revision`。版本冲突时，基于旧版本的修改不会生效。未保存的草稿随进程退出而丢失。
 
-## 独立 MCP 的数据边界
+[完整工具契约](docs/MCP.md) · [Agent 指令](skills/map-studio/SKILL.md) · [方块引擎](engine/README.md) · [存档读写](world/README.md)
 
-工作区限定文件访问范围，工具参数使用工作区相对路径。选择专用目录，避免放入无关的敏感文件。已有世界默认只读，按需载入区块。缺失区块标为未知。地图预览由方块数据生成，不截取屏幕。
+## 设计技能与建筑模板
 
-**删除区块前先退出游戏、停服并备份。** 默认在新副本中删除。独立服务只有以 `--chunk-edits in_place` 启动，才允许指定原地删除。原地操作需要 JDK 17 或更高版本，会先备份受影响的区域文件。工程撤销无法恢复区块。详见[区块管理与恢复](docs/区块管理.md)。
+[技能库](skills/)包含 15 份内置技能，其中 13 份提供可按坐标放置的模板。技能按类别和模组标签筛选，导入模组不会自动启用技能。`list_skills` 仅返回已启用技能的元数据，`read_skill` 支持按章节或模板编号读取。
 
-新世界由平地工程生成。将道路、建筑等设计应用到已有世界时，先完整备份，导出增量施工包并保存工程，再由目标游戏实例中的 [Forge 模组](forge/README.md) 检查和应用。MCP 不执行游戏命令，也不执行导入的 JAR 或技能脚本。
+[外墙凹凸](skills/facade-depth/SKILL.md)和[中国大陆千禧年建筑](skills/china-millennium/SKILL.md)默认关闭。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
 
-15 份内置技能按作者标注的分类和模组筛选，其中 13 份带可定位模板。[外墙凹凸](skills/facade-depth/SKILL.md) 和 [中国大陆千禧年建筑](skills/china-millennium/SKILL.md) 默认关闭，启用方式见[技能与材料](docs/MCP.md#技能与材料)。[千禧年建筑图册](docs/千禧年建筑.md)收录 17 套可单独预览和放置的模板，含 L 形、H 形、回字形、U 形建筑、校园、商住组团、小区、厂房、广场和双塔。目录查询仅返回元数据，正文、分节和模板按需读取。第三方模组、真实存档和模型均不随仓库分发。
+[千禧年建筑图册](docs/千禧年建筑.md)收录 17 套模板，涵盖 L 形、H 形、回字形和 U 形建筑，以及校园、住宅小区、商住组团、厂房、体育馆、城市广场和双塔。模板仅依赖原版方块，指南附有方块小镇和末日装饰的可选材料。
+
+| 校园组团 | 体育馆与广场 |
+| --- | --- |
+| [![教学楼、礼堂和球场](docs/images/millennium/campus.jpg)](docs/千禧年建筑.md#校园与居住街区) | [![拱顶体育馆和馆前广场](docs/images/millennium/civic.jpg)](docs/千禧年建筑.md#大型场馆和城市广场) |
+
+## 存档输出与数据范围
+
+- **新世界**　平地工程可直接生成新的 Java 版 1.20.1 世界目录。
+- **已有世界**　常规设计操作只更新工程草稿。增量施工包由目标游戏实例中的 [Forge 模组](forge/README.md)校验、应用和回退。`export_design` 的 `verify` 模式可核对施工记录。施工前需完整备份存档。
+- **投影**　单个对象或指定区域可导出为 `.schem`。投影导入保留方块状态，不恢复容器内容、机器数据或实体。
+- **模组资源**　静态扫描提供候选方块，实际注册信息以目标 Forge 环境导出的方块目录为准。缺失模组时保留原始方块 ID 和状态。MCP 不执行导入的 JAR 或技能脚本。仓库不分发第三方模组、模型和游戏存档。
+
+**区块删除属于存档级操作，工程撤销无法恢复。** 删除前需退出游戏、停止相关服务并完整备份。`inspect_chunks` 预览范围并返回确认参数，`delete_chunks` 默认在新副本中执行。独立服务仅在启用 `--chunk-edits in_place` 后允许原地删除。原地操作需要 JDK 17 或以上版本，并自动备份受影响的区域文件。备份范围和恢复流程见[区块管理与恢复](docs/区块管理.md)。
