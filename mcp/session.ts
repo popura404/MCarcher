@@ -11,7 +11,7 @@ import {queryMap,sceneIndex,advanceIndex} from './map'
 import {inspectRoad} from './road'
 import {importAsset,exportDesign} from './assets'
 
-type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[]}
+type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
 const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
 function checkBox(box:Bounds){
  if(dims(box).some(n=>n<1))throw Error('area must be ordered: min <= max on all axes')
@@ -60,6 +60,7 @@ export async function createSession(opts:Options){
  function status(){
   const info=world?.info
   return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,
+   chunkEdits:opts.chunkEdits??'copy',
    ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
    pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
    world:info?{name:cleanName(info.name),dimension:info.dimension,spawn:info.spawn,dataVersion:info.dataVersion,
@@ -179,11 +180,36 @@ export async function createSession(opts:Options){
   return status()
  }
 
+ async function chunks(a:Args,write:boolean,signal:AbortSignal){
+  if(!world||!project.world)throw Error('Open a linked world first')
+  if((a.rect===undefined)===(a.chunks===undefined))throw Error('Provide rect OR chunks')
+  const {mode,rect,chunks}=a
+  const selection={mode,rect,chunks,zones:project.zones,signal}
+  // Recheck the linked path in case a directory became a junction since open.
+  await disk.input(project.world.path)
+  if(!write)return world.manageChunks({...selection,action:mode===undefined?'inspect':'preview'})
+  if(mode!=='copy'&&mode!=='in_place')throw Error('Expected chunk deletion mode copy or in_place')
+  if(mode==='in_place'&&opts.chunkEdits!=='in_place')
+   throw Error('In-place chunk edits are disabled. Preview and delete in copy mode or start with --chunk-edits in_place.')
+  if(!a.confirm)throw Error('Pass confirm from inspect_chunks with the same mode and selection')
+  const parent=await disk.outputParent(a.parent)
+  signal.throwIfAborted()
+  const result=await world.manageChunks({...selection,action:'delete',parent,confirm:a.confirm})
+  if(mode==='in_place'){
+   // The world cache was refreshed by manageChunks. Invalidate draft plans
+   // computed against the previous terrain, just as for open_project refresh.
+   undo.length=redo.length=0
+   advance()
+  }
+  return a.parent===undefined?result:{...result,parent:a.parent}
+ }
+
  async function dispatch(name:string,a:Args,signal:AbortSignal):Promise<object>{
   const ctx={project,world,signal,input:disk.input,output:disk.output}
   switch(name){
    case 'studio_status':return status()
    case 'read_map':return nearby(a)
+   case 'inspect_chunks':return chunks(a,false,signal)
    case 'design_schema':return describeSchema(a.topic)
    case 'list_objects':return objectPage(project,a)
    case 'read_object':return objectInfo(project,a)
@@ -211,6 +237,7 @@ export async function createSession(opts:Options){
     return {path:file.relative,bytes:savedFile.bytes,dirty:false}
    }
    case 'manage_design':return manage(a)
+   case 'delete_chunks':return chunks(a,true,signal)
    case 'validate_design':case 'apply_design':return designCall(a,name==='apply_design')
    case 'import_asset':{
     const {project:next,result}=await importAsset(ctx,a)

@@ -1,8 +1,8 @@
-# 存档读取、独立世界输出与资源扫描
+# 存档读取、区块管理、独立世界输出与资源扫描
 
-[项目首页](../README.md) · [开发与构建](../docs/开发与构建.md) · [方块生成引擎](../engine/README.md)
+[项目首页](../README.md) · [区块管理与恢复](../docs/区块管理.md) · [开发与构建](../docs/开发与构建.md) · [方块生成引擎](../engine/README.md)
 
-面向 Minecraft Java 版 1.20.1，建议用 Node.js 22 或更高版本运行。已有存档始终只读，打开时读取 `level.dat` 和区域目录，移动视口后再读对应区域索引及区块。独立世界输出只创建新文件夹。没有固定地图长宽，也不会为了连通两个相距很远的地点而填充中间坐标。
+面向 Minecraft Java 版 1.20.1，需要 Node.js 22.13 或更高版本。常规读图不会写入存档。打开时读取 `level.dat` 和区域目录，移动视口后再读对应区域索引及区块。独立世界输出只创建新文件夹。没有固定地图长宽，也不会为了连通两个相距很远的地点而填充中间坐标。
 
 ## 调用
 
@@ -39,6 +39,20 @@ async function sample(savePath, dimension = 'minecraft:overworld') {
 - `stats()` 的 `bytes` 为已解码数据的估算缓存量。进程总内存还包含临时解压区、JS 运行时、调用方保留的副本和其他资源。
 - 世界坐标换算为区块索引时使用向下取整。例如 X = −1 位于区块 −1 的第 15 格，格号从 0 起算。
 - 读取已保存退出的存档或一致副本。游戏外发生改动后调用 `await world.invalidate()` 重新读取元数据和目录，并丢弃此前缓存。已知所有变更区块及受影响的邻区时可以传入区块坐标数组。结束时调用 `await world.close()` 释放文件句柄。
+
+## 查询和删除区块
+
+`world.manageChunks` 使用当前维度的区块坐标。传入含端点的 `rect` 或 `chunks` 坐标列表。调用方需传入工程的 `zones` 保护区并负责授权。底层 API 不持有工程或 MCP 权限配置。
+
+```js
+const selection = { chunks: [[-1, 2], [5, 3]], zones: project.zones }
+const counts = await world.manageChunks({ ...selection, action: 'inspect' })
+const preview = await world.manageChunks({ ...selection, action: 'preview', mode: 'copy' })
+```
+
+`inspect` 只查区域索引。`preview` 额外校验相关区域和估算磁盘需求。确认范围、权限和空间后，用同一选区和模式传 `action: 'delete'`、`confirm: preview.confirm` 及已有父目录的绝对路径 `parent`。可传 `signal` 取消。返回的 `output` 或 `backup` 是相对父目录的子目录名。
+
+默认 `copy` 保留原存档。显式选择 `in_place` 会以 JDK 17 或更高版本获取会话锁，先备份再替换原区域文件。操作前退出游戏并停服，核对完整备份。详见[区块管理与恢复](../docs/区块管理.md)。
 
 ## 将平地工程生成为独立世界
 

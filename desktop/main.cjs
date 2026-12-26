@@ -93,8 +93,53 @@ function write(file,data,expected){
 const sources=new Set()
 let skillWrites=Promise.resolve()
 const agent=require('./agent.cjs').editorBridge(()=>win)
+let chunkPlan,chunkWrite=false,chunkRequest=0
+// A renderer can request a preview, but cannot choose the output path or
+// substitute a different rectangle, protection list or mode after preview.
+async function manageChunks({serial,rect,zones,action,mode,confirm}){
+ if(action==='progress'||action==='cancel')
+  return chunkWrite?rpc('chunkCopyStatus',{serial,cancel:action==='cancel'}):null
+ if(chunkWrite)throw Error('区块操作正在进行')
+ if(action==='inspect'||action==='preview'){
+  const id=++chunkRequest
+  chunkPlan=undefined
+  if(mode!=='copy'&&mode!=='in_place')throw Error('请选择区块处理方式')
+  const request={serial,rect,zones,mode}
+  const {report,scope}=await rpc('manageChunks',{...request,action})
+  if(action==='preview'&&id===chunkRequest&&!report.blocked&&report.confirm&&report.affected>0)
+   chunkPlan={request,report,scope,worker:workers.get('world')}
+  return report
+ }
+ const plan=chunkPlan
+ if(action!=='delete'||!plan||plan.request.serial!==serial||plan.worker!==workers.get('world')||plan.report.confirm!==confirm)
+  throw Error('区块预览已过期，请重新预览')
+ const local=plan.request.mode==='in_place',r=plan.request.rect
+ chunkWrite=true
+ try{
+  const pick=await dialog.showOpenDialog(win,{
+   title:local?'选择区域备份的存放目录':'选择新存档副本的存放目录',properties:['openDirectory']
+  })
+  if(pick.canceled||!pick.filePaths[0])return null
+  const parent=pick.filePaths[0]
+  if(local){
+   const {response}=await dialog.showMessageBox(win,{
+    type:'warning',title:'确认原地删除区块',message:'将修改原存档，删除 '+plan.report.affected+' 个区块',
+    detail:[plan.scope.path,plan.scope.dimension+'　X '+r.minCx+' 至 '+r.maxCx+'　Z '+r.minCz+' 至 '+r.maxCz,
+     '备份目录　'+parent,'请先退出世界、停止服务器。区块将按全高度删除，包含实体和兴趣点。重新进入时可能生成新地形。工程撤销无法恢复此操作。'].join('\n'),
+    buttons:['取消','备份并删除'],defaultId:0,cancelId:0,noLink:true
+   })
+   if(response!==1)return null
+  }
+  chunkPlan=undefined
+  const {report,world}=await rpc('manageChunks',{...plan.request,action:'delete',confirm,parent})
+  const dest=local?report.backup:report.output
+  if(!dest)throw Error(report.blocked||'区块操作未返回输出目录，请核对存档')
+  return {report,world,path:path.join(parent,dest)}
+ }finally{chunkWrite=false}
+}
 const api={
  ...agent.api,
+ manageChunks,
  async skillList(){
   await skillWrites
   return loadSkills(app.getPath('userData'))
@@ -139,7 +184,7 @@ const api={
   const relative=linked&&dir&&!path.isAbsolute(dir)
   if(linked&&dir)dir=require('../mcp/project-path.cjs').desktopLink(pickedFile?.file,dir,expected?.projectFolder)
   if(linked&&dir&&!worlds.has(dir)){
-   const {response}=await dialog.showMessageBox(win,{type:'question',message:'同时只读加载关联的存档？',detail:dir,buttons:['加载存档','只打开设计','取消'],cancelId:2})
+   const {response}=await dialog.showMessageBox(win,{type:'question',message:'同时加载关联的存档？',detail:dir+'\n默认只读。仅在区块管理中确认原地删除后才会修改原存档。',buttons:['加载存档','只打开设计','取消'],cancelId:2})
    if(response===2)return {canceled:true}
    if(response===1)return null
   }
@@ -205,6 +250,8 @@ const api={
 let pickedFile
 ipcMain.handle('studio',async (e,op,p)=>{
  if(e.sender!==win.webContents)throw Error('窗口已关闭')
+ if(chunkWrite&&['world','setProject','refresh'].includes(op))throw Error('请等待区块操作完成')
+ if(['world','setProject','refresh'].includes(op)){chunkPlan=undefined;chunkRequest++}
  if(['chunks','masks','refresh','stats'].includes(op))return rpc(op,p)
  if(op==='setProject'){
   await agent.stop()
@@ -226,6 +273,7 @@ app.whenReady().then(()=>{
  win.webContents.on('render-process-gone',()=>void agent.stop().catch(()=>{}))
  win.webContents.session.setPermissionRequestHandler((_wc,_perm,cb)=>cb(false))
  win.on('close',e=>{
+  if(chunkWrite){e.preventDefault();return}
   if(!unsaved)return
   e.preventDefault()
   const a=dialog.showMessageBoxSync(win,{type:'question',message:'保存当前工程再退出？',detail:'未写入存档的设计仍可保存在工程文件里。',buttons:['保存并退出','继续编辑','放弃本次修改'],defaultId:0,cancelId:1})

@@ -7,6 +7,8 @@ const fs=require('node:fs/promises')
 const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const {once}=require('node:events')
+const {metadata,region,chunk,section}=require('../world/test/fixtures.cjs')
+const {options}=require('../mcp/runtime.cjs')
 
 async function sandbox(t){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'mcarcher-'))
@@ -53,6 +55,133 @@ async function connect(t,root,...flags){
 const road={type:'road.add',name:'滨河大道',points:[[-16,64,0],[24,64,0]],width:7,sidewalk:2,lamps:false}
 const shop={type:'building.add',style:'shop',x:1,y:64,z:-20,width:13,depth:13,floors:2}
 const settings={timeout:45000}
+
+async function chunkFixture(root){
+ const folder=path.join(root,'Town')
+ await fs.mkdir(folder)
+ await fs.writeFile(path.join(folder,'level.dat'),metadata('Town'))
+ const file=await region(path.join(folder,'region'),-1,0,[-3,-2].map(cx=>({
+  cx,cz:3,raw:chunk(cx,3,[section(4,['minecraft:stone'])])
+ })))
+ return {file,original:await fs.readFile(file)}
+}
+
+test('chunk editing requires an explicit, unambiguous startup option',()=>{
+ const argv=['--workspace',__dirname]
+ assert.equal(options(argv).chunkEdits,'copy')
+ assert.equal(options([...argv,'--chunk-edits','copy']).chunkEdits,'copy')
+ assert.equal(options([...argv,'--chunk-edits','in_place']).chunkEdits,'in_place')
+ for(const extra of [[],['true'],['in-place'],['copy','--chunk-edits','in_place']])
+  assert.throws(()=>options([...argv,'--chunk-edits',...extra]),/--chunk-edits/)
+})
+
+test('chunk tools enforce selection boundaries, preview, workspace isolation and startup permissions',settings,async t=>{
+ const root=await sandbox(t),{file,original}=await chunkFixture(root)
+ const {rpc,call,stop}=await connect(t,root)
+ const tools=(await rpc('tools/list')).tools
+ assert.equal(tools.find(x=>x.name==='inspect_chunks').annotations.readOnlyHint,true)
+ assert.equal(tools.find(x=>x.name==='delete_chunks').annotations.destructiveHint,true)
+ const initial=await call('studio_status')
+ assert.equal(initial.chunkEdits,'copy')
+ const chunks=[[-3,3]]
+ await assert.rejects(call('inspect_chunks',{chunks}),/linked world/)
+ const {revision}=await call('open_project',{mode:'world',path:'Town',revision:initial.revision})
+ const rect={minCx:-3,maxCx:-2,minCz:3,maxCz:3}
+ for(const args of [{},{chunks,rect},{chunks:[]},{chunks:[[1]]},{chunks:[[1,2,3]]},{chunks:[[1.5,2]]},
+  {chunks:[[-1875000,0]]},{chunks:[[0,1874999]]},{chunks,action:'delete'},{chunks,mode:'overwrite'},
+  {chunks,parent:'../escape'},{rect:{...rect,minCx:0}},{rect:{...rect,maxCx:65533}},
+  {chunks:Array.from({length:257},(_,i)=>[32*i,0])}])
+  await assert.rejects(call('inspect_chunks',args))
+ const live=await call('inspect_chunks',{chunks,mode:'in_place'})
+ assert(live.confirm)
+ const request={chunks,mode:'in_place',revision,confirm:live.confirm}
+ await assert.rejects(call('delete_chunks',request),/--chunk-edits in_place/)
+ const preview=await call('inspect_chunks',{chunks,mode:'copy'})
+ assert(preview.confirm)
+ const copy={...request,mode:'copy',confirm:preview.confirm}
+ for(const parent of ['Town','Town/region','Town/level.dat','missing','../escape',root])
+  await assert.rejects(call('delete_chunks',{...copy,parent}))
+ await assert.rejects(call('delete_chunks',{...copy,confirm:undefined}))
+ await assert.rejects(call('delete_chunks',{...copy,confirm:'wrong'}))
+ await assert.rejects(call('delete_chunks',{...copy,confirm:live.confirm}))
+ await assert.rejects(call('delete_chunks',{...copy,chunks:[[-2,3]]}))
+ await assert.rejects(call('delete_chunks',{...copy,mode:undefined}))
+ await assert.rejects(call('delete_chunks',{...copy,chunkEdits:'in_place'}))
+ assert.deepEqual(await fs.readdir(root),['Town'])
+ assert.deepEqual(await fs.readFile(file),original)
+ await stop()
+})
+
+test('opted-in chunk deletion backs up the fixture and invalidates cached terrain and plans',settings,async t=>{
+ const root=await sandbox(t)
+ await chunkFixture(root)
+ const {call,stop}=await connect(t,root,'--world','Town','--chunk-edits','in_place')
+ const start=await call('studio_status')
+ assert.equal(start.chunkEdits,'in_place')
+ const {revision}=await call('apply_design',{revision:start.revision,operations:[shop]})
+ const {planId}=await call('validate_design',{revision,operations:[road]})
+ assert(planId)
+ const point={points:[[-48,64,48]],layer:'world'}
+ assert.equal((await call('read_blocks',point)).blocks[0].source,'world')
+ assert((await call('studio_status')).world.cache.cached>0)
+ const selection={chunks:[[-3,3]],mode:'in_place'}
+ const {confirm}=await call('inspect_chunks',selection)
+ assert(confirm)
+ let result
+ try{result=await call('delete_chunks',{revision,confirm,...selection})}
+ catch(e){
+  if(!/原地操作需要本机 JDK 17/.test(e.message))throw e
+  await stop()
+  return t.skip('JDK 17 unavailable')
+ }
+ assert.equal(result.deleted,1)
+ assert.equal(result.backup,path.basename(result.backup))
+ assert((await fs.stat(path.join(root,result.backup))).isDirectory())
+ assert.notEqual(result.revision,revision)
+ const state=await call('studio_status')
+ assert.equal(state.revision,result.revision)
+ assert.equal(state.objects,1)
+ assert.equal(state.undo,0)
+ assert.equal(state.world.cache.cached,0)
+ await assert.rejects(call('apply_design',{revision:state.revision,planId}),/Plan expired/)
+ await assert.rejects(call('delete_chunks',{revision,confirm,...selection}),/Stale/)
+ assert.equal((await call('inspect_chunks',{chunks:selection.chunks})).present,0)
+ await stop()
+})
+
+test('MCP deletes whole chunks only from a new copy, skips protected columns and leaves the source linked',settings,async t=>{
+ const root=await sandbox(t),{file,original}=await chunkFixture(root)
+ const {call,stop}=await connect(t,root,'--world','Town')
+ const rect={minCx:-4,maxCx:-2,minCz:3,maxCz:3}
+ const scan=await call('inspect_chunks',{rect})
+ assert.equal(scan.selected,3)
+ assert.equal(scan.present,2)
+ assert.equal(scan.confirm,undefined)
+ assert.equal((await call('studio_status')).world.cache.decoded,0)
+ const {revision}=await call('manage_design',{revision:scan.revision,action:'protect',
+  area:{minX:-32,maxX:-32,minZ:48,maxZ:48,minY:10,maxY:10}})
+ const parent='副本'
+ await fs.mkdir(path.join(root,parent))
+ const preview=await call('inspect_chunks',{rect,mode:'copy'})
+ assert.equal(preview.revision,revision)
+ assert.equal(preview.protected,1)
+ assert.equal(preview.affected,1)
+ assert(preview.confirm)
+ const request={revision,rect,mode:'copy',confirm:preview.confirm,parent}
+ await assert.rejects(call('delete_chunks',{...request,revision:scan.revision}),/Stale/)
+ const result=await call('delete_chunks',request)
+ assert.equal(result.revision,revision)
+ assert.equal(result.parent,parent)
+ assert.equal(result.output,path.basename(result.output))
+ assert(!JSON.stringify(result).includes(root.replaceAll('\\','\\\\')))
+ assert.deepEqual(await fs.readFile(file),original)
+ assert.equal((await call('inspect_chunks',{rect})).present,2)
+ const copy=await call('open_project',{revision,mode:'world',path:parent+'/'+result.output,discard:true})
+ assert.equal(copy.world.name,'Town')
+ assert.equal((await call('inspect_chunks',{chunks:[[-3,3]]})).present,0)
+ assert.equal((await call('inspect_chunks',{chunks:[[-2,3]]})).present,1)
+ await stop()
+})
 
 test('real stdio: schema, atomic validation, IDs, sampling, section PNG, save and resume',settings,async t=>{
  const root=await sandbox(t)

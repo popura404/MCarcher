@@ -30,6 +30,7 @@ import {nearestJoin,moveJunction,connect,type Join} from './network'
 import {showFrontage} from './frontage-ui'
 import {showDetour} from './detour-ui'
 import {showGrade} from './grade'
+import {manageChunks} from './chunk-ui'
 import {floorPanel,adjustFloor} from './floor-ui'
 import {designBuilding} from './architecture-ui'
 import {recipes,applyRecipe,newBuildingDefaults,type Recipe,defaultTrim} from './architecture'
@@ -251,7 +252,7 @@ function inspector(){
  if(vp.original){el.innerHTML=section('原存档对照','<p>正在查看上次保存退出后的实际方块。设计草稿暂时隐藏。点击下方按钮或按 Q 返回编辑。</p>'+b('original','Eye','返回设计'));return}
  if(tool==='area'&&area){
   const d=dims(area)
-  el.innerHTML=section('矩形选区','<p class="code">'+d.join(' × ')+' 格</p>'+['X','Y','Z'].map(k=>pair(fx('min'+k,k+'₁',area!['min'+k as keyof Bounds]),fx('max'+k,k+'₂',area!['max'+k as keyof Bounds]))).join('')+b('protect','ShieldCheck','锁定保护区')+b('capture','Boxes','提取为投影')+b('fill','Paintbrush','填充选区')+b('crop','PackageOpen','导出选区施工包')+b('clearArea','X','取消选区'))
+  el.innerHTML=section('矩形选区','<p class="code">'+d.join(' × ')+' 格</p>'+['X','Y','Z'].map(k=>pair(fx('min'+k,k+'₁',area!['min'+k as keyof Bounds]),fx('max'+k,k+'₂',area!['max'+k as keyof Bounds]))).join('')+(vp.world?b('manageChunks','Grid2X2','区块管理'):'')+b('protect','ShieldCheck','锁定保护区')+b('capture','Boxes','提取为投影')+b('fill','Paintbrush','填充选区')+b('crop','PackageOpen','导出选区施工包')+b('clearArea','X','取消选区'))
   return
  }
  if(tool==='brush'){
@@ -625,7 +626,7 @@ vp.overlay=(g)=>{
 }
 vp.onProgress=()=>{
  const a=v(),w=vp.world,remaining=vp.queue.length+vp.pending.size
- $('status').textContent=(w?'只读 · ':'')+(remaining?'正在加载 '+remaining:'已缓存 '+vp.tiles.size+' 区块')
+ $('status').textContent=(w?'默认只读 · ':'')+(remaining?'正在加载 '+remaining:'已缓存 '+vp.tiles.size+' 区块')
  $('hover').textContent=(w?'MC '+w.version:'平地')+'   '+(v().mode==='walk'?'漫游':v().zoom.toFixed(2)+' px/格')
  const deco=vp.decorations
  const detail=document.querySelector<HTMLButtonElement>('#modes [data-do=decorations]')!
@@ -971,7 +972,8 @@ function assist(){
 function fileMenu(){
  const menus=[
   ['new','FilePlus2','新建平地工程','Ctrl+N'],['openWorld','FolderOpen','打开 MC 存档','Ctrl+O'],['project','FolderInput','打开工程','Ctrl+Shift+O'],['recover','History','恢复自动草稿',''],['example','Map','打开示例工程',''],...(hasDistrict?[['district','Building2','建筑设计练习 · 六栋楼','']]:[]),...(hasStreet?[['street','Boxes','方块小镇与末日装饰','']]:[]),[],
-  ['save','Save','保存工程','Ctrl+S'],['saveAs','SaveAll','工程另存为','Ctrl+Shift+S'],['refresh','RefreshCw','刷新关联存档',''],...(p.world?[['relink','FolderOpen','重新关联存档',''],['verify','ShieldCheck','核对上次施工','']]:[]),[],
+  ['save','Save','保存工程','Ctrl+S'],['saveAs','SaveAll','工程另存为','Ctrl+Shift+S'],['refresh','RefreshCw','刷新关联存档',''],...(p.world?[['relink','FolderOpen','重新关联存档',''],['verify','ShieldCheck','核对上次施工','']]:[]),
+  ...(vp.world?[['manageChunks','Grid2X2','区块管理','']]:[]),[],
   ['height','Mountain','导入灰度图',''],['import','Boxes','导入建筑投影',''],['catalog','Library','导入 Forge 方块目录',''],['mods','PackagePlus','扫描模组目录',''],['ai','Sparkles','AI 设计助手',''],[],
   ...(!p.world?[['newWorld','Boxes','生成独立 MC 存档','']]:[]),['export','PackageOpen','导出施工包',''],['help','CircleHelp','使用帮助','F1']]
  const m=$('menu'),pos=document.querySelector('[data-do=file]')!.getBoundingClientRect()
@@ -983,6 +985,7 @@ function help(){
  dialog('方域 · 操作帮助','<p>打开存档时请先退出该世界。移动鼠标滚轮缩放，右键拖动平移，三维视角中键拖动旋转。漫游用 WASD 和空格 / Shift 自由移动，碰撞和特殊模型请到游戏里复核。</p>'+
  '<p><kbd>V</kbd> 选择　<kbd>R</kbd> 道路　<kbd>B</kbd> 建筑　<kbd>M</kbd> 选区　<kbd>P</kbd> 方块<br><kbd>1</kbd> 俯视　<kbd>2</kbd> 三维　<kbd>3</kbd> 漫游　<kbd>G</kbd> 坐标　<kbd>F</kbd> 聚焦<br><kbd>Ctrl+F</kbd> 搜索场景　<kbd>F4</kbd> 切换侧栏</p>'+
  '<p>道路逐点点击，右键收尾。选中道路后可拖动路点。框选可提取投影、保护旧建筑、分批导出施工包。路段绕行可以避开建筑、投影和保护区。浅蓝色为选中对象，红色为保护区。远处以区域索引简图显示，放大后显示方块。</p>'+
+ '<p>关联存档后，从文件菜单或矩形选区进入“区块管理”。输入区块坐标可对齐选区、设置全高度保护或预览删除。默认将修改写入新副本。</p>'+
  '<p>Home 切换全图，Q 对照存档。方块笔刷中按住 Alt 单击吸取方块，Shift 清除。选中建筑后可分层微调，选中投影可替换材料。</p>'+
  '<p>选中建筑后点“整楼设计 · 外墙与内饰”。点立面选楼层，在平面图拖出摆件，可把当前设置复制到多层。试改会保留在草稿里，应用后可一次撤销。</p>'+
  '<p>左下“技能与教程”可练习整楼、外墙、楼层、内饰和道路。预设默认关闭，勾选“启用 MCP 分享”后外部 Agent 可按需读指南。“MCP 连接”允许 Codex 等本机 Agent 读图并提交提案。点击“在地图预览”检查勾选的设计，Q 切换前后效果，Esc 返回复核。</p>'+
@@ -1032,6 +1035,24 @@ async function act(command:string){
    document.querySelector('[data-do=panels]')!.classList.toggle('on',compact);vp.resize();return
   }
   case 'file':return fileMenu()
+  case 'manageChunks':{
+   const w=vp.world,rev=version
+   if(!w)throw Error('请先关联 MC 存档')
+   return manageChunks(w,centerPoint(),tool==='area'?area:undefined,p.zones,{
+    current:()=>vp.world===w&&rev===version,
+    busy:value=>{busy=value},
+    updated:info=>{survey.clear();version++;vp.setProject(p,info);render()},
+    mark:(b,protect)=>{
+     if(protect){
+      const zone={...b,id:uid(),name:'区块保护 '+(p.zones.length+1)}
+      tool='select';area=undefined;commit({...p,zones:[...p.zones,zone]},'保护区块')
+     }else{
+      if(v().mode!=='map')mode('map')
+      selected='';area=b;vp.focus(b);switchTool('area')
+     }
+    }
+   })
+  }
   case 'agent':return agent.open()
   case 'skills':case 'agentSkills':return skillLibrary()
   case 'manageSkills':rememberAI();return skillLibrary()

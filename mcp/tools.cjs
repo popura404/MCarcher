@@ -10,6 +10,13 @@ const revision={...str(160),description:'Current revision from studio_status or 
 const box={minX:x,minY:y,minZ:z,maxX:x,maxY:y,maxZ:z}
 const area={...obj(box,Object.keys(box)),description:'Inclusive XYZ box.'}
 const layer=one('world','design','combined')
+const chunk=int(-1874999,1874998)
+const rect={minCx:chunk,maxCx:chunk,minCz:chunk,maxCz:chunk}
+const selection={
+ rect:{...obj(rect,Object.keys(rect)),description:'Inclusive chunk rectangle. Chunk coordinates = floor(block coordinates / 16).'},
+ chunks:{...array({...array(chunk,2),minItems:2},65536),description:'Explicit [cx,cz] pairs instead of rect.'},
+ mode:one('copy','in_place')
+}
 const offset=int(0,1000000),limit=int(1,64),query=str(128)
 const design={
  revision,area,
@@ -21,12 +28,16 @@ function tool(name,description,properties={},required=[],write=false,destructive
  return {name,description,inputSchema:obj(properties,required),annotations:{readOnlyHint:!write,destructiveHint:destructive,idempotentHint:!write,openWorldHint:false}}
 }
 const tools=[
- tool('studio_status','Start here. Get revision, draft state, world extent, counts and cache stats. Starts empty unless configured.'),
- tool('open_project','Switch to a new flat draft, .mcs project or read-only Java world. Refresh rereads the linked world without dropping edits. Paths are workspace relative. worldPath can relocate a linked .mcs.',{
+ tool('studio_status','Start here. Get revision, draft state, world extent, chunkEdits permission, counts and cache stats. Starts empty unless configured.'),
+ tool('open_project','Switch to a new flat draft, .mcs project or linked Java world (read-only by default). Refresh rereads the world without dropping edits. Paths are workspace relative. worldPath can relocate a linked .mcs.',{
   revision,mode:one('new','open','world','refresh'),path,worldPath:path,name:str(128),ground:int(-63,316),dimension:str(128),discard:bool
  },['mode','revision'],true,true),
  tool('save_project','Persist the draft as .mcs. First save requires path. Omit path to update only the current unchanged file.',{revision,path},['revision'],true,true),
  tool('read_map','Compact nearby object bounds, zones and library. Default radius 128. Specify x and z together. Use list_objects for global paging.',{x,z,radius:int(1,4096),limit,offset}),
+ tool('inspect_chunks','Count terrain, entities and POI in rect OR chunks in the linked dimension. Up to 65536 chunks across 256 regions, sample up to 128. Include mode to preview deletion and get confirm. Prefer copy.',selection),
+ tool('delete_chunks','Remove whole chunks including entities and POI, skipping chunks touched by protected zones. Repeat selection, mode, revision and confirm from inspect_chunks. Use copy to create a new world. Only use in_place on an offline world with explicit permission, startup opt-in and JDK 17+. A backup is made. Draft undo cannot restore chunks.',{
+  ...selection,revision,confirm:str(256),parent:{...path,description:'Existing workspace-relative directory for the copy or backup. Omit for the workspace root. Returned directory names are relative to this parent.'}
+ },['revision','mode','confirm'],true,true),
  tool('read_surface','Grid of surface heights and states from x,z towards +X,+Z. Default includes imported terrain. Null is unknown. Up to 128 chunks.',{x,z,width:int(1,32),depth:int(1,32),step:int(1,128),layer:one('world','terrain')},['x','z','width','depth']),
  tool('read_blocks','Exact [x,y,z] block states and sources. Combined by default. Up to 512 points in 64 chunks.',{points:array({...array(int(-29999983,29999983),3),minItems:3},512),layer},['points']),
  tool('capture_view','Top-down PNG centered on x,z. Size in blocks (default 64). Optional y cuts away higher layers. Use numeric queries for exact states.',{x,z,size:int(8,128),y,layer},['x','z']),

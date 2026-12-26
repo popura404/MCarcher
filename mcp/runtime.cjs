@@ -8,18 +8,20 @@ function options(argv){
  const flags=new Map()
  for(let i=0;i<argv.length;i+=2){
   const key=argv[i],v=argv[i+1]
-  if(!['--workspace','--project','--world','--dimension','--skills','--cache-mib'].includes(key)||!v||v.startsWith('--')||flags.has(key))
+  if(!['--workspace','--project','--world','--dimension','--skills','--cache-mib','--chunk-edits'].includes(key)||!v||v.startsWith('--')||flags.has(key))
    throw Error('Invalid or missing option: '+key+' (see --help)')
   flags.set(key,v)
  }
  const cacheMiB=Number(flags.get('--cache-mib')??64)
  if(!Number.isInteger(cacheMiB)||cacheMiB<4||cacheMiB>512)throw Error('--cache-mib: expected 4..512')
+ const chunkEdits=flags.get('--chunk-edits')??'copy'
+ if(!['copy','in_place'].includes(chunkEdits))throw Error('--chunk-edits: expected copy or in_place')
  const root=fs.realpathSync(path.resolve(flags.get('--workspace')||process.env.MCARCHER_WORKSPACE||process.cwd()))
  if(!fs.statSync(root).isDirectory()||root===path.parse(root).root)throw Error('Choose a dedicated workspace directory')
  const project=flags.get('--project'),world=flags.get('--world'),dimension=flags.get('--dimension')
  if(project&&world||dimension&&!world)throw Error('Use --project or --world [--dimension ID]')
  const skills=flags.get('--skills')??process.env.MCARCHER_SKILLS
- return {root,project,world,dimension,cacheMiB,enabled:skills==='none'?[]:skills?.split(',').map(s=>s.trim()).filter(Boolean)}
+ return {root,project,world,dimension,cacheMiB,chunkEdits,enabled:skills==='none'?[]:skills?.split(',').map(s=>s.trim()).filter(Boolean)}
 }
 
 // One isolated, long-lived project owner. JSON-RPC discovery, pings and
@@ -27,7 +29,8 @@ function options(argv){
 async function run(serve){
  const argv=process.argv.slice(2)
  if(argv.includes('--help')){
-  console.log('node mcp/stdio.cjs [--print-config codex|json] [--workspace DIR] [--project FILE.mcs | --world DIR [--dimension ID]] [--skills name1,name2|none] [--cache-mib 64]')
+  console.log('node mcp/stdio.cjs [--print-config codex|json] [--workspace DIR] [--project FILE.mcs | --world DIR [--dimension ID]] [--skills name1,name2|none] [--cache-mib 64] [--chunk-edits copy|in_place]')
+  console.log('Chunk deletion creates a new copy by default. Only --chunk-edits in_place permits changes to an offline world, with backup.')
   return
  }
  if(argv[0]==='--print-config'){

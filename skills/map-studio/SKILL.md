@@ -1,6 +1,6 @@
 ---
 name: map-studio
-description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、生成和微调道路与建筑、导入地形和投影、保存工程或导出世界与施工包。
+description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、管理区块、生成和微调道路与建筑、导入地形和投影、保存工程或导出世界与施工包。
 ---
 
 # 方域 MCarcher
@@ -31,3 +31,11 @@ description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、生成和�
 ## 持久化
 
 `save_project` 首次指定 .mcs 路径，后续更新原工程可省略路径。导出前用 `export_design` 加 dryRun 检查冲突，再指定新路径。平地用 world，投影用 schem，已有世界用 patch 生成 Forge 施工包。游戏端施工后用 refresh 重读世界，再以 verify 核对记录。返回 saveRequired 时再次保存工程。报告实际修改、输出路径和未解决冲突。
+
+## 按需管理区块
+
+仅独立 MCP 支持。先核对工程、维度和保护区。调用 `inspect_chunks`，用 chunks 传 `[cx,cz]` 列表或用 rect 传 minCx、maxCx、minCz、maxCz。区块坐标为方块 X、Z 除以 16 后向下取整。只查索引时省略 mode。
+
+删除覆盖全高度、实体和兴趣点，跳过与保护区相交的区块。先确认已退出世界、停服并备份。优先用 `mode=copy` 预览，核对 affected、spawn 和磁盘空间。遇到 blocked 或缺少 confirm 时停止。只有用户明确要求修改原档且 `studio_status` 返回 `chunkEdits=in_place` 时才使用原地模式，需 JDK 17 或更高版本。
+
+获得删除授权后，带相同选区、模式和预览返回的 revision、confirm 调用 `delete_chunks`。parent 可指定工作区内已有目录。报告 deleted 和副本或备份位置。副本模式保留原关联。原地删除无法用工程撤销恢复，后续设计需重新试算。中断时先核实磁盘结果，避免重复执行。详见[区块管理与恢复](../../docs/区块管理.md)。

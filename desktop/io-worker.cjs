@@ -1,7 +1,8 @@
 'use strict'
 const {parentPort} = require('node:worker_threads')
 const {openWorld} = require('../world/index.cjs')
-let current,serial=0
+let current,currentPath,serial=0,changingChunks=false
+let activeCopy,inspection
 let models
 let pendingResources=[]
 const signatures=new Set()
@@ -9,6 +10,7 @@ function addSource(file){
  if(!signatures.has(file)){pendingResources.push(file);signatures.add(file)}
 }
 async function handle(op,input) {
+ if(changingChunks&&['open','close','refresh','manageChunks'].includes(op))throw Error('区块操作进行中，请稍后重试')
  if(op==='sources'){
    models=undefined;signatures.clear();pendingResources=[]
    for(const file of input)addSource(file)
@@ -35,18 +37,49 @@ async function handle(op,input) {
  }
  if (op==='open') {
    const next=await openWorld(input.path,input.dimension||'minecraft:overworld',{cacheMiB:128,concurrency:5,regionLimit:48})
+   if(changingChunks){await next.close();throw Error('区块操作进行中，请稍后重试')}
    const match=input.expected
    if(match&&(next.info.dataVersion!==match.dataVersion||next.info.dimension!==match.dimension||next.info.name!==match.name)){
     await next.close()
     throw Error('世界名称、维度或版本与工程不匹配。请确认选择原存档或同名备份。')
    }
-   const old=current; current=next;serial++
+   const old=current; current=next;currentPath=input.path;serial++
    if(old)await old.close().catch(()=>{})
    return {...next.info, serial, regions:next.regions(),path:input.path}
  }
  if(op==='close'){serial++;const old=current;current=null;await old?.close();return}
  if(!current||serial!==input.serial)throw Error('当前存档已切换')
  const w=current
+ if(op==='chunkCopyStatus'){
+   if(!activeCopy)return null
+   if(input.cancel)activeCopy.abort.abort(Error('已取消复制'))
+   return activeCopy.progress
+ }
+ if(op==='manageChunks'){
+   const {serial:expected,...options}=input
+   const writing=options.action==='delete'
+   inspection?.abort()
+   const abort=new AbortController()
+   options.signal=abort.signal
+   if(!writing)inspection=abort
+   if(writing){
+    changingChunks=true
+    if(options.mode==='copy'){
+     const copy=activeCopy={abort,progress:{done:0,total:0}}
+     options.onProgress=(done,total)=>{copy.progress={done,total}}
+    }
+   }
+   try{
+    const report=await w.manageChunks({...options,includeGrid:!writing})
+    if(expected!==serial)throw Error('当前存档已切换，请重新选择区块')
+    const result={report,scope:{name:w.info.name,dimension:w.info.dimension,path:currentPath}}
+    if(writing&&options.mode==='in_place')result.world={...w.info,regions:w.regions(),serial,path:currentPath}
+    return result
+   }finally{
+    if(writing){changingChunks=false;activeCopy=undefined}
+    if(inspection===abort)inspection=undefined
+   }
+ }
  if(op==='refresh'){await w.invalidate();return w.regions()}
  if(op==='stats')return w.stats()
  if(op==='masks')return Promise.all(input.coords.map(([x,z])=>w.regionMask(x,z).catch(()=>null)))

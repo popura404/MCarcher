@@ -61,6 +61,7 @@ async function main(){
   await settle();await shot('home')
   console.log('renderer',await loc('footer').innerText())
   if(mode){assert.deepEqual(errors,[]);return}
+  if(process.argv.includes('--chunks'))return await require('./chunk-qa.cjs')({a,page,loc,action,choose,settle,shot,output,errors})
   if(process.argv.includes('--quick-start'))return await quickStart({a,page,loc,settle,shot,choose,action,set,output,errors})
   if(process.argv.includes('--edit-bench'))return await require('./edit-bench.cjs')({page,action,loc,settle,shot,choose,output,errors})
   if(process.argv.includes('--mcp'))return await require('./mcp-qa.cjs')({page,action,loc,settle,shot,choose,output,root,hasStreet,errors})

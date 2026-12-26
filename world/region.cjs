@@ -158,4 +158,4 @@ class ReadPool {
   }
 }
 
-module.exports = {RegionPool, ReadPool};
+module.exports = {RegionPool, ReadPool, maskFromHeader};

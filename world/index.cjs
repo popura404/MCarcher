@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const {WorldReadError, fail, readLimited, unpack} = require('./read.cjs');
+const {WorldReadError, fail, readLimited, unpack, identity} = require('./read.cjs');
 const {parseLevel} = require('./nbt.cjs');
 const {decodeChunk, copyChunk, blockAt} = require('./chunk.cjs');
 const {colorForBlock} = require('./colors.cjs');
@@ -100,8 +100,10 @@ function worldHeight(name, cfg) {
 }
 
 async function loadMetadata(root, dimension) {
-  let encoded;
+  const owner = await fs.lstat(root,{bigint:true});
+  let encoded, levelStamp;
   try {
+    levelStamp = identity(await fs.lstat(path.join(root,'level.dat'),{bigint:true}));
     encoded = await readLimited(path.join(root, 'level.dat'), HEADER_LIMIT);
   } catch (error) {
     if (error.code === 'ENOENT') fail('NO_LEVEL', '请选择包含 level.dat 的 Java 版存档目录。');
@@ -143,7 +145,7 @@ async function loadMetadata(root, dimension) {
     version:typeof data.Version?.Name === 'string' ? data.Version.Name : String(dataVersion),
     bounds:files.size ? {minCx,minCz,maxCx,maxCz} : null
   };
-  return {files, info};
+  return {files, info, owner, levelStamp, dimensionParts:paths.get(dimension)};
 }
 
 function weight(chunk) {
@@ -287,6 +289,35 @@ async function openWorld(absPath, dimension = OVERWORLD, options = {}) {
     }
   }
 
+  // Block concurrent reads only while replacing live region files. Inspection
+  // and copying use independent read handles, so navigation can continue.
+  async function manageChunks(operation) {
+    assertOpen();
+    const {controlChunks} = require('./chunk-control.cjs');
+    if (operation?.action !== 'delete' || operation.mode !== 'in_place') {
+      if (maintenance) await maintenance;
+      assertOpen();
+      return controlChunks(root,meta,operation);
+    }
+    const prior = maintenance;
+    const task = (async () => {
+      if (prior) await prior;
+      await IO.idle();
+      assertOpen();
+      await headers.clear();
+      try {
+        return await controlChunks(root,meta,operation);
+      } finally {
+        cache.clear();
+        stats.bytes = 0;
+        pending.clear();
+      }
+    })();
+    const barrier = maintenance = task.then(() => {}, () => {});
+    try { return await task; }
+    finally { if (maintenance === barrier) maintenance = null; }
+  }
+
   function close() {
     if (!closing) {
       closing = (async () => {
@@ -304,7 +335,7 @@ async function openWorld(absPath, dimension = OVERWORLD, options = {}) {
 
   return {
     get info() { return meta.info; },
-    regions, regionMask, getChunk, getChunks, invalidate, close,
+    regions, regionMask, getChunk, getChunks, invalidate, manageChunks, close,
     stats() { return {...stats, cached:cache.size, regions:headers.entries.size}; }
   };
 }

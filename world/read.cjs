@@ -82,4 +82,9 @@ async function unpack(codec, bytes, limit) {
   }
 }
 
-module.exports = {WorldReadError, fail, openRead, readAt, readLimited, unpack};
+// Pass bigint stats so comparison retains sub-millisecond changes.
+function identity(stat) {
+  return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+}
+
+module.exports = {identity, WorldReadError, fail, openRead, readAt, readLimited, unpack};

@@ -46,6 +46,42 @@ export interface Chunk {
 }
 
 export type Coord = readonly [number, number]
+export interface ChunkOperation {
+  includeGrid?:boolean
+  onProgress?:(done:number,total:number)=>void
+  action: 'inspect' | 'preview' | 'delete'
+  mode?: 'copy' | 'in_place'
+  rect?: {minCx:number, maxCx:number, minCz:number, maxCz:number}
+  chunks?: readonly Coord[]
+  zones?: readonly {minX:number, maxX:number, minZ:number, maxZ:number}[]
+  parent?: string
+  confirm?: string
+  signal?: AbortSignal
+}
+export interface ChunkReport {
+  /** Optional rectangular Z-major mask. Bits 0..5 are terrain, entities, POI, protection, damage and spawn. */
+  grid?:Uint8Array
+  dimension:string
+  mode:'copy'|'in_place'
+  selected:number
+  protected:number
+  present:number
+  affected:number
+  entities:number
+  poi:number
+  invalid:number
+  spawn:boolean
+  blocked?:string
+  requiredBytes?:number
+  backupBytes?:number
+  temporaryBytes?:number
+  reclaimedBytes?:number
+  confirm?:string
+  output?:string
+  backup?:string
+  deleted?:number
+  sample:{cx:number,cz:number,terrain:boolean,entities:boolean,poi:boolean,protected:boolean,invalid:boolean}[]
+}
 export interface WorldOptions {
   /** Concurrent IO bound for this instance. */
   concurrency?: number
@@ -57,6 +93,7 @@ export interface WorldOptions {
 
 export interface World {
   readonly info: WorldInfo
+  manageChunks(operation:ChunkOperation):Promise<ChunkReport>
   regions(): [number, number][]
   /** 0 = absent, 1 = present in index, 2 = malformed index. */
   regionMask(rx: number, rz: number): Promise<Uint8Array>

@@ -10,12 +10,15 @@ const digest=(data:Buffer)=>createHash('sha256').update(data).digest('hex')
 const exists=async(file:string)=>fs.lstat(file).catch(e=>{if(e.code!=='ENOENT')throw e})
 export type SavedFile={relative:string,version:string,view?:View}
 export function workspace(root:string){
- async function resolve(relative:string,mode:'input'|'new'|'update'){
+ async function outsideWorld(dir:string){
+  if(await exists(path.join(dir,'level.dat'))||await exists(path.join(dir,'session.lock')))
+   throw Error('Cannot write inside a Minecraft world')
+ }
+ async function resolve(relative:string,mode:'input'|'new'|'update'|'parent'){
   const pieces=parts(relative)
   let file=root
   for(const [i,part] of pieces.entries()){
-   if(mode!=='input'&&(await exists(path.join(file,'level.dat'))||await exists(path.join(file,'session.lock'))))
-    throw Error('Cannot write inside a Minecraft world')
+   if(mode!=='input')await outsideWorld(file)
    file=path.join(file,part)
    const last=i===pieces.length-1
    let stat=await exists(file)
@@ -28,7 +31,7 @@ export function workspace(root:string){
     await fs.mkdir(file)
     stat=await fs.lstat(file)
    }
-   if(!stat||(!last&&!stat.isDirectory())||(!stat.isDirectory()&&!stat.isFile()))
+   if(!stat||((!last||mode==='parent')&&!stat.isDirectory())||(!stat.isDirectory()&&!stat.isFile()))
     throw Error('Missing or unsupported workspace path: '+relative)
    if(mode==='update'&&last&&(!stat.isFile()||stat.nlink!==1))throw Error('Cannot update a linked or nonregular file')
   }
@@ -36,6 +39,11 @@ export function workspace(root:string){
  }
  const input=(relative:string)=>resolve(relative,'input')
  const output=(relative:string)=>resolve(relative,'new')
+ async function outputParent(relative?:string){
+  const dir=relative===undefined?root:await resolve(relative,'parent')
+  await outsideWorld(dir)
+  return dir
+ }
  async function bytes(file:string){
   const stat=await fs.stat(file)
   if(!stat.isFile()||stat.size>MAX)throw Error('Expected a regular .mcs file up to 256 MiB')
@@ -95,5 +103,5 @@ export function workspace(root:string){
   }finally{await fs.unlink(tmp).catch(e=>{if(e.code!=='ENOENT')throw e})}
   return {file:{relative,version:digest(data),view},bytes:data.length}
  }
- return {input,output,load,save}
+ return {input,output,outputParent,load,save}
 }

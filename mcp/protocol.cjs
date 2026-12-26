@@ -64,7 +64,7 @@ function toolResult(value,structured){
  return result
 }
 
-function createProtocol({tools,call,maxConcurrent=8,timeoutMs=120000,serverInfo=defaultInfo,instructions=defaultInstructions}){
+function createProtocol({tools,call,maxConcurrent=8,timeoutMs,serverInfo=defaultInfo,instructions=defaultInstructions}){
  if(!Array.isArray(tools)||typeof call!=='function')throw TypeError('缺少 MCP 工具定义或调用函数')
  const directory=new Map()
  for(const tool of tools){
@@ -86,7 +86,9 @@ function createProtocol({tools,call,maxConcurrent=8,timeoutMs=120000,serverInfo=
    const timer=setTimeout(()=>{
     finish(reply(toolError('等待MCarcher响应超时，请先检查当前工程状态。')))
     controller.abort()
-   },timeoutMs)
+   // A whole-world copy on a large disk can take much longer than a map read.
+   // Keep explicit client cancellation and caller-supplied deadlines effective.
+   },timeoutMs??(name==='delete_chunks'||name==='inspect_chunks'?3600000:120000))
    function finish(response){
     if(active.get(id)!==job)return
     active.delete(id)
