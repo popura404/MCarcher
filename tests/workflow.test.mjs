@@ -1,0 +1,187 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {bundle} from './bundle.mjs'
+const {stateResolver,compile,makeRoad,makeBuilding,pt,makePrefab,fresh,serialize,parseProject,initialView,design,proposal,summary,baseBlocks}=bundle(`
+export * from './src/model.ts'
+export * from './src/registry.ts'
+export * from './src/planner.ts'
+export * from './src/compile-worker.ts'
+export {makeRoad,makeBuilding,makePrefab} from './engine/index.ts'
+`)
+const grass='minecraft:grass_block[snowy=false]',air='minecraft:air',asphalt='minecraft:black_concrete'
+const world={dimension:'minecraft:overworld',minY:-64,maxY:319}
+function simulation(){
+ const states=new Map()
+ const read=async coords=>coords.map(([cx,cz])=>{
+  const palette=[air,grass]
+  const ground={y:4,blocks:new Uint16Array(4096)}
+  ground.blocks.fill(1,0,256)
+  for(const [pos,s] of states){
+   const [x,y,z]=pos.split(',').map(Number)
+   if(x>>4!==cx||z>>4!==cz||y>>4!==4)continue
+   if(!palette.includes(s))palette.push(s)
+   ground.blocks[(y&15)*256+(z&15)*16+(x&15)]=palette.indexOf(s)
+  }
+  return {cx,cz,palette,sections:[ground],blockEntities:[],partial:false}
+ })
+ const apply=r=>{
+  const {changes,palette}=JSON.parse(r.text)
+  for(const [x,y,z,n,b] of changes){
+   const k=[x,y,z].join()
+   assert.equal(states.get(k)??(y===64?grass:air),palette[b])
+   states.set(k,palette[n])
+  }
+ }
+ const patch=(items,old=[],extra={})=>compile({op:'patch',items,old,zones:[],world,...extra},read)
+ return {states,apply,patch}
+}
+const road=(width,id='road',z=0)=>makeRoad(id,[pt(-30,64,z),pt(30,64,z)],{width,markings:false,sidewalk:0})
+test('Forge defaults expand omitted properties, never a wildcard',()=>{
+ const resolve=stateResolver()
+ assert.equal(baseBlocks.length,1003)
+ assert.equal(resolve('grass_block'),grass)
+ assert.notEqual(resolve('grass_block[snowy=true]'),grass)
+ assert.equal(resolve('oak_stairs[facing=east]'),'minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]')
+ assert.throws(()=>resolve('water[level=80]'),/属性/)
+ assert.throws(()=>resolve('stone[facing=east]'),/属性/)
+})
+test('Narrowing after a separate building was added restores original state',async()=>{
+ const {states,apply,patch}=simulation()
+ const v1=await patch([road(11)])
+ apply(v1)
+ assert.equal(states.get('0,64,4'),asphalt)
+ const v2=await patch([road(5),makeBuilding('b',10,64,19,{floors:1})],v1.history)
+ assert(v2.restored>10)
+ apply(v2)
+ assert.equal(states.get('0,64,4'),grass)
+ assert.equal(states.get('0,64,2'),asphalt)
+ await assert.rejects(patch([road(5),makeBuilding('b',10,64,19,{floors:1})],v2.history),/一致/)
+})
+test('Move, hide, select one or crop without cleaning other jobs',async()=>{
+ const {patch,states,apply}=simulation()
+ const a=road(9),b=road(7,'second',18)
+ const p=await patch([a,b]);apply(p)
+ const crop={minX:-14,minY:60,minZ:-6,maxX:16,maxY:70,maxZ:6}
+ const v=await patch([road(3),b],p.history,{area:crop});apply(v)
+ assert.equal(states.get('22,64,4'),asphalt)
+ assert.equal(states.get('0,64,4'),grass)
+ const t=await patch([road(3)],v.history,{single:true});apply(t)
+ assert.equal(states.get('22,64,4'),grass)
+ assert.equal(states.get('0,64,18'),asphalt)
+ const u=await patch([road(3,'road',-8)],t.history,{hidden:['second']});apply(u)
+ assert.equal(states.get('0,64,18'),asphalt)
+ assert.equal(states.get('0,64,0'),grass)
+ const del=await patch([],u.history);apply(del)
+ assert.equal(states.get('0,64,18'),grass)
+})
+test('Unapplied updates can be re-exported, protected areas retain original history',async()=>{
+ const {patch,states,apply}=simulation()
+ const first=await patch([road(7)]);apply(first)
+ const second=await patch([road(3)],first.history)
+ const retry=await patch([road(3)],second.history)
+ assert.deepEqual(JSON.parse(retry.text).changes,JSON.parse(second.text).changes)
+ states.set('2,64,3','minecraft:bricks')
+ await assert.rejects(patch([road(3)],retry.history),/外部修改/)
+ const q={minX:1,minY:62,minZ:2,maxX:3,maxY:80,maxZ:3}
+ const p=await patch([road(3)],retry.history,{zones:[q]})
+ apply(p)
+ assert.equal(states.get('2,64,3'),'minecraft:bricks')
+ await assert.rejects(patch([road(3)],p.history),/外部修改/)
+})
+test('Unavailable mods and block entities produce a bounded, locatable report',async()=>{
+ const {patch}=simulation()
+ const m=await patch([{...road(3),material:'other:concrete'}])
+ assert.equal(m.problems.length,1);assert.equal(m.problems[0].count,m.count)
+ const c=await patch([{...road(3),material:'minecraft:chest'}])
+ assert.match(c.problems[0].state,/方块实体/)
+})
+test('Height samples round-trip exactly, including unsigned low bits and reverse mapping',()=>{
+ const p=fresh('高程')
+ const o={kind:'terrain',name:'input',id:'h',x:-1,y:64,z:-2,width:3,depth:1,min:64,max:128,sea:68,heights:new Uint16Array([0,32769,65535]),invert:false,water:false,material:'minecraft:grass_block'}
+ p.objects.push(o)
+ const restored=parseProject(serialize(p,initialView())).objects[0]
+ assert.deepEqual([...restored.heights],[0,32769,65535])
+ const top=(item)=>{
+  const cells=new Map()
+  design([item],(x,y,z,s)=>{assert.equal(z,-2);if(s!==air)cells.set(x,y)})
+  return [...cells.values()]
+ }
+ assert.deepEqual(top(restored),[64,96,128]);assert.deepEqual(top({...o,invert:true}),[128,96,64])
+})
+test('AI proposal can build from scratch and cannot modify a locked or protected structure',()=>{
+ const p=fresh('隐私工程')
+ p.world={path:'D:/secret/path',name:'not-shared',dimension:'minecraft:overworld',dataVersion:3465}
+ p.objects=[{...road(7),locked:true}]
+ const materials=Object.fromEntries(baseBlocks.map(x=>[x.id,x.id]))
+ const ctx=JSON.stringify(summary(p,pt(0,64,0),undefined,materials,''))
+ assert(!ctx.includes('secret'));assert(!ctx.includes('not-shared'))
+ const run=(a)=>proposal(JSON.stringify({operations:[a]}),p,undefined,materials)
+ assert.throws(()=>run({type:'edit',id:'road',set:{width:9}}))
+ const op={type:'structure.add',x:-184,y:64,z:25,name:'悬挑',boxes:[[0,0,0,7,0,7,'minecraft:stone'],[0,1,0,0,5,0,'minecraft:stone'],[0,6,0,7,6,7,'minecraft:bricks']]}
+ const r=run(op);assert.equal(r.objects.length,2);assert.equal(r.objects[1].template.blocks.length,266)
+ p.zones=[{id:'z',name:'锁区',minX:-184,maxX:-180,minY:64,maxY:88,minZ:25,maxZ:28}]
+ assert.throws(()=>run(op),/保护/)
+ assert.equal(p.objects.length,1)
+})
+test('Verifying applied work catches a later reversion to original state',async()=>{
+ const {patch,states,apply}=simulation()
+ const v=await patch([road(5)])
+ const pending=await patch([],v.history,{op:'verify'})
+ assert.equal(pending.waiting,v.count)
+ apply(v)
+ const report=await patch([],v.history,{op:'verify'})
+ assert.equal(report.applied,v.count)
+ assert(report.patches.every(p=>p.status==='applied'))
+ states.set('0,64,0',grass)
+ const changed=await patch([],report.patches,{op:'verify'})
+ assert.equal(changed.different,1)
+ await assert.rejects(patch([road(5)],report.patches),/外部修改/)
+})
+test('A shared projection stays interned after saving many instances',()=>{
+ const template={width:10,height:10,depth:10,name:'共享',palette:[asphalt],blocks:[],warnings:[]}
+ for(let i=0;i<1000;i++)template.blocks.push(i,0)
+ const p=fresh('A');p.library=[template]
+ for(let i=0;i<100;i++)p.objects.push(makePrefab('m'+i,i*20,64,0,template))
+ const out=serialize(p,initialView())
+ assert(out.length<30000)
+ const loaded=parseProject(out)
+ assert.equal(loaded.objects[99].template,loaded.library[0])
+ assert.equal(loaded.objects[99].x,1980)
+})
+
+test('three-way conflict review records both values, only honours a matching reread, preserves manual work on later removal',async()=>{
+ const {patch,apply,states}=simulation()
+ const first=await patch([road(7)]);apply(first)
+ const key='1,64,0'
+ const item={...road(7),material:'minecraft:gray_concrete'}
+ const mod='minecraft:bricks'
+ states.set(key,mod)
+ const conflict=await patch([item],first.history,{inspect:true})
+ assert(!conflict.text)
+ assert.deepEqual(conflict.conflicts,{count:1,rows:[{x:1,y:64,z:0,kind:'changed',actual:mod,previous:asphalt,next:item.material}]})
+ const confirmed={[key]:mod}
+ states.set(key,'minecraft:stone')
+ await assert.rejects(patch([item],first.history,{confirmed}),/外部修改/)
+ states.set(key,mod)
+ const changed=await patch([item],first.history,{confirmed});apply(changed)
+ assert.equal(states.get(key),item.material)
+ const remove=await patch([],changed.history);apply(remove)
+ assert.equal(states.get(key),mod)
+})
+test('ordinary vanilla doors cannot be built or removed one half at a time',async()=>{
+ const {patch,apply,states}=simulation()
+ const door=(n,mat)=>makePrefab('tile'+n,2,65+n,2,{blocks:[0,0],width:1,height:1,depth:1,name:'门',palette:[mat],warnings:[]},{includeAir:true})
+ const lower=door(0,'minecraft:oak_door[half=lower]'),upper=door(1,'minecraft:oak_door[half=upper]')
+ const first=await patch([lower],[],{inspect:true})
+ assert.equal(first.conflicts.rows[0].kind,'door')
+ const both=await patch([lower,upper]);apply(both)
+ const crop={minX:0,maxX:3,minY:65,maxY:65,minZ:0,maxZ:3}
+ await assert.rejects(patch([],both.history,{area:crop}),/门/)
+ const remove=await patch([],both.history);apply(remove)
+ assert.equal(states.get('2,65,2'),air);assert.equal(states.get('2,66,2'),air)
+})
+test('block entities cannot be overridden with a confirmed coordinate',async()=>{
+ const read=async coords=>coords.map(([cx,cz])=>({cx,cz,partial:false,palette:[air],sections:[],blockEntities:[{x:1,y:64,z:0,id:'minecraft:chest'}]}))
+ const r=await compile({op:'patch',items:[road(3)],old:[],world,zones:[],inspect:true,confirmed:{'1,64,0':air}},read)
+ assert.equal(r.conflicts.count,1);assert.equal(r.conflicts.rows[0].kind,'entity');assert(!r.text)
+})

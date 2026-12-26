@@ -1,0 +1,236 @@
+/** Integer world block coordinates. All range endpoints are inclusive. */
+export interface Point { x:number; y:number; z:number }
+export interface Bounds { minX:number; minY:number; minZ:number; maxX:number; maxY:number; maxZ:number }
+export type Clip = Partial<Bounds>
+/** source is optional. The desktop compiler uses it to track which design
+ * owns the last write at a position, without duplicating geometry rules. */
+export type Emit = ((x:number, y:number, z:number, state:string) => void) & {source?:(id:string)=>void}
+export type ReadBlock = (x:number, y:number, z:number) => string | undefined
+interface Common { id:string; name:string }
+export interface Road extends Common {
+  kind:'road'
+  /** Y is the top road block, directly below the player's feet. */
+  points:Point[]
+  width:number
+  /** Width of each sidewalk. */
+  sidewalk:number
+  markings:boolean
+  lamps:boolean
+  material:string
+  sidewalkMaterial:string
+  markingMaterial:string
+  clearance?:number
+  foundation?:number
+  lampSpacing?:number
+  lampMaterial?:string
+  poleMaterial?:string
+  plinthMaterial?:string
+}
+export type BuildingStyle = 'warehouse'|'residential'|'shop'
+/** The absence of architecture options leaves older projects byte-for-byte equivalent. */
+export const FACADES=['classic','frame','ribbon','masonry','loggia'] as const
+export const CROWNS=['classic','parapet','plant','garden'] as const
+export const FLOOR_USES=['auto','lobby','retail','office','meeting','apartment','cafe','library'] as const
+export const FINISHES=['auto','warm','cool','industrial'] as const
+export type Facade=typeof FACADES[number]
+export type Crown=typeof CROWNS[number]
+export type FloorUse=typeof FLOOR_USES[number]
+export type Finish=typeof FINISHES[number]
+/** Inclusive [x1,y1,z1,x2,y2,z2,state] in the original storey, 1-4 above its slab. */
+export type DetailBox=[number,number,number,number,number,number,string]
+export interface FloorPlan {
+  /** Authored furniture stays attached to this level. Last box wins. */
+  details?:DetailBox[]
+  /** Inherit each absent field individually, including after a building-wide edit. */
+  facade?:Facade
+  use?:FloorUse
+  finish?:Finish
+  /** Interior surface materials. Do not recolor exterior walls, stairs or lights. */
+  floor?:string
+  partition?:string
+  /** Explicit per-storey choices override the building defaults. */
+  split?:boolean
+  furnished?:boolean
+  /** Move room walls perpendicular to their length in the local X/Z plan. */
+  partitionOffset?:number
+  /** Move internal doors along those walls. Does not move exterior doors. */
+  doorOffset?:number
+}
+export interface Building extends Common, Point {
+  kind:'building'
+  style:BuildingStyle
+  /** Original footprint. x,z anchor the rotated bounding box. */
+  width:number
+  depth:number
+  floors:number
+  rotation:number
+  wall:string
+  roof:string
+  floor:string
+  glass:string
+  facade?:Facade
+  bay?:number
+  trim?:string
+  crown?:Crown
+  use?:FloorUse
+  finish?:Finish
+  partition?:string
+  /** Signed offset of the main door from its default local x-coordinate. */
+  doorOffset:number
+  furnished:boolean
+  split:boolean
+  /** Sparse, zero-based overrides. Storey zero is the ground floor. */
+  floorPlans?:Record<number,FloorPlan>
+}
+export interface Template {
+  name:string
+  width:number
+  depth:number
+  height:number
+  palette:string[]
+  /** Sparse ordered pairs [linearIndex,paletteIndex,...]. X fastest, then Z, then Y. */
+  blocks:number[]
+  warnings:string[]
+  /** Original offset, for reference. Insertion anchors at min corner. */
+  offset?:Point
+  dataVersion?:number
+}
+export interface Prefab extends Common, Point {
+  kind:'prefab'
+  rotation:number
+  mirror:boolean
+  includeAir:boolean
+  template:Template
+}
+export type SceneObject = Road | Building | Prefab
+export const AIR = 'minecraft:air'
+export const FLOOR_HEIGHT = 5
+export const TEMPLATE_LIMIT = 4_194_304
+export const BUILD_LIMIT = 512
+export const MAX_FLOORS = 48
+
+export function limitInt(n:number|undefined, lo:number, hi:number, fallback=lo):number {
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n!))) : fallback
+}
+export function quarter(rotation:number):number {
+  return ((Math.round((rotation || 0) / 90) % 4) + 4) % 4
+}
+export function point(p:Point):Point {
+  if (![p.x,p.y,p.z].every(Number.isFinite)) throw new Error('坐标必须是有限数值')
+  if (![p.x,p.y,p.z].every(v=>Math.abs(v)<=30_000_000)) throw new Error('坐标超出世界范围')
+  return { x:Math.round(p.x), y:Math.round(p.y), z:Math.round(p.z) }
+}
+export function makeRoad(id:string, points:readonly Point[], options:Partial<Road>={}):Road {
+  return {
+    name:'道路',markings:true, lamps:false, material:'minecraft:black_concrete',
+    sidewalkMaterial:'minecraft:smooth_stone', markingMaterial:'minecraft:yellow_concrete',
+    ...options, kind:'road', id, points:points.map(point),
+    width:limitInt(options.width,1,255,7), sidewalk:limitInt(options.sidewalk,0,64,2)
+  }
+}
+const MATERIALS:Record<BuildingStyle,Pick<Building,'wall'|'floor'|'roof'|'glass'>> = {
+  warehouse:{wall:'minecraft:light_gray_concrete',floor:'minecraft:smooth_stone',roof:'minecraft:blue_concrete',glass:'minecraft:light_blue_stained_glass'},
+  residential:{wall:'minecraft:white_concrete',floor:'minecraft:oak_planks',roof:'minecraft:bricks',glass:'minecraft:glass'},
+  shop:{wall:'minecraft:smooth_sandstone',floor:'minecraft:polished_andesite',roof:'minecraft:orange_terracotta',glass:'minecraft:glass'}
+}
+export function makeBuilding(id:string,x:number,y:number,z:number, options:Partial<Building>={}):Building {
+  const style=options.style==='shop'||options.style==='residential'?options.style:'warehouse'
+  const [width,depth,floors,name]=style==='warehouse'?[31,21,2,'仓库'] as const:
+    style==='residential'?[17,17,3,'住宅'] as const:[19,15,2,'商铺'] as const
+  return {
+    name,...MATERIALS[style],furnished:true,split:true,...options,style,kind:'building',id,...point({x,y,z}),
+    width:limitInt(options.width,11,BUILD_LIMIT,width),depth:limitInt(options.depth,11,BUILD_LIMIT,depth),
+    floors:limitInt(options.floors,1,MAX_FLOORS,floors),
+    doorOffset:limitInt(options.doorOffset,-BUILD_LIMIT,BUILD_LIMIT,0), rotation:quarter(options.rotation??0)*90
+  }
+}
+export function makePrefab(id:string,x:number,y:number,z:number,template:Template,options:Partial<Prefab>={}):Prefab {
+  return {
+    name:template.name,mirror:false,includeAir:false,
+    ...options,kind:'prefab',id,...point({x,y,z}),template,rotation:quarter(options.rotation??0)*90
+  }
+}
+export function roadRadius(r:Road):number {
+  return limitInt(r.width,1,255,7)/2+Math.max(r.lamps?1:0,limitInt(r.sidewalk,0,64,2))
+}
+
+interface RoadRun {
+  minX:number; minZ:number; maxX:number; maxZ:number
+  start:number; end:number; arc:number
+}
+interface RoadPath {
+  points:Point[]
+  bounds:Bounds
+  runs:RoadRun[]
+  vertical:boolean
+  length:number
+}
+const paths=new WeakMap<Point[],RoadPath>()
+
+/** Keep range checks cheap during repeated 16x16 worker requests. The 32-edge
+ * runs include cumulative distances so dashes and lamp positions never restart
+ * at the viewport boundary. Detect in-place control point changes as well. */
+export function roadPath(points:Point[]):RoadPath {
+  const cache=paths.get(points)
+  if(cache&&cache.points.length===points.length){
+    let i=0
+    for(;i<points.length;i++){
+      const p=points[i],q=cache.points[i]
+      if(p.x!==q.x||p.y!==q.y||p.z!==q.z)break
+    }
+    if(i===points.length)return cache
+  }
+  const normalized:Point[]=[],runs:RoadRun[]=[]
+  let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity
+  let length=0,vertical=false
+  for(let i=0;i<points.length;i++){
+    const a=point(points[i])
+    normalized.push(a)
+    minX=Math.min(minX,a.x);maxX=Math.max(maxX,a.x)
+    minY=Math.min(minY,a.y);maxY=Math.max(maxY,a.y)
+    minZ=Math.min(minZ,a.z);maxZ=Math.max(maxZ,a.z)
+    if(!i)continue
+    const p=normalized[i-1]
+    if((i-1)%32===0)runs.push({start:i,end:i,arc:length,minX:p.x,maxX:p.x,minZ:p.z,maxZ:p.z})
+    const run=runs[runs.length-1]
+    run.end=i
+    run.minX=Math.min(run.minX,a.x);run.maxX=Math.max(run.maxX,a.x)
+    run.minZ=Math.min(run.minZ,a.z);run.maxZ=Math.max(run.maxZ,a.z)
+    if(a.x===p.x&&a.z===p.z&&a.y!==p.y)vertical=true
+    length+=Math.hypot(a.x-p.x,a.z-p.z)
+  }
+  const data={points:normalized,bounds:{minX,minY,minZ,maxX,maxY,maxZ},runs,length,vertical}
+  paths.set(points,data)
+  return data
+}
+
+export function objectBounds(obj:SceneObject):Bounds {
+  if (obj.kind==='road') {
+    if (!obj.points.length) return {minX:0,minY:0,minZ:0,maxX:-1,maxY:-1,maxZ:-1}
+    const {minX,minY,minZ,maxX,maxY,maxZ}=roadPath(obj.points).bounds
+    // Integer-width even roads are offset half a block in the positive
+    // direction. Their negative margin is one cell smaller.
+    const radius=roadRadius(obj),neg=Math.ceil(radius)-1,pos=Math.floor(radius)
+    return {minX:minX-neg,maxX:maxX+pos,minZ:minZ-neg,maxZ:maxZ+pos,
+      minY:minY-limitInt(obj.foundation,0,64), maxY:maxY+Math.max(obj.lamps?5:0,limitInt(obj.clearance,0,64))}
+  }
+  const prefab=obj.kind==='prefab'
+  const w=prefab?obj.template.width:limitInt(obj.width,11,BUILD_LIMIT,31)
+  const d=prefab?obj.template.depth:limitInt(obj.depth,11,BUILD_LIMIT,21)
+  const h=prefab?obj.template.height:limitInt(obj.floors,1,MAX_FLOORS,2)*FLOOR_HEIGHT+3
+  const swapped=quarter(obj.rotation)%2===1
+  const {x,y,z}=point(obj)
+  return {minX:x,minY:y,minZ:z,maxX:x+(swapped?d:w)-1,maxY:y+h-1,maxZ:z+(swapped?w:d)-1}
+}
+
+export function clipBounds(b:Bounds,c?:Clip):Bounds {
+  if (!c) return b
+  return {
+    minX:Math.max(b.minX,Math.ceil(c.minX??-Infinity)),maxX:Math.min(b.maxX,Math.floor(c.maxX??Infinity)),
+    minY:Math.max(b.minY,Math.ceil(c.minY??-Infinity)),maxY:Math.min(b.maxY,Math.floor(c.maxY??Infinity)),
+    minZ:Math.max(b.minZ,Math.ceil(c.minZ??-Infinity)),maxZ:Math.min(b.maxZ,Math.floor(c.maxZ??Infinity)),
+  }
+}
+export const nonempty=(b:Bounds):boolean=>b.minX<=b.maxX&&b.minY<=b.maxY&&b.minZ<=b.maxZ
+export const inBounds=(b:Bounds,x:number,y:number,z:number):boolean=>
+  x>=b.minX&&x<=b.maxX&&y>=b.minY&&y<=b.maxY&&z>=b.minZ&&z<=b.maxZ

@@ -1,0 +1,244 @@
+import {randomUUID} from 'node:crypto'
+import {openWorld,type World} from '../world/index.cjs'
+import {fresh,uid,touches,dims,type Project,type Bounds} from '../src/model'
+import {baseBlocks} from '../src/registry'
+import {proposal,schema,cleanName} from '../src/planner'
+import {reviewPlan,objectPage,objectInfo,buildingInfo,findMaterials,type Args} from '../src/agent-plan'
+import {exercise} from '../src/skills'
+import {workspace,type SavedFile} from './workspace'
+import {createSkills} from './skills'
+import {queryMap,sceneIndex,advanceIndex} from './map'
+import {inspectRoad} from './road'
+import {importAsset,exportDesign} from './assets'
+
+type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[]}
+const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
+function checkBox(box:Bounds){
+ if(dims(box).some(n=>n<1))throw Error('area must be ordered: min <= max on all axes')
+}
+function describeSchema(topic='all'){
+ const fields:Record<string,number[]>={road:[1],building:[2,3,4],structure:[5],prefab:[5],edit:[6]}
+ const types=Object.keys(fields)
+ const all=topic==='all'
+ return {operations:schema.operations.filter((_v,i)=>all||types[i]===topic),
+  rules:schema.rules.filter((_v,i)=>all||i===0||fields[topic].includes(i)),limits:schema.limits}
+}
+type Prepared={objects:Project['objects'],report:ReturnType<typeof reviewPlan>,ids:string[],planId:string}
+
+export async function createSession(opts:Options){
+ const disk=workspace(opts.root),skills=createSkills(opts.root,opts.enabled)
+ const prefix=randomUUID().slice(0,12)
+ let counter=0
+ const revision=()=>prefix+'-'+counter
+ let project=fresh('MCarcher'),world:World|undefined,file:SavedFile|undefined
+ let saved=project
+ const undo:Project[]=[],redo:Project[]=[]
+ const plans=new Map<string,Prepared>()
+ let catalog:Project['catalog'],names:Record<string,string>=defaults
+ function labels(){
+  if(catalog!==project.catalog){
+   catalog=project.catalog
+   names=catalog?{...defaults,...Object.fromEntries(catalog.blocks.map(b=>[b.id,b.name||b.id])),...catalog.names}:defaults
+  }
+  return names
+ }
+ function advance(){
+  counter++
+  plans.clear()
+ }
+ function commit(next:Project,barrier=false){
+  advanceIndex(project,next)
+  if(barrier)undo.length=0
+  else{
+   undo.push(project)
+   if(undo.length>12)undo.shift()
+  }
+  redo.length=0
+  project=next
+  advance()
+ }
+ function status(){
+  const info=world?.info
+  return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,
+   ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
+   pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
+   world:info?{name:cleanName(info.name),dimension:info.dimension,spawn:info.spawn,dataVersion:info.dataVersion,
+    minY:info.minY,maxY:info.maxY,regions:info.regionCount,chunkBounds:info.bounds,cache:world!.stats()}:null}
+ }
+ async function open(a:Args,signal:AbortSignal){
+  if(a.mode==='refresh'){
+   if(!world||!project.world)throw Error('No linked world')
+  }else if(project!==saved&&!a.discard)throw Error('Unsaved changes. Call save_project first or explicitly set discard=true.')
+  let next=fresh(a.name||'MCarcher'),nextFile:SavedFile|undefined
+  if(a.mode==='open'){
+   if(!a.path)throw Error('Provide a .mcs path')
+   const loaded=await disk.load(a.path)
+   next=loaded.project;nextFile=loaded.file
+   if(a.worldPath&&!next.world)throw Error('worldPath only relocates a linked world')
+  }else if(a.mode==='refresh'){next=project;nextFile=file}
+  else if(a.mode==='new')next.ground=a.ground??64
+  else if(a.mode!=='world')throw Error('Invalid project mode')
+  let linked:World|undefined
+  try{
+   if(a.mode==='world'||next.world){
+    const ref=next.world
+    const relative=a.mode==='world'?a.path:(a.mode==='open'?a.worldPath:undefined)??ref?.path
+    if(!relative)throw Error('Provide a relative world directory')
+    linked=await openWorld(await disk.input(relative),ref?.dimension??a.dimension,{cacheMiB:opts.cacheMiB??64})
+    const {name,dimension,dataVersion}=linked.info
+    if(ref&&(ref.name!==name||ref.dimension!==dimension||ref.dataVersion!==dataVersion))
+     throw Error('World name, dimension or data version does not match this project')
+    if(!ref)next.name=a.name||name
+    next={...next,world:{path:relative,name,dimension,dataVersion}}
+   }
+   signal.throwIfAborted()
+  }catch(e){await linked?.close();throw e}
+  const prior=world,dirty=project!==saved
+  world=linked;project=next;file=nextFile
+  if(a.mode!=='refresh'||!dirty)saved=next
+  if(a.mode==='open'&&a.worldPath)saved=fresh()
+  undo.length=0;redo.length=0;advance()
+  await prior?.close()
+  return status()
+ }
+ function nearby(a:Args){
+  if((a.x===undefined)!==(a.z===undefined))throw Error('Provide both x and z')
+  const x=a.x??world?.info.spawn.x??0,z=a.z??world?.info.spawn.z??0,r=a.radius??128
+  const box={minX:x-r,minZ:z-r,maxX:x+r,maxZ:z+r,minY:-4096,maxY:4096}
+  const objects=sceneIndex(project).query(box)
+  const zones=project.zones.filter(b=>touches(b,box))
+  const offset=a.offset??0,limit=a.limit??16
+  return {x,z,radius:r,ground:project.ground,...objectPage({...project,objects},{offset,limit}),
+   zoneCount:zones.length,zones:zones.slice(offset,offset+limit).map(({id,name,minX,minY,minZ,maxX,maxY,maxZ})=>
+    ({id,name:cleanName(name),minX,minY,minZ,maxX,maxY,maxZ})),
+   templateCount:project.library.length,library:project.library.slice(offset,offset+limit).map((t,i)=>({
+    index:offset+i,name:cleanName(t.name),width:t.width,height:t.height,depth:t.depth
+   }))}
+ }
+ function prepare(a:Args):Prepared{
+  if(!!a.template===!!a.operations)throw Error('Supply operations OR template with origin')
+  if(!!a.template!==!!a.origin)throw Error('Only template requires origin={x,y,z}')
+  if(a.area)checkBox(a.area)
+  const text=a.template?exercise(skills.get(a.template),a.origin):JSON.stringify({operations:a.operations})
+  const plan=proposal(text,project,a.area,labels())
+  const report=reviewPlan(plan,project,false,box=>sceneIndex(project).query(box))
+  const lo=world?.info.minY??-64,hi=world?.info.maxY??319
+  if(report.changed.some(o=>o.bounds.minY<lo||o.bounds.maxY>hi)){
+   report.valid=false;report.issues.push('Design exceeds world height '+lo+'..'+hi)
+  }
+  for(let i=0;i<report.changed.length;i++){
+   const item=report.changed[i]
+   if(item.kind==='terrain')continue
+   for(const other of report.changed.slice(0,i)){
+    if(other.kind==='terrain'||(other.kind==='road'&&item.kind==='road'))continue
+    if(report.warnings.length<10&&touches(item.bounds,other.bounds))
+     report.warnings.push('Check overlap: '+other.name+' / '+item.name)
+   }
+  }
+  const ids=plan.objects.filter((o,i)=>o!==project.objects[i]).map(o=>o.id)
+  return {objects:plan.objects,report,ids,planId:randomUUID()}
+ }
+ function designCall(a:Args,apply:boolean){
+  if(a.planId&&(a.template||a.origin||a.operations||a.area))throw Error('planId must be used alone with revision')
+  const batch=a.planId?plans.get(a.planId):prepare(a)
+  if(!batch)throw Error('Plan expired. Validate again or supply operations directly.')
+  const {report,ids,planId,objects}=batch
+  if(!report.valid)return {applied:false,...report}
+  if(!apply){
+   if(plans.size>=3)plans.delete(plans.keys().next().value!)
+   plans.set(planId,batch)
+   return {planId,...report}
+  }
+  commit({...project,objects})
+  return {applied:true,ids,writes:report.generatedWrites,warnings:report.warnings,...(!a.planId?{changed:report.changed}:{})}
+ }
+ function manage(a:Args){
+  if(a.action==='undo'||a.action==='redo'){
+   const [stack,dest]=a.action==='undo'?[undo,redo]:[redo,undo]
+   const next=stack.pop()
+   if(!next)throw Error('Nothing to '+a.action)
+   advanceIndex(project,next)
+   dest.push(project);project=next;advance()
+  }else if(a.action==='remove'){
+   if(!a.ids?.length)throw Error('Expected ids')
+   const ids=new Set(a.ids)
+   const objects=project.objects.filter(o=>!ids.has(o.id)||o.locked||o.hidden)
+   if(objects.length+ids.size!==project.objects.length)throw Error('Object missing, hidden or locked')
+   commit({...project,objects})
+  }else if(a.action==='protect'){
+   if(!a.area)throw Error('Expected area')
+   checkBox(a.area)
+   const zone={...a.area,id:uid(),name:a.name||'Protected'}
+   commit({...project,zones:[...project.zones,zone]})
+   return {id:zone.id,protected:true}
+  }else if(a.action==='unprotect'){
+   const zones=project.zones.filter(z=>z.id!==a.id)
+   if(!a.id||zones.length===project.zones.length)throw Error('Unknown zone id')
+   commit({...project,zones})
+  }else throw Error('Unknown draft action')
+  return status()
+ }
+
+ async function dispatch(name:string,a:Args,signal:AbortSignal):Promise<object>{
+  const ctx={project,world,signal,input:disk.input,output:disk.output}
+  switch(name){
+   case 'studio_status':return status()
+   case 'read_map':return nearby(a)
+   case 'design_schema':return describeSchema(a.topic)
+   case 'list_objects':return objectPage(project,a)
+   case 'read_object':return objectInfo(project,a)
+   case 'inspect_building':return buildingInfo(project,a)
+   case 'inspect_road':return inspectRoad(ctx,a)
+   case 'search_blocks':return findMaterials(project,labels(),a)
+   case 'list_skills':return skills.list(a)
+   case 'read_skill':return skills.read(a)
+   case 'read_blocks':case 'read_surface':case 'capture_view':{
+    const data=await queryMap(ctx,name,a)
+    if('image' in data){
+     const {image,...meta}=data
+     return {...meta,imageBase64:image.data}
+    }
+    return data
+   }
+  }
+  if(a.revision!==revision())throw Error('Stale revision. Call studio_status and re-read affected objects.')
+  switch(name){
+   case 'open_project':return open(a,signal)
+   case 'save_project':{
+    const savedFile=await disk.save(project,a.path??file?.relative,file,signal)
+    saved=project;file=savedFile.file
+    advance()
+    return {path:file.relative,bytes:savedFile.bytes,dirty:false}
+   }
+   case 'manage_design':return manage(a)
+   case 'validate_design':case 'apply_design':return designCall(a,name==='apply_design')
+   case 'import_asset':{
+    const {project:next,result}=await importAsset(ctx,a)
+    signal.throwIfAborted()
+    const box='bounds' in result?result.bounds:undefined
+    if(box&&project.zones.some(z=>touches(z,box)))
+     throw Error('Terrain overlaps a protected area')
+    // An imported catalog or heightmap may itself be tens of MiB. Keep
+    // only one pre-import snapshot across consecutive large asset loads.
+    if(a.kind!=='template')undo.length=0
+    commit(next)
+    return result
+   }
+   case 'export_design':{
+    const {project:next,result}=await exportDesign(ctx,a)
+    if(next){commit(next,true);return {...result,saveRequired:true}}
+    return result
+   }
+   default:throw Error('Unknown tool')
+  }
+ }
+ if(opts.project||opts.world)await open({mode:opts.project?'open':'world',path:opts.project||opts.world,dimension:opts.dimension},new AbortController().signal)
+ return {
+  async call(name:string,a:Args,signal:AbortSignal){
+   signal.throwIfAborted()
+   const data=await dispatch(name,a,signal)
+   return {...data,revision:revision()}
+  },
+  async close(){await world?.close()}
+ }
+}

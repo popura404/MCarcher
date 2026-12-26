@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "module": "ESNext", "moduleResolution": "bundler", "resolveJsonModule": true,
+    "target": "ES2022", "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["node"],
+    "skipLibCheck": true, "strict": true, "allowImportingTsExtensions": true,
+    "noEmit": true, "allowJs": true, "esModuleInterop": true
+  },
+  "include": ["mcp/*.ts", "src/**/*.ts", "engine/index.ts"]
+}

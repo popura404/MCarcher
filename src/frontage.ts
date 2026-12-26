@@ -1,0 +1,218 @@
+import {BUILD_LIMIT,MAX_FLOORS,FLOOR_HEIGHT,buildingPlan,makeBuilding,makePrefab,
+ roadPath,roadRadius,validateTemplate,type BuildingStyle} from '../engine/index.ts'
+import {transformXZ} from '../engine/states.ts'
+import {bounds,touches,uid,valid,type Bounds,type Item,type Project,type Road,type Template} from './model'
+import {SceneIndex} from './spatial'
+
+export interface FrontageOptions {
+ style?:BuildingStyle|Template
+ width?:number
+ depth?:number
+ floors?:number
+ /** Relative to the direction in which the road was drawn. */
+ side?:'left'|'right'|'both'
+ /** Free blocks beyond the sidewalk / outer lamp line. */
+ setback?:number
+ gap?:number
+ /** Horizontal mileage to the leading edge of the first slot. */
+ start?:number
+ /** Total placements across both sides. */
+ count?:number
+ /** Original entrance direction, clockwise from north. */
+ templateFront?:0|90|180|270
+}
+export interface FrontageResult {items:Item[],skipped:number,warnings:string[]}
+
+const EDGE=29_999_983,MAX_ITEMS=100,MAX_SLOTS=1024,MAX_CHECKS=2_000_000
+type Path=ReturnType<typeof roadPath>
+type Lot=Bounds&{side:number}
+const integer=(n:number,label:string,min=0,max=Number.MAX_SAFE_INTEGER)=>{
+ if(!Number.isSafeInteger(n)||n<min||n>max)throw Error(label+'须为'+(max===Number.MAX_SAFE_INTEGER?'不小于 '+min:min+'–'+max)+' 的整数')
+ return n
+}
+function buildingShape(style:BuildingStyle,options:FrontageOptions){
+ if(!['warehouse','residential','shop'].includes(style))throw Error('请选择有效的建筑样式')
+ const b=makeBuilding('seed',0,0,0,{style})
+ b.width=integer(options.width??b.width,'建筑宽度',11,BUILD_LIMIT)
+ b.depth=integer(options.depth??b.depth,'建筑进深',11,BUILD_LIMIT)
+ b.floors=integer(options.floors??b.floors,'建筑层数',1,MAX_FLOORS)
+ return b
+}
+
+// Prefix lengths let the user start millions of blocks into a route without
+// stepping through every preceding block. Tiny collinear handles do not break
+// a row of buildings into many unusable pieces.
+function stations(path:Path){
+ const p=path.points,dist=new Float64Array(p.length)
+ for(let i=1;i<p.length;i++)dist[i]=dist[i-1]+Math.hypot(p[i].x-p[i-1].x,p[i].z-p[i-1].z)
+ return (s:number)=>{
+  let l=0,h=p.length-1
+  while(h-l>1){
+   const m=(l+h)>>1
+   if(dist[m]<=s)l=m
+   else h=m
+  }
+  const a=p[l],b=p[h],dx=b.x-a.x,dz=b.z-a.z,len=dist[h]-dist[l]
+  const run=Math.max(0,Math.min(len,s-dist[l]))
+  // Multiply before dividing, as in the road rasterizer. Otherwise an
+  // exact half-step such as 50 × 29 / 100 can be rounded down by one.
+  return {x:a.x+dx*run/len,y:a.y+Math.round((b.y-a.y)*run/len),
+   z:a.z+dz*run/len,tx:dx/len,tz:dz/len}
+ }
+}
+
+// Align to a chord spanning the frontage, rather than whichever individual
+// control segment happens to contain the center. Use the projection of the
+// whole axis-aligned footprint when spacing lots along an oblique street.
+function slot(at:ReturnType<typeof stations>,s:number,length:number,front:number,depth:number,gap:number){
+ const a=at(s)
+ let {tx,tz}=a
+ const span=()=>Math.max(Math.abs(tx),Math.abs(tz))*(front-1)+Math.min(Math.abs(tx),Math.abs(tz))*(depth-1)
+ let fold=false
+ for(let pass=0;pass<2;pass++){
+  const run=Math.min(span(),length-s)
+  if(run<1e-7)break
+  const b=at(s+run),dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)
+  if(len<run*.55){fold=true;break}
+  tx=dx/len;tz=dz/len
+ }
+ const ax=Math.abs(tx),az=Math.abs(tz),alongX=ax+1e-8>=az
+ const w=alongX?front:depth,d=alongX?depth:front
+ const reach=span(),mid=s+reach/2,center=at(mid)
+ const step=Math.max(w*ax+d*az+gap,Math.min((w+gap)/ax,(d+gap)/az))
+ return {tx,tz,alongX,w,d,reach,mid,center,step,fold}
+}
+
+// Check the swept strip against the candidate's closed block-center box.
+// End caps are conservative. The half-cell shift and free-standing lamp
+// margin match the road rasterizer. No raster of either road is required.
+function roadConflict(o:Road,path:Path,b:Bounds,margin:number,budget:{checks:number}){
+ const radius=roadRadius(o)
+ const r=margin+Math.max(radius+(o.lamps&&!o.sidewalk?Math.SQRT1_2-.5:0),Math.SQRT1_2+1e-8)
+ const half=o.width%2?0:.5,p=path.points
+ for(const run of path.runs){
+  if(++budget.checks>MAX_CHECKS)return true
+  if(run.maxX+r+half<b.minX||run.minX-r>b.maxX||run.maxZ+r+half<b.minZ||run.minZ-r>b.maxZ)continue
+  for(let i=run.start;i<=run.end;i++){
+   if(++budget.checks>MAX_CHECKS)return true
+   const a=p[i-1],dx=p[i].x-a.x,dz=p[i].z-a.z,ax=Math.abs(dx),az=Math.abs(dz)
+   const x=a.x+(ax<az?half:0),z=a.z+(ax>=az?half:0)
+   if(x+Math.max(0,dx)+r<b.minX||x+Math.min(0,dx)-r>b.maxX||
+      z+Math.max(0,dz)+r<b.minZ||z+Math.min(0,dz)-r>b.maxZ)continue
+   const cross=(b.minX+b.maxX-2*x)*dz-(b.minZ+b.maxZ-2*z)*dx
+   const width=(b.maxX-b.minX)*az+(b.maxZ-b.minZ)*ax+2*r*Math.hypot(dx,dz)
+   if(Math.abs(cross)<=width+1e-6)return true
+  }
+ }
+ return false
+}
+
+function conflicts(road:Road,path:Path,project:Project,placed:Lot[],gap:number,setback:number,budget:{checks:number}){
+ const index=new SceneIndex(project.objects.filter(o=>!o.hidden&&o.kind!=='terrain'&&(o.kind!=='road'||o.id!==road.id)))
+ const paths=new Map<Road,Path>()
+ return (b:Lot)=>{
+  if(b.minX< -EDGE||b.minZ< -EDGE||b.maxX>EDGE||b.maxZ>EDGE||b.minY< -2048||b.maxY>2047)return '超出世界范围'
+  for(const zone of project.zones){
+   if(++budget.checks>MAX_CHECKS)return '预算耗尽'
+   if(touches(b,zone))return '保护区'
+  }
+  for(const prev of placed){
+   const clear=prev.side===b.side?gap:0
+   if(b.maxX+clear>=prev.minX&&b.minX-clear<=prev.maxX&&b.maxZ+clear>=prev.minZ&&b.minZ-clear<=prev.maxZ)return '栋间距不足'
+  }
+  for(const other of index.query(b)){
+   if(++budget.checks>MAX_CHECKS)return '预算耗尽'
+   if(other.kind==='road'){
+    let data=paths.get(other)
+    if(!data)paths.set(other,data=roadPath(other.points))
+    if(roadConflict(other,data,b,0,budget))return '其他道路'
+   }else if(touches(b,bounds(other)))return '已有建筑或投影'
+  }
+  if(roadConflict(road,path,b,setback,budget))return '道路转弯或退让不足'
+ }
+}
+
+// Round away from the centerline so even widths and diagonal corner cells
+// never round back into the reserved setback.
+function outward(n:number,normal:number){
+ if(Math.abs(normal)<1e-10)return Math.round(n)||0
+ return (normal>0?Math.ceil(n-1e-8):Math.floor(n+1e-8))||0
+}
+
+/** A preview only. The caller decides whether to append the returned objects.
+ * All templates are shared with the library. No world reads or project edits. */
+export function planFrontage(road:Road,options:FrontageOptions,project:Project):FrontageResult{
+ valid(road)
+ const {style='residential',side='both',templateFront=0,start=0}=options
+ if(!['left','right','both'].includes(side))throw Error('请选择道路左侧、右侧或双侧')
+ if(!Number.isFinite(start)||start<0)throw Error('起始里程不能为负数')
+ const setback=integer(options.setback??2,'退让'),gap=integer(options.gap??3,'间距')
+ const requested=integer(options.count??20,'栋数',1),count=Math.min(requested,MAX_ITEMS)
+ const warnings:string[]=[],items:Item[]=[],placed:Lot[]=[]
+ if(requested>count)warnings.push('一次最多布置 '+MAX_ITEMS+' 栋，已按此上限规划。')
+ const template=typeof style==='string'?undefined:style
+ if(typeof style!=='string'){
+  validateTemplate(style)
+  if(![0,90,180,270].includes(templateFront))throw Error('投影入口方向须为 0、90、180 或 270 度')
+ }
+ const building=typeof style==='string'?buildingShape(style,options):undefined
+ const shape=template??building!,base=template?templateFront:180
+ const front=base%180?shape.depth:shape.width,depth=base%180?shape.width:shape.depth
+ const height=template?template.height:building!.floors*FLOOR_HEIGHT+3
+ const door=building?buildingPlan(building):undefined
+ const path=roadPath(road.points),at=stations(path)
+ const budget={checks:0},occupied=conflicts(road,path,project,placed,gap,setback,budget)
+ const ids=new Set(project.objects.map(o=>o.id))
+ ids.add(road.id)
+ const sides=side==='both'?[1,-1]:[side==='left'?1:-1]
+ const reasons=new Map<string,number>()
+ let pos=start,skipped=0,attempts=0,stopped=false,sloping=false
+ function skip(reason:string){
+  skipped++
+  reasons.set(reason,(reasons.get(reason)??0)+1)
+ }
+ slots:while(pos<=path.length+1e-7&&items.length<count){
+  const {tx,tz,alongX,w,d,reach,mid,center,step,fold}=slot(at,pos,path.length,front,depth,gap)
+  if(pos+reach>path.length+1e-7)break
+  for(const sign of sides){
+   if(items.length===count)break slots
+   if(++attempts>MAX_SLOTS){stopped=true;break slots}
+   if(fold){skip('急转弯');continue}
+   const nx=sign*tz,nz=-sign*tx
+   const facing=alongX?(nz>0?0:180):(nx>0?270:90)
+   const rotation=(facing-base+360)%360
+   const distance=roadRadius(road)+setback+.5+(Math.abs(nx)*(w-1)+Math.abs(nz)*(d-1))/2
+   const shift=road.width%2?0:.5,localX=Math.abs(center.tx)>=Math.abs(center.tz)
+   const cx=center.x+(localX?0:shift),cz=center.z+(localX?shift:0)
+   const x=outward(cx+nx*distance-(w-1)/2,nx)
+   const z=outward(cz+nz*distance-(d-1)/2,nz)
+   // For warehouses, use the actual loading bay rather than the middle of
+   // the lot. For templates the designated entrance is centered on its face.
+   const [u,v]=door?transformXZ(door.doorX+(door.doorWidth-1)/2,door.depth-1,
+    door.width,door.depth,rotation/90,false):
+    [facing===90?w-1:facing===270?0:(w-1)/2,facing===0?0:facing===180?d-1:(d-1)/2]
+   const entrance=mid+(x+u-cx)*tx+(z+v-cz)*tz
+   const y=at(Math.max(pos,Math.min(pos+reach,entrance))).y
+   const b={minX:x,minY:y,minZ:z,maxX:x+w-1,maxY:y+height-1,maxZ:z+d-1,side:sign}
+   const reason=occupied(b)
+   if(budget.checks>MAX_CHECKS){stopped=true;break slots}
+   if(reason){skip(reason);continue}
+   let id=uid()
+   while(ids.has(id))id+='x'
+   ids.add(id)
+   const name=shape.name+' · '+(sign>0?'左':'右')+(items.length+1)
+   const item=template?makePrefab(id,x,y,z,template,{rotation,name}):
+    makeBuilding(id,x,y,z,{...building,rotation,name})
+   placed.push(b)
+   items.push(item)
+   if(at(pos).y!==at(pos+reach).y)sloping=true
+  }
+  pos+=step
+ }
+ if(skipped)warnings.push('已跳过 '+skipped+' 个位置（'+[...reasons].map(([why,n])=>why+' '+n+' 处').join('，')+'）。')
+ if(stopped)warnings.push('已达到单次计算上限，可从约 '+Math.ceil(pos)+' 格处继续规划。')
+ else if(items.length<count)warnings.push('剩余路长不足或可用位置有限，本次可布置 '+items.length+' 栋。')
+ if(sloping)warnings.push('首层按入口附近的路面标高放置，坡道旁请复核台阶和地基。')
+ if(project.world)warnings.push('仅核对工程内的对象和保护区，未检查原存档方块。')
+ return {items,skipped,warnings}
+}

@@ -1,0 +1,92 @@
+# MCarcher MCP 工具契约
+
+[项目首页](../README.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
+
+## 连接与状态
+
+入口为 `node mcp/stdio.cjs`，通信使用换行分隔的 JSON-RPC。标准输出仅传输协议消息。接入 MCP 客户端请直接配置 Node 和脚本路径，避免 npm 的启动横幅混入协议流。实际工具参数以 `tools/list` 为准。
+
+| 启动项 | 作用 |
+| --- | --- |
+| `--workspace DIR` | 已存在的专用工作目录。默认采用 `MCARCHER_WORKSPACE`，未设置时用进程工作目录。禁止以磁盘根目录作为工作区 |
+| `--project FILE.mcs` | 会话首次调用自动加载存档工程 |
+| `--world DIR` | 直接打开含 `level.dat` 的世界，和 `--project` 二选一。可追加 `--dimension ID` |
+| `--skills NAME,NAME` | 显式启用名单，替代默认列表。也可配置 `MCARCHER_SKILLS`。用 `none` 全部关闭 |
+| `--cache-mib N` | 已解码区块的缓存预算，从 4 到 512 MiB，默认 64。进程还会使用索引、工程和计算内存 |
+| `--print-config codex` 或 `--print-config json` | 放在参数首位，将其余启动选项转成绝对路径客户端配置，输出后退出 |
+
+**会话隔离。** 每个进程持有一份工程。首次连接默认创建地面 Y=64 的空白平地。不同客户端不要同时更新同一工程。所有结果均带 `revision`。试算、修改、导入、保存和导出需要当前版本。按发送顺序执行，同一版本的两个修改只会接受第一个。发生超时或版本冲突时先读 `studio_status`，核对对象和磁盘结果后再决定是否重试。
+
+**坐标。** X 向东，Y 向上，Z 向南。坐标取整，范围含两端。所有 `area` 使用 `{minX,minY,minZ,maxX,maxY,maxZ}`。省略范围不会自动将任务限制在上次读取的区域。
+
+## 工程与世界
+
+| 工具 | 调用约定 |
+| --- | --- |
+| `studio_status` | 返回版本、是否有未保存变动、工程文件、对象及投影数、世界出生点、维度、区域数、区块范围和缓存统计 |
+| `open_project` | `mode=new` 可指定 name、ground。用 `open` 加 path 续编 .mcs；用 `world` 加 path 关联世界。用 `refresh` 刷新关联世界，保留草稿并重置撤销栈。切换有未保存内容的工程须先保存，只有明确放弃时用 discard=true |
+| `save_project` | 新工程提供 path。以后省略 path 更新当前文件，传新的 path 则另存。拒绝覆盖其他文件以及被外部修改的工程 |
+| `manage_design` | action 为 undo、redo、remove、protect 或 unprotect。删除用 ids 数组，保护用 area 和可选 name，解除保护用区域 id |
+
+相对路径以工作区为准。不要使用绝对路径、隐藏目录、`..`、符号链接或联接。旧版关联工程如果包含绝对路径，应使用 `open_project` 的 `worldPath` 指向工作区中的对应世界。服务校验名称、维度和版本。未保存的进程内改动不会跨进程恢复。
+
+## 按需读图
+
+| 工具 | 返回内容与预算 |
+| --- | --- |
+| `read_map` | 以 x、z 为中心，默认半径 128，按 offset 和 limit 返回对象 ID、包围盒、保护区和投影库摘要。仅工程设计对象，不从世界反推参数化对象 |
+| `read_surface` | 从 x、z 开始，width、depth 各 1–32，step 为 1–128。行朝 +Z，列朝 +X，blocks 索引 palette。默认包含灰度地形，layer=world 只读原地表。最多 128 个区块 |
+| `read_blocks` | points 为最多 512 个 [x,y,z]，最多跨 64 个区块。layer 为 world、design 或 combined。未知值为 null，不能视作空气 |
+| `capture_view` | x、z 为中心，size 为 8–128 格，默认 64。可指定 y 隐藏更高方块。PNG 通过 MCP 图片内容块返回，附范围及图例。颜色为近似材质，缺失地表有单独标记 |
+| `list_objects` | 全局按名称、ID、kind 分页检索，返回可见对象 |
+| `read_object` | 按 id 读取参数，长道路的点、投影调色板和建筑楼层覆盖按 offset、limit 分页 |
+| `inspect_road` | id 指定道路，maxSlope 为高差与水平距离比，默认 0.125。按需给 offset 或 limit 获取纵断面。最多采样 1,024 点和 128 区块，净空与路基只按中心线估计 |
+| `inspect_building` | id 指定建筑。省略 level 先读巡检概览，传从 0 起的层号获取该层 ASCII 平面、门、楼梯及家具 |
+| `search_blocks` | query 支持名称或 ID，可筛选 namespace、registeredOnly。施工前核对 registered、blockEntity、properties 和 defaultState |
+
+## 设计与校验
+
+`design_schema` 根据 topic 返回 road、building、structure、prefab、edit 或 all 的字段说明与示例。先读取需要的主题，再按世界实际坐标组织批次。以下是一次 `validate_design` 的参数形状。将 revision 替换为当前值。
+
+```json
+{
+  "revision": "<revision>",
+  "operations": [
+    {"type":"road.add","points":[[-16,64,0],[24,64,0]],"width":7,"sidewalk":2,"lamps":false},
+    {"type":"building.add","style":"shop","x":1,"y":64,"z":-20,"width":13,"depth":13,"floors":2}
+  ]
+}
+```
+
+- `validate_design` 不改工程。检查 valid、issues、warnings、changed 和建筑巡检结果。有效方案返回 planId，最多保留当前版本最近 3 份。试算不代表已检查原世界每一个方块。
+- `apply_design` 传 `{"revision":"<revision>","planId":"<planId>"}` 可复用试算。也可直接传整批 operations，或 template 与 origin。三种方式互斥。成功返回 applied、对象 ids 和新版本。ids 按工程中的受影响对象排序，同一对象多次编辑只出现一次。
+- 每批最多 32 项。road.add 用中心线，edit 的 set.pointEdits 只修改指定路点。建筑用 floorRanges 批量指定标准层，再用 floorPlans 覆盖个别层。structure.add 的 boxes 以局部坐标表达长方体，后写覆盖先写，适合自定义结构。
+- 选区需完整包含被修改对象的新旧边界。保护区和锁定对象受约束。重叠警告允许路口等有意交叉，务必检查。撤销最多保留 12 步，大型资源导入会缩短历史。关联世界的施工记录变更会清空撤销历史。
+
+## 技能与材料
+
+`list_skills` 仅列启用项，支持作者标记的 category、mod，以及 query、offset、limit、verbose。mod 可为模组 ID，或 vanilla、modded、unmarked。导入模组不会启用技能。用 `read_skill` 指定 name 和 part。outline 先取目录，guide 可加 section，template 读取设计 JSON，full 才含完整内容。
+
+有模板的技能可直接送入试算或应用，例如 `{"revision":"<revision>","template":"corner-shop","origin":{"x":40,"y":64,"z":0}}`。原点为模板锚点。自定义技能放在工作区的 `skills/<name>/SKILL.md`，通过启动名单显式开放。名称用小写英文、数字和短横线，必须和目录相同。格式见[道路规范](../skills/yuushya-roads/SKILL.md)。单文件上限 128 KiB，最多 64 个自定义项，共 4 MiB。更改后重启服务。
+
+`import_asset` 统一使用 revision、kind 和 path。
+
+| kind | 数据 |
+| --- | --- |
+| heightmap | 用户提供的 8 或 16 位灰度 PNG。x、z 为西北角，y 为原地面。min/max 设置高程，width/depth 设置输出大小，sampling 为 linear 或 nearest。可翻转、反相、设置材料与水位 |
+| template | 读取 .schem、.nbt 或 .litematic，返回 prefab.add 使用的 index。只保留方块状态，不恢复容器、机器或实体数据 |
+| mods | 扫描本地 JAR、ZIP 或目录。可在 paths 追加最多 63 个路径。静态资源只提供候选方块与名称 |
+| catalog | 导入目标 Forge 环境用 `/mapstudio catalog` 生成的 JSON。实际方块注册和属性以该目录为准 |
+
+## 输出与核对
+
+`export_design` 使用 revision、format 和目标 path。先传 dryRun=true 可不写文件。除 verify 外，实际输出只能使用新路径。可选 area 限制范围，id 限定单个对象。
+
+| format | 行为 |
+| --- | --- |
+| world | 将平地工程写入新的 Java 1.20.1 世界目录。大跨度区域遵守单次区块和方块预算 |
+| schem | 导出单个对象或指定区域为投影。世界选区可包含已有方块 |
+| patch | 为已有世界生成增量 .json 施工包。遇到冲突时返回 valid=false 及部分样例。收到 saveRequired 后保存 .mcs |
+| verify | 在游戏施工并保存退出后核对全部施工记录。不传 path、area 或 id。收到 saveRequired 后再次保存 |
+
+已有世界始终由 MCP 只读访问。施工前完整备份并核对坐标和维度。实际应用和回退见 [Forge 命令](../forge/README.md)。单个施工包最多 50 万处改动，大型项目按地段处理。

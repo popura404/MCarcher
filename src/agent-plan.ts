@@ -1,0 +1,161 @@
+import {proposal,describe,cleanName,summary} from './planner'
+import {bounds,touches,design,type Project,type Item,type Bounds,type Point} from './model'
+import {blockIndex,stateResolver} from './registry'
+import {canonicalState} from '../engine/states.ts'
+import type {Building} from '../engine/model.ts'
+import {exercise,type SkillDoc} from './skills'
+import {listSkills,readSkill} from './skill-access'
+import {checkRoadLesson} from './road-lesson'
+import {inspectBuilding} from './inspect-building'
+import {auditBuilding} from './building-audit'
+export type Args=Record<string,any>
+
+const shareHint='请核对 MCP 启动选项 --skills。'
+function sharedSkill(docs:SkillDoc[],name:string){
+ const doc=docs.find(d=>d.name===name)
+ if(!doc)throw Error('Skill 不存在或未分享。'+shareHint)
+ return doc
+}
+export function skillInfo(name:'list_skills'|'read_skill',a:Args,docs:SkillDoc[],isPreset:(d:SkillDoc)=>boolean){
+ if(name==='read_skill')return readSkill(sharedSkill(docs,a.name),a)
+ const result=listSkills(docs,isPreset,a)
+ return docs.length?result:{...result,hint:'尚未分享技能。'+shareHint}
+}
+export function planText(args:Args,skills:SkillDoc[]){
+ if((args.operations!==undefined)===(args.exercise!==undefined))throw Error('请提供 operations 或 exercise 二者之一')
+ if(args.exercise!==undefined){
+  const doc=sharedSkill(skills,args.exercise)
+  if(!args.origin)throw Error('模板需要 origin，含 x、y、z 世界坐标')
+  return exercise(doc,args.origin)
+ }
+ if(args.origin!==undefined)throw Error('只有模板使用 origin。operations 中请使用绝对世界坐标。')
+ return JSON.stringify({operations:args.operations})
+}
+// Leave selection, area, privacy and material ranking to the shared planner.
+// Bound the wire response independently of how many floors each neighbour
+// overrides. Only read_object and inspect_building expand a single building.
+export function mapInfo(p:Project,at:Point,area:Bounds|undefined,materials:Record<string,string>,selected:string,hint=''){
+ const context=summary(p,at,area,materials,selected,hint,'none')
+ return {...context,scope:context.scope+' 建筑仅列通用参数，逐层设置用 read_object 分页，单层平面与摆件用 inspect_building。'}
+}
+export function objectPage(p:Project,a:Args){
+ const q=String(a.query||'').toLowerCase(),offset=a.offset??0,limit=a.limit??20
+ const entries=[]
+ let total=0
+ for(const o of p.objects){
+  if(o.hidden||a.kind&&a.kind!==o.kind||q&&!(cleanName(o.name)+' '+o.id).toLowerCase().includes(q))continue
+  if(total++<offset||entries.length>=limit)continue
+  entries.push({id:o.id,name:cleanName(o.name),kind:o.kind,locked:!!o.locked,bounds:bounds(o)})
+ }
+ return {total,offset,entries,hasMore:offset+entries.length<total}
+}
+export function objectInfo(p:Project,a:Args){
+ const o=p.objects.find(o=>o.id===a.id&&!o.hidden)
+ if(!o)throw Error('对象不存在或已隐藏')
+ const offset=a.offset??0,end=offset+(a.limit??128)
+ if(o.kind==='building'&&o.floorPlans){
+  // Keys are validated non-negative integers, enumerated in numeric order.
+  // Page by override entry, not storey number. Sparse overrides on high
+  // floors remain discoverable without requesting every empty floor.
+  const plans=o.floorPlans,keys=Object.keys(plans)
+  const page=keys.slice(offset,offset+(a.limit??8))
+  const floorPlans=Object.fromEntries(page.map(k=>[k,plans[+k]]))
+  const next=offset+page.length,hasMore=next<keys.length
+  return {...describe({...o,floorPlans}),floorPlanCount:keys.length,offset,hasMore,...(hasMore?{nextOffset:next}:{})}
+ }
+ const base=describe(o)
+ if(o.kind==='road')return {...base,offset,points:o.points.slice(offset,end).map(q=>[q.x,q.y,q.z]),pointsSampled:false,hasMore:end<o.points.length}
+ if(o.kind==='prefab')return {...base,offset,manual:!!o.manual,palette:o.template.palette.slice(offset,end),paletteSize:o.template.palette.length,hasMore:end<o.template.palette.length,blockCount:o.template.blocks.length/2}
+ return base
+}
+export function buildingInfo(p:Project,a:Args){
+ const o=p.objects.find(o=>o.id===a.id&&!o.hidden)
+ if(!o||o.kind!=='building')throw Error('未找到可见的参数化建筑，请用 list_objects 查找 building')
+ return inspectBuilding(o,a.level)
+}
+
+// Keep the repeated validation/submission payload small. Detailed floor
+// geometry is available separately after the proposal is accepted.
+function buildingSummary(b:Building){
+ const report=auditBuilding(b)
+ if(!report.complete)return {complete:false,note:report.checks[0].detail}
+ const failed=report.checks.filter(c=>!c.pass)
+ return {complete:true,floors:report.floors,reachableFloors:report.reachableFloors,
+  passed:report.checks.length-failed.length,total:report.checks.length,
+  ...(failed.length?{findings:failed.slice(0,2).map(c=>c.title+'　'+c.detail)}:{})}
+}
+
+// Keep concise parameter changes and point edits. Do not echo a truncated
+// JSON fragment containing arrays of custom furniture in every trial note.
+function conciseNote(note:string){
+ return note.replace(/([　，])floorPlans=(\{[^，]*)/g,(match,separator,data)=>
+  data.length>96||data.includes('"details"')?separator+'已更新逐层设置':match)
+}
+
+function stateHint(id:string,hint?:string){
+ if(!hint||hint.split('[',1)[0]!==id)return null
+ try{return canonicalState(hint)}catch{return null}
+}
+export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
+ const query=String(a.query||'').trim().toLowerCase().split(/\s+/)
+ const offset=a.offset??0,limit=a.limit??20,dict=blockIndex(p.catalog?.blocks)
+ const result=[],hits=[]
+ for(const [id,raw] of Object.entries(labels)){
+  const label=cleanName(raw)
+  const ns=id.split(':')[0]
+  if(a.namespace&&a.namespace!==ns)continue
+  const b=dict.get(id)
+  if(a.registeredOnly&&!b)continue
+  const title=ns==='yuushya'?'方块小镇 像素小镇':ns==='doomsday_decoration'?'末日装饰':ns==='minecraft'?'原版':''
+  const aliases=p.catalog?.terms?.[id]??[]
+  const text=(id+' '+title+' '+label+' '+aliases.map(cleanName).join(' ')).toLowerCase()
+  if(!query.every(w=>text.includes(w)))continue
+  hits.push({id,label,b})
+ }
+ if(query.length===1)hits.sort((a,b)=>Number(b.id===query[0]||b.label===query[0])-Number(a.id===query[0]||a.label===query[0]))
+ let size=0
+ for(const {id,label,b} of hits.slice(offset,offset+limit)){
+  const item={id,label:cleanName(label),registered:!!b,blockEntity:b?.blockEntity??null,defaultState:b?.defaultState??stateHint(id,p.catalog?.hints?.[id]),properties:b?.properties??{}}
+  const bytes=JSON.stringify(item).length
+  if(bytes>32768){result.push({...item,properties:{},truncated:true});continue}
+  if(size+bytes>65536)break
+  size+=bytes;result.push(item)
+ }
+ return {total:hits.length,offset,matches:result,hasMore:offset+result.length<hits.length}
+}
+
+export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson=false){
+ return reviewPlan(proposal(text,p,area,materials),p,lesson)
+}
+export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson=false,nearby?:(box:Bounds)=>Item[]){
+ const changed=plan.objects.filter((o,i)=>o!==p.objects[i])
+ const b=changed.map(bounds)
+ const registry=blockIndex(p.catalog?.blocks)
+ const resolve=stateResolver(p.catalog?.blocks)
+ const states=new Set<string>(),problems=new Set<string>(),warnings=new Set<string>()
+ let writes=0
+ // Measure writes without carrying a second map of one million cells.
+ design(changed,(_x,_y,_z,state)=>{
+  if(++writes>1250000)throw Error('试算超过 125 万次方块写入，请拆分提案')
+  if(states.has(state))return
+  const s=resolve(state),id=s.split('[')[0],block=registry.get(id)
+  if(!block)problems.add(id+' 未在当前目录注册')
+  if(block?.blockEntity)problems.add(id+' 包含方块实体')
+  states.add(state)
+ })
+ const initial=new Set(changed.map(o=>o.id))
+ const candidates=nearby?new Set(b.flatMap(nearby)):plan.objects
+ for(const o of candidates){
+  if(initial.has(o.id)||o.hidden||o.kind==='terrain')continue
+  const box=bounds(o)
+  if(b.some(q=>touches(q,box))){
+   warnings.add('与现有对象范围相交，请复核 '+cleanName(o.name)+' ('+o.id+')')
+   if(warnings.size===10)break
+  }
+ }
+ const checks=lesson?checkRoadLesson(plan.objects,changed.find(o=>o.kind==='road')?.id):undefined
+ return {valid:problems.size===0,generatedWrites:writes,uniqueStates:states.size,operations:plan.notes.map(conciseNote),
+ changed:changed.map(o=>({kind:o.kind,name:cleanName(o.name),bounds:bounds(o),...(o.kind==='building'?{audit:buildingSummary(o)}:{})})),
+ warnings:[...warnings],issues:[...problems].slice(0,24),checks,
+ scope:'仅试算设计和当前材料目录。生成写入次数可能包含重叠或空气。原存档冲突、实际净改动与方块支撑条件需要另外核对。'}
+}

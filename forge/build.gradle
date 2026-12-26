@@ -1,0 +1,75 @@
+plugins {
+    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'org.parchmentmc.librarian.forgegradle' version '1.2.0.7-dev-SNAPSHOT'
+}
+
+group = 'dev.mapstudio'
+version = '0.1.0'
+base.archivesName = 'mapstudio-forge-1.20.1'
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+def mcpQa = providers.gradleProperty('mcpQa').isPresent()
+def fixture = mcpQa ? 'test/mcp.mjs' : 'test/town.mjs'
+def gameDir = layout.buildDirectory.dir(mcpQa ? 'verification/mcp' : 'verification/game')
+def netRoot = layout.buildDirectory.dir('verification/exploded')
+minecraft {
+    mappings channel: 'parchment', version: '2023.09.03-1.20.1'
+    runs {
+        gameTestServer {
+            workingDirectory gameDir.get().asFile
+            property 'forge.enabledGameTestNamespaces', mcpQa ? 'mapstudio_mcp' : 'mapstudio'
+            environment 'MOD_CLASSES', "mapstudio%%${netRoot.get().asFile.absolutePath}"
+            mods {
+                mapstudio { source sourceSets.main }
+            }
+        }
+    }
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('stageGameTests', Sync) {
+    dependsOn tasks.named('classes')
+    from sourceSets.main.output
+    into netRoot
+}
+
+tasks.register('stageTemplates', Copy) {
+    from layout.projectDirectory.dir('src/gametest')
+    into gameDir.map { it.dir('gameteststructures') }
+}
+
+tasks.register('stageTown', Exec) {
+    commandLine 'node', '--experimental-strip-types', fixture, 'prepare'
+    doFirst {
+        def root = gameDir.get().asFile
+        root.mkdirs()
+        def fml = new File(root, 'config/fml.toml')
+        fml.parentFile.mkdirs()
+        fml.text = 'versionCheck = false\n'
+        def settings = new File(root, 'server.properties')
+        if (!settings.exists()) settings.text = 'level-type=minecraft:flat\n'
+    }
+}
+
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn 'stageTemplates', 'stageGameTests', 'stageTown'
+    maxHeapSize = '1200m'
+}
+
+tasks.register(mcpQa ? 'verifyMcpPatch' : 'verifySavedTown', Exec) {
+    dependsOn 'runGameTestServer'
+    commandLine 'node', '--experimental-strip-types', fixture, 'verify'
+}
+
+tasks.named('jar', Jar) {
+    exclude '**/*GameTests*.class'
+    manifest.attributes('Implementation-Version': project.version)
+    finalizedBy 'reobfJar'
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+release/
+.qa/
+*.log
+*.mcs
+*.mcs.bak
+*.mcarcher-lock
+.mcarcher-*.tmp
+/workspace/
+/out/
+forge/.gradle/
+forge/build/
+forge/run/

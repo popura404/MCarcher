@@ -1,0 +1,150 @@
+import {design,bounds,dims,hit,lengthOf,readBlock,key,type Item,type Zone,type World,type Chunk,type HistoryPatch} from './model'
+import {AIR,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
+import {baseBlocks,stateResolver,type BlockInfo} from './registry'
+import {mergeBaseline} from './baseline'
+import {verifyHistory} from './verify'
+import type {Emit} from '../engine/model.ts'
+import {isAir} from '../engine/states.ts'
+import {breaksDoor,type Clash,type Confirmed} from './conflicts'
+const CUTOFF=500000
+type Query={op:string;items:Item[];zones:Zone[];world?:Pick<World,'minY'|'maxY'|'dimension'>;old:HistoryPatch[];name:string;area?:Bounds;catalog?:BlockInfo[];single?:boolean;hidden?:string[];flat?:number;inspect?:boolean;confirmed?:Confirmed}
+type Palette=Map<string,number>
+let answer:(arg:(Chunk|null)[])=>void
+const ask=(coords:number[][])=>new Promise<(Chunk|null)[]>(resolve=>{answer=resolve;postMessage({ask:coords})})
+function id(p:Palette,state:string){
+ if(!p.has(state))p.set(state,p.size)
+ if(p.size>65536)throw Error('方块种类超过施工包上限，请按区域拆分')
+ return p.get(state)!
+}
+function protectedAt(zones:Zone[],x:number,y:number,z:number){
+ return zones.some(q=>hit(q,x,z)&&y>=q.minY&&y<=q.maxY)
+}
+function cost(o:Item){
+ if(o.kind==='road')return (lengthOf(o)+o.points.length)*(o.width+2*o.sidewalk+4)*(1+(o.clearance||0)+(o.foundation||0))
+ if(o.kind==='prefab')return o.template.blocks.length/2
+ return dims(bounds(o)).reduce((a,b)=>a*b)
+}
+export async function compile({op,items,zones,world,old,name,area,catalog,single,hidden,flat,inspect,confirmed}:Query,read=ask){
+ if(op==='verify')return verifyHistory(old,read,catalog)
+ const resolve=stateResolver(catalog)
+ const equal=(a:string,b:string)=>a===b||resolve(a)===resolve(b)
+ const coords=new Map<string,number[]>(),states:Palette=new Map()
+ const schem=op==='schem',capture=op==='capture'
+ let skipped=0
+ if(capture){
+  if(!area)throw Error('提取投影需要选区')
+  const count=dims(area).reduce((a,b)=>a*b)
+  if(count<1||count>4194304)throw Error('选区过大，请分段保存投影（单个投影上限 419 万格）')
+  const base=new Map<string,Chunk>()
+  if(world){
+   const ids=[]
+   for(let x=area.minX>>4;x<=area.maxX>>4;x++)for(let z=area.minZ>>4;z<=area.maxZ>>4;z++){
+    if(ids.length>=512)throw Error('单次采集最多覆盖 512 个区块')
+    ids.push([x,z])
+   }
+   for(let i=0;i<ids.length;i+=32)for(const c of await read(ids.slice(i,i+32))){
+    if(!c||c.partial)throw Error('选区含未完整生成区块，无法提取')
+    base.set(key(c.cx,c.cz),c)
+   }
+  }
+  const edits=new Map<string,string>()
+  design(items,(x,y,z,s)=>{if(!protectedAt(zones,x,y,z))edits.set([x,y,z].join(),s)},area)
+  return captureTemplate(name,area,(x,y,z)=>edits.get([x,y,z].join())??(world?readBlock(base.get(key(x>>4,z>>4))!,x,y,z):AIR))
+ }
+ if(items.reduce((n,o)=>n+cost(o),0)>4800000&&!area)throw Error('生成范围较大，请先圈选分段施工，工程总面积不受此限制')
+ if(area&&dims(area).reduce((a,b)=>a*b)>8000000&&items.reduce((n,o)=>n+cost(o),0)>4800000)throw Error('本次范围过大，请缩小选区或高度')
+ const owners=new Map(items.map((o,i)=>[o.id,i]))
+ let owner=0
+ const emit:Emit=(x,y,z,s)=>{
+  if(protectedAt(zones,x,y,z)){skipped++;return}
+  if(x< -29999983||x>29999983||z< -29999983||z>29999983||y<(world?.minY??-64)||y>(world?.maxY??319))throw Error('超出维度高度或世界边界 '+[x,y,z].join())
+  coords.set([x,y,z].join(),[x,y,z,id(states,s),owner])
+  if(coords.size>(schem?4194304:1250000))throw Error('请缩小施工选区，或一次只导出部分对象')
+ }
+ emit.source=s=>{owner=owners.get(s)!}
+ design(items,emit,area||undefined)
+ const names=[...states.keys()]
+ if(schem){
+  const o=items[0],b=bounds(o)
+  return exportSchem(captureTemplate(name,b,(x,y,z)=>{
+    const row=coords.get([x,y,z].join());return row?names[row[3]]:AIR
+  }))
+ }
+ const {prior:previous,keep}=mergeBaseline(old,coords,owners,{area,single,zones,hidden},s=>id(states,s))
+ const byChunk=new Map<string,number[][]>()
+ for(const r of coords.values()){
+  const k=key(r[0]>>4,r[2]>>4)
+  if(!byChunk.has(k))byChunk.set(k,[])
+  byChunk.get(k)!.push(r)
+ }
+ if(!byChunk.size)throw Error('没有可施工方块，请检查选区和保护范围')
+ const palette:Palette=new Map(),changes:number[][]=[],tracked:number[][]=[]
+ const table=[...states.keys()]
+ const ids=[...byChunk.keys()]
+ const rows:Clash[]=[]
+ let conflicts=0,first='',air=0,replace=0,restored=0
+ for(let i=0;i<ids.length;i+=24){
+  const group=ids.slice(i,i+24)
+  const chunks=world?await read(group.map(s=>s.split(',').map(Number))):[]
+  group.forEach((k,j)=>{
+   const c=chunks[j]
+   if(world&&(!c||c.partial))throw Error('区块 '+k+' 未完整生成。请先到游戏里生成并保存，或缩小选区')
+   const protect=new Set(c?.blockEntities.map(p=>[p.x,p.y,p.z].join()))
+   for(const [x,y,z,n,source] of byChunk.get(k)!){
+    const state=resolve(table[n]),pos=[x,y,z].join(),prev=previous.get(pos)
+    const now=c?readBlock(c,x,y,z):null
+    const target=id(palette,state)
+    if(now&&(equal(state,now)||state===AIR&&isAir(now))){
+     if(prev&&!equal(state,prev.original))tracked.push([x,y,z,target,id(palette,prev.original),target,source])
+     continue
+    }
+    const external=!!(now&&prev&&!equal(prev.wanted,now)&&(!prev.observed||!equal(prev.observed,now)))
+    const broken=(state.includes('_door[')||now?.includes('_door['))&&breaksDoor(now?resolve(now):AIR,state,dy=>{
+     const other=coords.get([x,y+dy,z].join())
+     return other?resolve(table[other[3]]):c?resolve(readBlock(c,x,y+dy,z)):AIR
+    })
+    const kind=protect.has(pos)?'entity':broken?'door':external&&confirmed?.[pos]!==now?'changed':undefined
+    if(kind){
+     if(inspect&&rows.length<128)rows.push({x,y,z,kind,actual:now||AIR,previous:prev?.wanted,next:state})
+     conflicts++;if(!first)first=pos;continue
+    }
+    if(now&&!isAir(now)&&!isAir(state))replace++
+    if(prev&&equal(prev.original,state))restored++
+    if(isAir(state))air++
+    changes.push([x,y,z,target,now?id(palette,now):-1])
+    if(now)tracked.push([x,y,z,target,id(palette,external?now:(prev?.original??now)),id(palette,now),source])
+    else if(flat!==undefined){
+     const before=y>flat?AIR:y===flat?'minecraft:grass_block[snowy=false]':y===-64?'minecraft:bedrock':y>=flat-3?'minecraft:dirt':'minecraft:stone'
+     if(!equal(state,before))tracked.push([x,y,z,target,id(palette,before),target,source])
+    }
+    if(changes.length>CUTOFF)throw Error('单包超过 50 万处修改，请按选区分批')
+   }
+  })
+ }
+ if(conflicts&&inspect)return {conflicts:{count:conflicts,rows}}
+ if(conflicts)throw Error('发现 '+conflicts+' 处外部修改、方块实体或不完整的门，首处位于 '+first+'。已停止导出，请保护这些位置或修改设计')
+ if(!changes.length)throw Error('目标范围已与设计一致，无需重复施工')
+ const data={format:'mc-map-patch-1',dimension:world?.dimension||'minecraft:overworld',dataVersion:3465,palette:[...palette.keys()],changes}
+ const registry=new Map((catalog?.length?catalog:baseBlocks).map(b=>[b.id,b]))
+ const invalid=data.palette.map(s=>{
+  const id=s.split('[')[0],entry=registry.get(id)
+  return !entry?id+' · 目录缺失':entry.blockEntity?id+' · 含方块实体':null
+ })
+ const problems=new Map<string,{state:string,x:number,y:number,z:number,count:number}>()
+ for(const [x,y,z,next,before] of changes)for(const ix of [next,before]){
+  const state=invalid[ix]
+  if(!state)continue
+  if(!problems.has(state))problems.set(state,{state,x,y,z,count:0})
+  problems.get(state)!.count++
+ }
+ const text=JSON.stringify(data)
+ if(text.length>64*1024*1024)throw Error('施工包超过 64 MiB，请分区导出')
+ return {text,count:changes.length,problems:[...problems.values()],air,skipped,replace,restored,chunks:ids.length,history:[...keep,{ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:data.palette}]}
+}
+if(typeof self!=='undefined')self.onmessage=async({data})=>{
+ if(data.reply){answer(data.reply);return}
+ try{
+  const result=data.op==='import'?await importTemplate(data.bytes,data.name):await compile(data)
+  postMessage({result})
+ }catch(e){postMessage({error:(e as Error).message})}
+}
