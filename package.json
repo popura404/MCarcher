@@ -8,6 +8,10 @@
   "scripts": {
     "prepare": "node tools/build.cjs",
     "build": "node tools/build.cjs",
+    "desktop": "npm run desktop:build && npm --prefix desktop start --",
+    "desktop:build": "node tools/build-desktop.cjs",
+    "desktop:check": "tsc --noEmit -p desktop/tsconfig.json",
+    "desktop:test": "node --test \"desktop/*.test.mjs\"",
     "start": "node mcp/stdio.cjs",
     "check": "tsc --noEmit",
     "test": "node tools/test.cjs",

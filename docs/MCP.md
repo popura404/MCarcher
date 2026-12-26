@@ -2,6 +2,8 @@
 
 [项目首页](../README.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
+本文描述独立服务的 20 个工具。连接正在运行的编辑器时，请使用[桌面协作入口](桌面编辑器.md#与-agent-协作)。两者使用不同的提交方式和技能授权范围。
+
 ## 连接与状态
 
 入口为 `node mcp/stdio.cjs`，通信使用换行分隔的 JSON-RPC。标准输出仅传输协议消息。接入 MCP 客户端请直接配置 Node 和脚本路径，避免 npm 的启动横幅混入协议流。实际工具参数以 `tools/list` 为准。

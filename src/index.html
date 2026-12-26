@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'">
+<title>方域 · MCarcher</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+ <div class="brand"><svg width="27" height="27" aria-hidden="true" viewBox="0 0 32 32" fill="none"><path fill="#a5caff" d="m16 1 14 7.5L16 16 2 8.5z"/><path fill="#629fff" d="M2 12l12.6 6.9V31L2 24z"/><path fill="#397ce9" d="M30 12v12l-12.6 7V18.9z"/><path fill="#181b21" d="m16 5 6 3.5-6 3.2-6-3.2z"/></svg><b>方域</b><span>MCarcher</span></div>
+ <span class="sep"></span>
+ <button data-do="file">文件<i data-i="ChevronDown"></i></button>
+ <button data-do="openWorld" title="打开已有 Minecraft 世界（Ctrl+O）"><i data-i="FolderOpen"></i>打开存档</button>
+ <span class="sep"></span>
+ <button title="撤销 Ctrl+Z" data-do="undo"><i data-i="Undo2"></i></button>
+ <button title="重做 Ctrl+Y" data-do="redo"><i data-i="Redo2"></i></button>
+ <button id="name" data-do="rename" title="重命名工程"></button>
+ <button data-do="panels" title="收起 / 展开侧栏 F4" aria-label="收起或展开侧栏"><i data-i="PanelLeft"></i></button>
+ <button data-do="help" title="操作帮助 F1"><i data-i="CircleHelp"></i></button>
+ <span class="sep"></span>
+ <button data-do="save" title="保存可继续编辑的工程（Ctrl+S）"><i data-i="Save"></i>保存工程</button>
+ <button data-do="newWorld" title="生成独立的 Java 1.20.1 世界"><i data-i="Boxes"></i>生成存档</button>
+ <button data-do="export" class="primary"><i data-i="PackageOpen"></i>导出施工包</button>
+</header>
+<main>
+ <aside id="left">
+  <div id="worldInfo"></div>
+  <nav class="tabs"><button class="on" data-do="objects">场景</button><button data-do="library">素材</button><button data-do="marks">书签</button></nav>
+  <div class="scene-search"><i data-i="Search"></i><input type="search" id="layerFilter" placeholder="搜索场景对象" aria-label="搜索场景对象" hidden><kbd>Ctrl+F</kbd></div>
+  <div id="layers" class="scroll"></div>
+  <div class="integrations">
+  <button data-do="agent" id="agentLink" title="连接 Codex 等本机 Agent"><i data-i="Blocks"></i><span>MCP 连接</span><small>已关闭</small></button>
+  <button class="lessons" data-do="skills" title="教程、练习和导入 Skill"><i data-i="BookOpen"></i>技能与教程<i data-i="ChevronRight"></i></button>
+  <button class="ai" data-do="ai"><i data-i="PencilRuler"></i>AI 设计助手<i data-i="ChevronRight"></i></button>
+  </div>
+ </aside>
+ <section id="workspace">
+  <div class="toolstrip">
+   <div id="tools" class="bar" role="group" aria-label="编辑工具"></div>
+   <div id="modes" role="group" aria-label="视图">
+    <button data-do="map" title="俯视规划 1"><i data-i="Map"></i>俯视</button>
+    <button data-do="3d" title="三维模型 2"><i data-i="Box"></i>三维</button>
+    <button data-do="walk" title="第一人称 3"><i data-i="Footprints"></i>漫游</button>
+    <button data-do="decorations" title="按视野加载本机模组模型和贴图" hidden><i data-i="Boxes"></i><span>模组模型</span></button>
+    <button data-do="original" title="对比游戏原存档与设计 Q" hidden><i data-i="Eye"></i>原存档</button>
+   </div>
+  </div>
+  <div id="stage">
+   <canvas id="gl"></canvas><canvas id="map"></canvas><canvas id="layer"></canvas>
+   <button class="float" id="cutStatus" data-do="uncut" hidden title="清除剖切并显示全部楼层"><span></span><i data-i="X"></i></button>
+   <button id="compass" title="朝北" data-do="north" aria-label="朝北"><b>N</b><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1 9 16h14Z" fill="#c0daff"/><path d="M16 31 9 16h14Z" fill="#778496"/></svg></button>
+   <div class="float" id="zoom"><button data-do="plus" title="放大"><i data-i="Plus"></i></button><button data-do="minus" title="缩小"><i data-i="Minus"></i></button><button data-do="overview" title="切换全图 Home"><i data-i="MapPinned"></i></button><button data-do="focus" title="聚焦 F"><i data-i="Scan"></i></button><button data-do="goto" title="坐标定位 G"><i data-i="LocateFixed"></i></button></div>
+   <div id="scale"></div>
+   <div id="toast" role="status" hidden></div>
+  </div>
+ </section>
+ <aside id="right">
+  <div class="aside-title"><strong>属性</strong><button data-do="section" title="按高度剖切"><i data-i="Layers2"></i><span id="sliceText">剖切</span></button></div>
+  <div id="inspector" class="scroll"></div>
+ </aside>
+</main>
+<footer><span id="coords"></span><span id="hover"></span><span id="hint"></span><span id="status"></span><span id="meter"></span></footer>
+<div id="menu" hidden></div>
+<dialog id="dialog"><div id="dialog-body"></div></dialog>
+<datalist id="materials"></datalist>
+<script src="app.js"></script>
+</body></html>

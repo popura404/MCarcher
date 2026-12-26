@@ -2,19 +2,13 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
 import {gzipSync,gunzipSync} from 'node:zlib'
-import {serialize,parseProject,initialView,type Project} from '../src/model'
+import {serialize,parseProject,initialView,type Project,type View} from '../src/model'
+import {parts,workspaceLink} from './project-path.cjs'
 
 const MAX=256*1024*1024
 const digest=(data:Buffer)=>createHash('sha256').update(data).digest('hex')
-const reserved=/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
 const exists=async(file:string)=>fs.lstat(file).catch(e=>{if(e.code!=='ENOENT')throw e})
-function parts(userPath:string){
- const pieces=userPath.split(/[\\/]/)
- if(!userPath||userPath.length>1024||pieces.some(k=>!k||k.startsWith('.')||/[. ]$|[:*?"<>|\x00-\x1f]/.test(k)||reserved.test(k)))
-  throw Error('Use a relative workspace path without dot segments, hidden names or reserved characters')
- return pieces
-}
-export type SavedFile={relative:string,version:string}
+export type SavedFile={relative:string,version:string,view?:View}
 export function workspace(root:string){
  async function resolve(relative:string,mode:'input'|'new'|'update'){
   const pieces=parts(relative)
@@ -52,14 +46,20 @@ export function workspace(root:string){
   const data=await bytes(await input(relative))
   const json=data[0]===31&&data[1]===139?gunzipSync(data,{maxOutputLength:MAX}):data
   const {view,...project}=parseProject(json.toString('utf8'))
+  if(project.world)project.world.path=workspaceLink(root,project.world.path)
   if(project.catalog)delete project.catalog.sources
-  return {project,view,file:{relative,version:digest(data)}}
+  return {project,view,file:{relative,version:digest(data),view}}
  }
  async function save(project:Project,relative:string,prior:SavedFile|undefined,signal:AbortSignal){
   if(!relative||!/\.mcs$/i.test(relative))throw Error('Choose a relative .mcs path')
   const update=prior?.relative===relative
   const target=await resolve(relative,update?'update':'new')
-  const text=serialize(project,{...initialView(),y:project.ground})
+  // The desktop needs to locate the workspace from a selected .mcs.
+  // Keep machine-specific paths out of saved projects.
+  const snapshot=project.world?{...project,world:{...project.world,projectFolder:parts(relative).slice(0,-1).join('/')}}:project
+  // An offline edit must not move the desktop camera back to the origin.
+  const view=prior?.view??{...initialView(),y:project.ground}
+  const text=serialize(snapshot,view)
   if(Buffer.byteLength(text)>MAX)throw Error('Project exceeds 256 MiB')
   const data=gzipSync(text,{level:3})
   if(data.byteLength>MAX)throw Error('Project exceeds 256 MiB')
@@ -93,7 +93,7 @@ export function workspace(root:string){
     }
    }
   }finally{await fs.unlink(tmp).catch(e=>{if(e.code!=='ENOENT')throw e})}
-  return {file:{relative,version:digest(data)},bytes:data.length}
+  return {file:{relative,version:digest(data),view},bytes:data.length}
  }
  return {input,output,load,save}
 }

@@ -10,21 +10,21 @@ import {inspectBuilding} from './inspect-building'
 import {auditBuilding} from './building-audit'
 export type Args=Record<string,any>
 
-const shareHint='请核对 MCP 启动选项 --skills。'
-function sharedSkill(docs:SkillDoc[],name:string){
+const cliHint='请核对 MCP 启动选项 --skills。'
+function sharedSkill(docs:SkillDoc[],name:string,shareHint:string){
  const doc=docs.find(d=>d.name===name)
  if(!doc)throw Error('Skill 不存在或未分享。'+shareHint)
  return doc
 }
-export function skillInfo(name:'list_skills'|'read_skill',a:Args,docs:SkillDoc[],isPreset:(d:SkillDoc)=>boolean){
- if(name==='read_skill')return readSkill(sharedSkill(docs,a.name),a)
+export function skillInfo(name:'list_skills'|'read_skill',a:Args,docs:SkillDoc[],isPreset:(d:SkillDoc)=>boolean,shareHint=cliHint){
+ if(name==='read_skill')return readSkill(sharedSkill(docs,a.name,shareHint),a)
  const result=listSkills(docs,isPreset,a)
  return docs.length?result:{...result,hint:'尚未分享技能。'+shareHint}
 }
-export function planText(args:Args,skills:SkillDoc[]){
+export function planText(args:Args,skills:SkillDoc[],shareHint=cliHint){
  if((args.operations!==undefined)===(args.exercise!==undefined))throw Error('请提供 operations 或 exercise 二者之一')
  if(args.exercise!==undefined){
-  const doc=sharedSkill(skills,args.exercise)
+  const doc=sharedSkill(skills,args.exercise,shareHint)
   if(!args.origin)throw Error('模板需要 origin，含 x、y、z 世界坐标')
   return exercise(doc,args.origin)
  }

@@ -5,6 +5,16 @@ description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、生成和�
 
 # 方域 MCarcher
 
+## 先选择工作方式
+
+先调用 `studio_status`。若返回 `mode: "review-only"`，本次任务使用桌面协作。只访问编辑器已打开的工程，后续按以下步骤执行。
+
+1. 调用 `read_map` 获取当前版本和操作 schema。按需读取地表、方块、对象、建筑和已分享的技能。仅在允许获取画面且需要时调用 `capture_view`。
+2. 用 `validate_design` 试算。需要提交时，用相同的 `revision` 和 `operations` 加上简短 `title` 调用 `submit_design`。模板使用 `exercise` 和 `origin`。
+3. 用 `proposal_status` 核对提案结果。待审时告知用户在编辑器中复核，别重复提交。部分接受后重读对象和版本。工程由编辑器保存。
+
+以下步骤适用于独立 MCP。
+
 ## 定位
 
 - 从 MCP 工具列表确认可用能力，先调 `studio_status` 核对工程、维度、未保存状态和 revision。后续写操作和试算携带最新 revision，按返回值更新。版本冲突时重读受影响对象。

@@ -16,7 +16,7 @@ export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied'}
 export type CatalogData={blocks:import('./registry').BlockInfo[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
 export interface Project{
  catalog?:CatalogData
- format:'mc-map-studio-1';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number};
+ format:'mc-map-studio-1';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number,projectFolder?:string};
  objects:Item[];zones:Zone[];library:Template[];marks:(Point&{name:string})[];patches:HistoryPatch[]
 }
 export type View={selected?:string;node?:number;models?:boolean;x:number,y:number,z:number,zoom:number,angle:number,pitch:number,mode:'3d'|'map'|'walk',cut:number|null}

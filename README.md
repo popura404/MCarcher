@@ -1,10 +1,10 @@
 # 方域 MCarcher
 
-**供 AI Agent 直接调用的 Minecraft Java 1.20.1 地图设计 MCP 服务。** Codex 等客户端通过本地 stdio 读取大存档、采样地形、规划道路、设计整栋建筑与室内细节，并把修改保存为可续编工程。服务独立运行，无需桌面程序、浏览器、API Key 或内置模型。
+**供 AI Agent 直接调用的 Minecraft Java 1.20.1 地图设计 MCP 服务。** Codex 等客户端通过本地 stdio 读取大存档、采样地形、规划道路、设计整栋建筑与室内细节，并把修改保存为可续编工程。服务可以独立运行。需要查看、微调或复核 AI 的方案时，可以启动同一仓库里的[方域桌面编辑器](docs/桌面编辑器.md)。
 
-[工具契约](docs/MCP.md) · [Agent 指令](skills/map-studio/SKILL.md) · [设计技能](skills/) · [Forge 施工](forge/README.md) · [性能与验证](docs/开发与构建.md)
+[独立 MCP](docs/MCP.md) · [桌面编辑与 AI 协作](docs/桌面编辑器.md) · [Agent 指令](skills/map-studio/SKILL.md) · [设计技能](skills/) · [Forge 施工](forge/README.md) · [性能与验证](docs/开发与构建.md)
 
-## 接入
+## 接入独立 MCP
 
 需要 Node.js 22.13+ 和 npm。安装时自动构建服务。以下命令会生成使用本机绝对路径的 Codex 配置。
 
@@ -29,7 +29,20 @@ node /path/to/MCarcher/mcp/stdio.cjs --workspace /path/to/maps
 - **控制资源**　`--cache-mib 64` 设置解码区块缓存预算。只开放指定技能可用 `--skills street-layout,building-design`，全部禁用用 `--skills none`。
 - **最小安装**　仅运行服务可用 `npm ci --omit=dev`。源码变更后执行 `npm run build` 并重启 MCP 进程。
 
-## AI 调用路径
+## 可选桌面编辑器
+
+已在根目录执行 `npm ci` 后，首次使用时安装桌面依赖。以后只需 `npm run desktop`。
+
+```sh
+npm --prefix desktop ci
+npm run desktop
+```
+
+在编辑器左下角打开 **MCP 连接**，选择 **开启当前工程**，将面板生成的设置交给 Codex 等客户端。桌面协作入口 `mcp/editor.cjs` 提供 15 个工具，Agent 可以读图和提交方案，人在地图上预览、逐项接受或撤销。独立入口 `mcp/stdio.cjs` 提供 20 个工具，可以直接修改和保存草稿。两种方式能接续编辑同一份 `.mcs`，只有桌面协作入口连接正在编辑的内存草稿。
+
+[![方域桌面编辑器，三维仓储区和建筑属性](docs/images/editor.png)](docs/桌面编辑器.md)
+
+## 独立 MCP 的 AI 调用路径
 
 | 任务 | 建议调用 |
 | --- | --- |
@@ -41,9 +54,9 @@ node /path/to/MCarcher/mcp/stdio.cjs --workspace /path/to/maps
 | 复用材料与规范 | `import_asset` 导入灰度 PNG、投影、模组资源或 Forge 目录。按需查询 `search_blocks`、`list_skills`、`read_skill` |
 | 持久化与输出 | `save_project` 保存 `.mcs`，`export_design` 输出新世界、施工包或 `.schem` 投影 |
 
-**每个 MCP 进程维护一份工程。** 写操作携带最新 `revision`，每批最多 32 项设计，整批校验通过后直接进入草稿。版本冲突时重新读取受影响的对象。可用 `manage_design` 撤销、重做、保护区域或移除对象。断开前必须显式保存工程。
+**每个独立 MCP 进程维护一份工程。** 写操作携带最新 `revision`，每批最多 32 项设计，整批校验通过后直接进入草稿。版本冲突时重新读取受影响的对象。可用 `manage_design` 撤销、重做、保护区域或移除对象。断开前必须显式保存工程。
 
-## 数据边界
+## 独立 MCP 的数据边界
 
 工作区限定文件访问范围，工具参数使用工作区相对路径。选择专用目录，避免放入无关的敏感文件。已有世界只读，按需载入区块。缺失区块标为未知。地图预览由方块数据生成，不截取屏幕。
 

@@ -1,0 +1,184 @@
+import * as T from 'three'
+import {invoke} from './api'
+import {colorForBlock} from '../world/colors.cjs'
+type Vector=[number,number,number]
+type Face={texture:string;uv?:[number,number,number,number];rotation?:number;tintindex?:number}
+type Part={x:number;y:number;uvlock:boolean;elements:{from:Vector;to:Vector;rotation?:{axis:'x'|'y'|'z',angle:number,origin:Vector,rescale?:boolean};faces:Record<string,Face>}[]}
+export type Model={parts:Part[],textures:Record<string,Uint8Array>,warnings:string[]}
+type Batch={uv:number[];pos:number[]}
+const names=['north','south','east','west','up','down']
+const rad=Math.PI/180
+function pivot(origin:Vector,transform:T.Matrix4){
+ const [x,y,z]=origin
+ return new T.Matrix4().makeTranslation(x,y,z).multiply(transform).multiply(new T.Matrix4().makeTranslation(-x,-y,-z))
+}
+export function batches(parts:Part[]){
+ const out=new Map<string,Batch>(),vertex=new T.Vector3()
+ let count=0
+ for(const part of parts){
+  const full=pivot([8,8,8],new T.Matrix4().makeRotationY(-(part.y||0)*rad).multiply(new T.Matrix4().makeRotationX(-(part.x||0)*rad)))
+  for(const box of part.elements){
+   if(++count>6000)throw Error('模型过于复杂，已切换为方块预览')
+   const m=full.clone(),r=box.rotation
+   if(r){
+    const angle=r.angle*rad
+    const rotation=r.axis==='x'?new T.Matrix4().makeRotationX(angle):r.axis==='y'?new T.Matrix4().makeRotationY(angle):new T.Matrix4().makeRotationZ(angle)
+    if(r.rescale){
+     const f=1/Math.max(.1,Math.abs(Math.cos(angle)))
+     rotation.scale(new T.Vector3(r.axis==='x'?1:f,r.axis==='y'?1:f,r.axis==='z'?1:f))
+    }
+    m.multiply(pivot(r.origin,rotation))
+   }
+   const [x,y,z]=box.from,[X,Y,Z]=box.to
+   const corners=[
+    [[X,Y,z],[x,Y,z],[x,y,z],[X,y,z]],
+    [[x,Y,Z],[X,Y,Z],[X,y,Z],[x,y,Z]],
+    [[X,Y,Z],[X,Y,z],[X,y,z],[X,y,Z]],
+    [[x,Y,z],[x,Y,Z],[x,y,Z],[x,y,z]],
+    [[x,Y,z],[X,Y,z],[X,Y,Z],[x,Y,Z]],
+    [[x,y,Z],[X,y,Z],[X,y,z],[x,y,z]]
+   ]
+   const fallback=[[16-X,16-Y,16-x,16-y],[x,16-Y,X,16-y],[16-Z,16-Y,16-z,16-y],[z,16-Y,Z,16-y],[x,z,X,Z],[x,16-Z,X,16-z]]
+   for(let i=0;i<6;i++){
+    const face=box.faces[names[i]]
+    if(!face)continue
+    const id=face.texture||''
+    if(!out.has(id))out.set(id,{pos:[],uv:[]})
+    const batch=out.get(id)!
+    const [u,v,U,V]=face.uv??fallback[i]
+    const uv=[[u,v],[U,v],[U,V],[u,V]]
+    const turn=Math.round(((face.rotation||0)+(part.uvlock&&i>=4?(part.y||0)*(i===4?-1:1):0))/90)
+    for(const j of [0,2,1,0,3,2]){
+     vertex.fromArray(corners[i][j]).applyMatrix4(m)
+     batch.pos.push(vertex.x,vertex.y,vertex.z)
+     const t=uv[(j+turn)&3]
+     batch.uv.push(t[0]/16,1-t[1]/16)
+    }
+   }
+  }
+ }
+ return out
+}
+export async function texture(bytes?:Uint8Array){
+ if(!bytes?.byteLength)return null
+ const png=new Blob([bytes as Uint8Array<ArrayBuffer>],{type:'image/png'})
+ const bitmap=await createImageBitmap(png,{imageOrientation:'flipY',premultiplyAlpha:'none'})
+ const t=new T.Texture(bitmap)
+ t.flipY=false;t.colorSpace=T.SRGBColorSpace
+ t.minFilter=T.NearestFilter;t.magFilter=T.NearestFilter
+ t.wrapS=t.wrapT=T.RepeatWrapping
+ t.generateMipmaps=false;t.needsUpdate=true
+ return t
+}
+let gpu:T.WebGLRenderer|undefined
+export function remove(m:T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>){
+ m.geometry.dispose()
+ const map=m.material.map
+ if(map){map.image?.close?.();map.dispose()}
+ m.material.dispose()
+}
+export function inspectModel(host:HTMLElement,status:HTMLElement){
+ let seq=0
+ let angle=.62,pitch=.39,zoom=1,radius=16,origin=new T.Vector3(8,8,8)
+ const scene=new T.Scene(),camera=new T.OrthographicCamera(-20,20,20,-20,.05,20000)
+ const sun=new T.DirectionalLight(0xfffbf6,2.15)
+ sun.position.set(-25,48,38)
+ scene.add(sun,new T.HemisphereLight(0xf3fbff,0xd3c3b6,1.95))
+ const meshes:T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>[]=[]
+ const cleanup=()=>{
+  for(const m of meshes){scene.remove(m);remove(m)}
+  meshes.length=0
+ }
+ try{
+  gpu??=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'})
+ }catch{status.textContent='WebGL 不可用';return {show:()=>{},dispose:()=>{}}}
+ const renderer=gpu,canvas=renderer.domElement
+ const reference=new T.Box3(new T.Vector3(),new T.Vector3(16,16,16))
+ const cell=new T.Box3Helper(reference,0x76f4cc)
+ cell.visible=false;cell.renderOrder=2
+ const wire=cell.material as T.LineBasicMaterial
+ wire.depthTest=false;wire.depthWrite=false;wire.transparent=true;wire.opacity=.82
+ scene.add(cell)
+ const measure=document.createElement('button'),extent=document.createElement('small')
+ measure.type='button';measure.id='measureBlock';measure.textContent='一格参照';measure.setAttribute('aria-pressed','false')
+ measure.title='显示实际放置位置的一格边界'
+ extent.id='modelExtent';extent.title='静态模型外形尺寸，按 X、Y、Z 排列，碰撞范围以游戏为准'
+ host.append(canvas,measure,extent)
+ let lastBox:T.Box3|undefined
+ const fit=()=>{
+  if(!lastBox)return
+  const box=lastBox.clone()
+  if(cell.visible)box.union(reference)
+  box.getCenter(origin)
+  radius=Math.max(1,box.getSize(new T.Vector3()).length()*(cell.visible?.54:.46));zoom=1
+ }
+ const draw=()=>{
+  const width=host.clientWidth,height=host.clientHeight
+  if(!width||!height)return
+  const dpi=Math.min(2,window.devicePixelRatio)
+  if(renderer.getPixelRatio()!==dpi)renderer.setPixelRatio(dpi)
+  if(canvas.width!==Math.floor(width*dpi)||canvas.height!==Math.floor(height*dpi))renderer.setSize(width,height,false)
+  const unit=radius*1.09/zoom
+  const a=Math.max(1,width/height)*unit,b=Math.max(1,height/width)*unit
+  Object.assign(camera,{left:-a,right:a,top:b,bottom:-b})
+  camera.position.set(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch)).multiplyScalar(radius*4+10).add(origin)
+  camera.lookAt(origin)
+  camera.updateProjectionMatrix()
+  renderer.render(scene,camera)
+ }
+ measure.onclick=()=>{
+  cell.visible=!cell.visible;measure.setAttribute('aria-pressed',String(cell.visible));fit();draw()
+ }
+ const observer=new ResizeObserver(draw)
+ observer.observe(host)
+ canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
+ canvas.onpointermove=e=>{
+  if(!canvas.hasPointerCapture(e.pointerId))return
+  angle-=e.movementX*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+e.movementY*.009));draw()
+ }
+ canvas.onwheel=e=>{e.preventDefault();zoom=Math.min(4,Math.max(.5,zoom*Math.exp(-e.deltaY*.001)));draw()}
+ canvas.ondblclick=()=>{angle=.62;pitch=.39;zoom=1;draw()}
+ async function show(state:string){
+  const ticket=++seq,alive=()=>seq===ticket&&host.isConnected
+  extent.textContent='';status.textContent='正在读取本地资源…'
+  const id=state.split('[')[0],mc=id.startsWith('minecraft:')
+  const sceneItems:T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>[]=[]
+  let detail='',textured=0,missing=0
+  try{
+   if(!mc){
+    const model=await invoke<Model>('blockModel',{state})
+    if(!alive())return
+    const groups=batches(model.parts)
+    for(const [name,g] of groups){
+     if(!alive()){sceneItems.forEach(remove);return}
+     const map=await texture(model.textures[name]).catch(()=>null)
+     if(map)textured++;else missing++
+     const geo=new T.BufferGeometry()
+     geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3))
+     geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.computeVertexNormals()
+     const mat=new T.MeshLambertMaterial({map,side:T.DoubleSide,color:map?0xffffff:colorForBlock(state),alphaTest:.22})
+     sceneItems.push(new T.Mesh(geo,mat))
+    }
+    detail=model.warnings?.[0]||''
+   }
+  }catch(e){detail=String((e as Error).message).slice(0,110)}
+  if(!alive()){sceneItems.forEach(remove);return}
+  cleanup()
+  if(!sceneItems.length){
+   const m=new T.Mesh(new T.BoxGeometry(16,16,16),new T.MeshLambertMaterial({color:colorForBlock(id)}))
+   m.position.set(8,8,8);sceneItems.push(m)
+  }
+  const bbox=new T.Box3()
+  for(const m of sceneItems){scene.add(m);meshes.push(m);bbox.expandByObject(m)}
+  lastBox=bbox;fit()
+  if(textured)extent.textContent=bbox.getSize(new T.Vector3()).toArray().map(n=>Number((n/16).toFixed(2))).join(' × ')+' 格'
+  status.textContent=textured?(missing?'部分纹理缺失':'本地模型 · 拖动旋转'):(mc?'方块颜色示意':'简化预览 · 检查本地 JAR')
+  status.title=detail||'滚轮缩放，双击复位'
+  draw()
+ }
+ return {show,dispose:()=>{
+  ++seq;observer.disconnect();cleanup();cell.dispose();renderer.renderLists.dispose()
+  canvas.onpointerdown=canvas.onpointermove=canvas.onwheel=canvas.ondblclick=null
+  canvas.remove()
+ }}
+}

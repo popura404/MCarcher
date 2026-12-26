@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "three": ["./node_modules/@types/three/index.d.ts"],
+      "lucide": ["./node_modules/lucide"]
+    }
+  },
+  "include": ["../src/**/*.ts", "../engine/index.ts"],
+  "exclude": []
+}

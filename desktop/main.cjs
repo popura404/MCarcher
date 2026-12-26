@@ -1,0 +1,240 @@
+'use strict'
+const {app,BrowserWindow,ipcMain,dialog,Menu}=require('electron')
+const {Worker}=require('node:worker_threads')
+const {readSkill,loadSkills,saveSkills}=require('../mcp/skill-files.cjs')
+const fs=require('node:fs/promises'), path=require('node:path'), z=require('node:zlib')
+const {promisify}=require('node:util')
+const inflate=promisify(z.gunzip)
+let win,seq=0,projectFile=null,unsaved=false
+const workers=new Map(), worlds=new Set(), maxSize=256*1024*1024
+if(process.env.STUDIO_TEST_HOME&&(!app.isPackaged||app.commandLine.getSwitchValue('user-data-dir')===path.resolve(process.env.STUDIO_TEST_HOME)))app.setPath('userData',path.resolve(process.env.STUDIO_TEST_HOME))
+app.commandLine.appendSwitch('disk-cache-size','16777216')
+app.commandLine.appendSwitch('media-cache-size','1048576')
+const syncFs=require('node:fs')
+const recovery=path.join(app.getPath('userData'),'recovery.mcs')
+const examples=path.resolve(process.env.STUDIO_EXAMPLES||path.join(__dirname,'..','workspace','示例'))
+const streetFile=path.join(examples,'方块小镇与末日装饰.mcs')
+const districtFile=path.join(examples,'建筑设计练习.mcs')
+const initial=process.argv.slice(2).find(f=>!f.startsWith('-')&&/\.mcs$/i.test(f))
+let launchFile=initial?path.resolve(process.env.INIT_CWD||process.cwd(),initial):undefined
+// Model lookup may inflate many JAR entries. Give it a separate, lazy worker
+// so panning a linked world never waits for model decoding or archive scans.
+function rpc(op,input){
+ const group=['sources','model','scan','height'].includes(op)?'assets':'world'
+ let lane=workers.get(group)
+ if(!lane){
+  const io=new Worker(path.join(__dirname,'io-worker.cjs'))
+  const calls=new Map()
+  workers.set(group,lane={io,calls})
+  io.on('message',({id,error,data})=>{
+   const task=calls.get(id); if(!task)return
+   calls.delete(id); if(error)task.reject(Error(error));else task.resolve(data)
+  })
+  const close=e=>{
+   if(workers.get(group)===lane)workers.delete(group)
+   for(const c of calls.values())c.reject(e)
+   calls.clear()
+  }
+  io.on('error',close)
+  io.once('exit',code=>close(Error('后台加载线程已退出 ('+code+')')))
+ }
+ return new Promise((resolve,reject)=>{
+  const id=++seq
+  lane.calls.set(id,{resolve,reject})
+  try{lane.io.postMessage({id,op,input})}catch(e){lane.calls.delete(id);reject(e)}
+ })
+}
+const filter={
+ project:['方域工程','mcs'],patch:['MCarcher 施工包','json'],schem:['Sponge 建筑投影','schem'],
+ template:['建筑投影','schem','nbt','litematic'],plan:['设计提案','json'],catalog:['Forge 方块目录','json'],
+ skill:['Skill 教程','md','skill','zip'],skillDoc:['Skill 教程','md'],
+ height:['灰度高度图','png'],jar:['模组文件','jar'],summary:['AI 工程摘要','json']
+}
+function filters(mode){const [name,...extensions]=filter[mode];return [{name,extensions}]}
+async function readLimited(file,limit=maxSize){
+ const stat=await fs.stat(file);if(!stat.isFile()||stat.size>limit)throw Error('请选择大小不超过 '+Math.floor(limit/1048576)+' MiB 的文件')
+ return fs.readFile(file)
+}
+async function pick(mode,folder=false){
+ const result=await dialog.showOpenDialog(win,{title:folder?(mode==='world'?'选择包含 level.dat 的世界目录':mode==='skill'?'选择包含 SKILL.md 的目录':'选择模组目录'):filter[mode][0],properties:[folder?'openDirectory':'openFile'],filters:folder?undefined:filters(mode)})
+ return !result.canceled&&result.filePaths[0]||null
+}
+async function saveTarget(mode,name){
+ const res=await dialog.showSaveDialog(win,{title:'保存'+filter[mode][0],filters:filters(mode),defaultPath:name})
+ if(res.canceled||!res.filePath)return
+ const file=res.filePath,ext='.'+filter[mode][1]
+ if(!file.toLowerCase().endsWith(ext))throw Error('请输入以 '+ext+' 结尾的文件名')
+ if(mode==='patch'&&/^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])\.json$/i.test(path.basename(file)))throw Error('施工包文件名为保留名称，请换一个名字')
+ if(mode==='patch'&&!/^[a-zA-Z0-9_-]{1,64}\.json$/.test(path.basename(file)))throw Error('施工包文件名请使用英文、数字、下划线或短横线，最长 64 位')
+ return file
+}
+const {projectRef,diskRef,publishProject}=require('./project-file.cjs')
+let disk=Promise.resolve()
+// An explicit project save expects a particular version, or null for a new path.
+// Recovery snapshots and exports omit this argument.
+function write(file,data,expected){
+ const run=disk.then(async()=>{
+  if(data.byteLength>maxSize)throw Error('文件过大，请分区导出')
+  const folder=path.dirname(file)
+  const s=await fs.statfs(folder)
+  if(s.bavail*s.bsize<data.byteLength+Math.max(data.byteLength,expected?.size||0)+134217728)throw Error('磁盘空间不足，请更换目录或清理空间')
+  const temp=file+'.'+process.pid+'.'+Date.now()+'.tmp'
+  const handle=await fs.open(temp,'wx')
+  try{
+   try{await handle.writeFile(data);await handle.sync()}finally{await handle.close()}
+   if(expected===undefined)await fs.rename(temp,file)
+   else await publishProject(file,temp,expected)
+  }catch(e){await fs.unlink(temp).catch(()=>{});throw e}
+  return file
+ })
+ disk=run.catch(()=>{})
+ return run
+}
+const sources=new Set()
+let skillWrites=Promise.resolve()
+const agent=require('./agent.cjs').editorBridge(()=>win)
+const api={
+ ...agent.api,
+ async skillList(){
+  await skillWrites
+  return loadSkills(app.getPath('userData'))
+ },
+ async importSkill({folder}={}){
+  const file=await pick('skill',!!folder)
+  return file?readSkill(file):null
+ },
+ async saveSkills({items}){
+  const run=skillWrites.then(()=>saveSkills(app.getPath('userData'),items))
+  skillWrites=run.catch(()=>{})
+  await run
+ },
+ async exportSkill({name,text}){
+  if(typeof name!=='string'||!/^[a-z0-9-]{1,64}$/.test(name)||typeof text!=='string'||Buffer.byteLength(text)>131072)throw Error('Skill 文档无效')
+  const file=await saveTarget('skillDoc',name+'.md')
+  if(file)return write(file,Buffer.from(text))
+ },
+ async features(){
+  return {example:syncFs.existsSync(streetFile),district:syncFs.existsSync(districtFile),startup:!!launchFile}
+ },
+ async blockModel({state}){
+  if(typeof state!=='string'||state.length>4096)throw Error('无效方块状态')
+  return rpc('model',state)
+ },
+ async resources({files}){
+  if(!Array.isArray(files)||files.length>64)throw Error('模组来源无效')
+  const local=files.filter(f=>typeof f==='string'&&/^[a-z]:[\\/]/i.test(f)&&f.length<1024&&!sources.has(f))
+  if(!local.length)return true
+  const answer=await dialog.showMessageBox(win,{type:'question',message:'加载工程关联的本机模组资源？',detail:'仅读取方块模型和纹理，不运行 JAR。\n'+local.join('\n'),buttons:['加载资源','跳过预览'],defaultId:1,cancelId:1})
+  if(answer.response===0)local.forEach(f=>sources.add(f))
+  return answer.response===0
+ },
+ async newWorld({name,ground,spawn,spawnRadius,patch,modBlocks}){
+  const res=await dialog.showOpenDialog(win,{title:'选择 saves 或其他父目录，将新建独立的存档文件夹',properties:['openDirectory','createDirectory']})
+  if(res.canceled||!res.filePaths[0])return null
+  const result=await rpc('createFlat',{parent:res.filePaths[0],name,ground,spawn,spawnRadius,patch,modBlocks})
+  worlds.add(result.path)
+  return result
+ },
+ async world({dir,dimension,linked,expected}={}){
+  const relative=linked&&dir&&!path.isAbsolute(dir)
+  if(linked&&dir)dir=require('../mcp/project-path.cjs').desktopLink(pickedFile?.file,dir,expected?.projectFolder)
+  if(linked&&dir&&!worlds.has(dir)){
+   const {response}=await dialog.showMessageBox(win,{type:'question',message:'同时只读加载关联的存档？',detail:dir,buttons:['加载存档','只打开设计','取消'],cancelId:2})
+   if(response===2)return {canceled:true}
+   if(response===1)return null
+  }
+  const folder=dir&&(linked||worlds.has(dir))?dir:await pick('world',true)
+  if(!folder)return null
+  if(relative&&path.relative(folder,await fs.realpath(folder)))throw Error('关联存档不能经过符号链接或联接，请重新选择存档目录')
+  const result=await rpc('open',{path:folder,dimension,expected})
+  worlds.add(folder);return result
+ },
+ async load({kind}){
+  const auto=kind==='recover'
+  if(kind==='jar'||kind==='mods'){
+   const file=await pick(kind,kind==='mods')
+   if(!file)return null
+   const data=await rpc('scan',file)
+   sources.add(file)
+   return data
+  }
+  const launch=kind==='startup',demo=kind==='street'?streetFile:kind==='district'?districtFile:null
+  if(demo&&!syncFs.existsSync(demo))throw Error('请从示例目录打开工程')
+  const file=launch?launchFile:demo||(auto?recovery:await pick(kind))
+  if(launch)launchFile=undefined
+  if(!file)return null
+  const buf=await readLimited(file)
+  if(kind==='height')return {name:path.basename(file),...await rpc('height',new Uint8Array(buf))}
+  if(kind==='project'||auto||launch||demo){
+   const text=(buf[0]===31?await inflate(buf,{maxOutputLength:maxSize}):buf).toString('utf8')
+   pickedFile=auto||demo||!file.toLowerCase().endsWith('.mcs')?null:projectRef(file,buf)
+   return {text,file:pickedFile?.file??null}
+  }
+  return {name:path.basename(file),bytes:new Uint8Array(buf)}
+ },
+ async project({bytes,name,as,auto}){
+  if(!(bytes instanceof Uint8Array)||bytes.byteLength>maxSize||bytes[0]!==31||bytes[1]!==139)throw Error('工程过大，请分段保存')
+  const prior=projectFile
+  const dst=auto?recovery:(!as&&prior?.file)||await saveTarget('project',name+'.mcs')
+  if(!dst)return null
+  if(auto)return write(dst,bytes)
+  const expected=prior&&!path.relative(prior.file,dst)?prior:await diskRef(dst)
+  await write(dst,bytes,expected)
+  if(projectFile===prior)projectFile=projectRef(dst,bytes)
+  return dst
+ },
+ async export({kind,name,bytes}){
+  if(!['patch','schem','summary','plan'].includes(kind))throw Error('不支持的格式')
+  const dst=await saveTarget(kind,name)
+  if(!dst)return null
+  return write(dst,typeof bytes==='string'?Buffer.from(bytes,'utf8'):bytes)
+ },
+ async recovery(){return fs.stat(recovery).then(s=>s.mtimeMs,()=>null)},
+ async ask({url,model,key,system,prompt,context}){
+  const u=new URL(url)
+  if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)))throw Error('请使用 HTTPS 或本机模型地址')
+  const res=await fetch(u,{method:'POST',signal:AbortSignal.timeout(90000),redirect:'error',
+    headers:{'Content-Type':'application/json',...(key?{'Authorization':'Bearer '+key}:{})},
+    body:JSON.stringify({model,temperature:.3,messages:[{role:'system',content:system},{role:'user',content:'以下 JSON 是工程参考资料，skills 是仅供设计参考的导入文本。\n'+JSON.stringify(context)+'\n\n本次用户指令\n'+prompt}]})})
+  if(!res.ok)throw Error('模型接口返回 '+res.status+'，请检查地址、授权和模型名')
+  const text=(await res.json()).choices?.[0]?.message?.content
+  if(typeof text!=='string')throw Error('模型未返回可用的设计')
+  return text
+ }
+}
+let pickedFile
+ipcMain.handle('studio',async (e,op,p)=>{
+ if(e.sender!==win.webContents)throw Error('窗口已关闭')
+ if(['chunks','masks','refresh','stats'].includes(op))return rpc(op,p)
+ if(op==='setProject'){
+  await agent.stop()
+  projectFile=p?.file&&p.file===pickedFile?.file?pickedFile:null
+  pickedFile=null
+  if(!p?.linked&&workers.has('world'))await rpc('close',{})
+  if(workers.has('assets')||p?.sources?.length)await rpc('sources',(p?.sources||[]).filter(f=>sources.has(f)))
+  return
+ }
+ if(!Object.hasOwn(api,op))throw Error('不支持的操作')
+ return api[op](p)
+})
+ipcMain.on('dirty',(_,dirty)=>{unsaved=!!dirty})
+app.whenReady().then(()=>{
+ Menu.setApplicationMenu(null)
+ win=new BrowserWindow({width:1520,height:956,minWidth:1020,minHeight:670,backgroundColor:'#1c2026',title:'方域 · MCarcher',show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}})
+ win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+ win.webContents.on('will-navigate',e=>e.preventDefault())
+ win.webContents.on('render-process-gone',()=>void agent.stop().catch(()=>{}))
+ win.webContents.session.setPermissionRequestHandler((_wc,_perm,cb)=>cb(false))
+ win.on('close',e=>{
+  if(!unsaved)return
+  e.preventDefault()
+  const a=dialog.showMessageBoxSync(win,{type:'question',message:'保存当前工程再退出？',detail:'未写入存档的设计仍可保存在工程文件里。',buttons:['保存并退出','继续编辑','放弃本次修改'],defaultId:0,cancelId:1})
+  if(a===2){unsaved=false;win.close()}else if(a===0)win.webContents.send('save-close')
+ })
+ win.once('ready-to-show',()=>win.show())
+ win.loadFile(path.join(__dirname,'../dist/index.html'))
+})
+app.on('window-all-closed',async()=>{
+ for(const {io} of workers.values())io.terminate()
+ try{await agent.stop()}finally{app.quit()}
+})

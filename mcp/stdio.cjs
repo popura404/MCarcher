@@ -9,10 +9,10 @@ const MAX_LINE_BYTES=2*1024*1024
 // Keep discovery independent of world loading and the design worker.
 async function serve({
  input=process.stdin,output=process.stdout,
- tools=require('./tools.cjs').tools,call,
+ tools=require('./tools.cjs').tools,call,serverInfo,instructions,
  maxLineBytes=MAX_LINE_BYTES,shutdownMs=4000,maxConcurrent,timeoutMs
 }={}){
- const protocol=createProtocol({tools,call,maxConcurrent,timeoutMs})
+ const protocol=createProtocol({tools,call,maxConcurrent,timeoutMs,serverInfo,instructions})
  const line=Buffer.allocUnsafe(maxLineBytes)
  const decoder=new TextDecoder('utf-8',{fatal:true})
  const pending=new Set()
