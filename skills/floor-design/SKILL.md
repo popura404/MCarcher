@@ -10,15 +10,15 @@ metadata:
 
 ## 对齐楼层
 
-以地板中心为 origin，模板占地 29 × 21 格，共七层。level 从 0 计数，地板 Y=基准 Y+5×level。室内局部 Y=1 至 4。warehouse 高跨主厅没有上层楼板，只对办公翼分层。
+占地 29×21 格，七层。origin 为地板中心。level 从 0 起，地板 Y=基准 Y+5×level，室内局部 Y=1 至 4。warehouse 高跨主厅无上层楼板，仅办公翼分层。
 
 ## 合并设置
 
-先用 read_object 核查已有覆盖，edit.set 只写差异。floorRanges 含起止两端，按顺序合并，再应用 floorPlans。例如给二到六楼增加隔墙，只让四楼换冷色内装，传 {"floorRanges":[{"from":1,"to":5,"set":{"split":true}}],"floorPlans":{"3":{"finish":"cool"}}}。首层和顶层不变。
+read_object 查已有覆盖，edit.set 只写差异。floorRanges 含首尾层，按顺序合并后应用 floorPlans。二至六楼加隔墙、仅四楼改冷色内装，首层和顶层不变，参数为 `{"floorRanges":[{"from":1,"to":5,"set":{"split":true}}],"floorPlans":{"3":{"finish":"cool"}}}`。
 
 ## 核验例外
 
-用 inspect_building 分别核对 level=0、1、3、6 的楼梯平台、内门和隔断。resetFloors:[3] 先清除四楼全部覆盖及手工摆件，再应用范围设置。仅在需要整体还原时使用。
+inspect_building 核对 level=0、1、3、6 的楼梯平台、内门和隔断。`resetFloors:[3]` 先清除四楼全部覆盖和手工摆件，再应用范围设置，仅适用于整层还原。
 
 ```mapstudio
 {

@@ -10,15 +10,15 @@ description: 组合方块小镇和末日装饰设计公交站，保留双向车�
 
 ## 沿路定位
 
-模板基于方块小镇 2.3.0 和末日装饰 1.1.3。origin 在东西向路面中心，Y=0 为路面。yuushya:asphalt 车道宽 9 格，Z=-4 至 4，北侧人行道为 Z=-6、-5。车道上方净空 5 格，设施从 Z=-7 向北布置。
+方块小镇 2.3.0、末日装饰 1.1.3。origin 在东西向路面中心，Y=0 为路面。yuushya:asphalt 车道宽 9 格，Z=-4 至 4，净空 5 格。北侧人行道 Z=-6、-5，设施从 Z=-7 向北布置。
 
 ## 候车带
 
-用 doomsday_decoration:cement 把站台从 Z=-13 铺到 -7。黄色候车线嵌在 Z=-7。两排 doomsday_decoration:bench 中间留三格。doomsday_decoration:bus_stop_board 下方加 yuushya:medieval_street_light_pole。站牌、长椅和 doomsday_decoration:trashcan 都朝南。doomsday_decoration:trafficcone 设在东端检修角。
+站台用 doomsday_decoration:cement，Z=-13 至 -7，黄色候车线嵌在 Z=-7。两组 doomsday_decoration:bench 间留 3 格。doomsday_decoration:bus_stop_board 下设 yuushya:medieval_street_light_pole。站牌、长椅和 doomsday_decoration:trashcan 朝南。doomsday_decoration:trafficcone 位于东端检修角。
 
 ## 适配已有道路
 
-已有路面时读取模板，去掉第一项 road.add，将剩余结构原点对齐现场，boxes 保持相对坐标。站台换侧时同时变换坐标和 facing。用 read_blocks 沿座位至路缘抽查脚下和头部，确保没有雨棚柱或锥桶挡住通道。
+沿用路面时读取模板，省略首项 road.add，其余结构原点对齐现场，boxes 保持相对坐标。换侧时坐标与 facing 同步变换。read_blocks 抽查座位至路缘的支撑和头部净空，雨棚柱、锥桶不得占道。
 
 ```mapstudio
 {

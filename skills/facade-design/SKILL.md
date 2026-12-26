@@ -10,15 +10,15 @@ metadata:
 
 ## 立面节奏
 
-模板以地板中心为 origin，南向 25 × 21 格，四层。先从 read_object 取 rotation、bay 和各层覆盖。bay 取 3 到 9 格，兼顾面宽与进深，端部留出角柱，避免半个窗洞紧贴转角。
+占地 25×21 格，四层，南向。origin 为地板中心。read_object 查 rotation、bay 及各层覆盖。bay 按面宽和进深取 3 至 9 格，端部留角柱，转角保持完整窗洞。
 
 ## 选窗与收边
 
-masonry 用窄窗和砖墙保护书架背板，浅砂岩 trim 统一过梁与檐口。首层大堂单独用 frame 明框大窗。ribbon 横窗适合连续橱窗，loggia 外廊适合公寓。crown=parapet 用天窗围檐，plant 放屋面机组，garden 留绿地。
+masonry 用窄窗和砖墙为书架留背板，浅砂岩 trim 统一过梁与檐口。首层大堂用 frame 明框大窗。ribbon 横窗适合连续橱窗，loggia 外廊适合公寓。crown 可选 parapet 天窗围檐、plant 屋面机组或 garden 绿地。
 
 ## 局部改窗
 
-仅改二层时给 edit.set 传 {"floorPlans":{"1":{"facade":"ribbon"}}}。整楼材质用 wall、trim、glass、roof。保留已设置的其他楼层和摆件。用 inspect_building 核对窗边隔墙、主门和灯具，再检查街角两侧末跨。
+仅改二层窗型时，edit.set 传 `{"floorPlans":{"1":{"facade":"ribbon"}}}`，保留其余楼层和摆件。整楼材质用 wall、trim、glass、roof。inspect_building 核对窗边隔墙、主门、灯具及街角两侧末跨。
 
 ```mapstudio
 {

@@ -10,19 +10,19 @@ description: 用方块小镇 Yuushya 的沥青、护栏和箭头铺设双向道�
 
 ## 材料校验
 
-先用 search_blocks 核对注册状态、方块实体标记和属性值。模板按方块小镇 2.3.0 配置，使用 yuushya:asphalt、yuushya:road_marking_arrow_forward、yuushya:road_fence 和 yuushya:white_concrete_top。人行道用 minecraft:smooth_stone。若明确指定末日装饰且已核验，也可用 doomsday_decoration:cement。
+search_blocks 核验注册状态、方块实体标记和属性值。方块小镇 2.3.0 用 yuushya:asphalt、yuushya:road_marking_arrow_forward、yuushya:road_fence、yuushya:white_concrete_top。人行道用 minecraft:smooth_stone，仅在明确指定并核验末日装饰后可用 doomsday_decoration:cement。
 
 ## 道路断面
 
-origin 取路段中点，Y 为路面层。先用 road.add 建立东西向中心线，X 从 -24 到 24。width=7、sidewalk=2 时车道 Z=-3 至 3，路缘 Z=±4、±5。路基 1 格、车道上方净空 4 格。读取原地表，避免碰到地下设施或覆盖路口。
+origin 为路段中点，Y 为路面。road.add 东西向中心线 X=-24 至 24。width=7、sidewalk=2 时车道 Z=-3 至 3，路缘 Z=±4、±5。路基 1 格，车道净空 4 格。铺设前核对原地表，避开地下设施和路口。
 
 ## 箭头和过街线
 
-按右侧通行布置。北半幅在 (9,1,-2) 放 facing=west 的箭头，南半幅在 (-9,1,2) 放 facing=east，箭头下保留沥青，周围留 3 × 3 的模型空间。过街条纹用白色顶面方块替换 Y=0、X=-1 至 1、Z=-3、-1、1、3 的路面。
+右侧通行。北半幅箭头 (9,1,-2) facing=west，南半幅 (-9,1,2) facing=east。箭头下保留沥青，周围留 3 × 3 格模型空间。过街条纹用白色顶面方块替换 Y=0、X=-1 至 1、Z=-3、-1、1、3 的路面。
 
 ## 护栏和复核
 
-北侧护栏位于 Z=-4、Y=1，facing=south，沿 +X 的 pos 顺序为 right、middle、left。南侧在 Z=4，facing=north，顺序反转。单格 pos=none。保留外侧人行带，过街处和站口留缺口。标线、箭头和护栏是独立的 structure.add，中心线变化时同步移动并用 read_blocks 核对。
+护栏 Y=1。北侧 Z=-4，facing=south，沿 +X 的 pos 依次为 right、middle、left。南侧 Z=4，facing=north，顺序反转。单格 pos=none。外侧留人行带，过街处和站口留缺口。标线、箭头和护栏用独立的 structure.add，随中心线同步移动，read_blocks 复核。
 
 ```mapstudio
 {

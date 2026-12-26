@@ -10,19 +10,19 @@ description: 用末日装饰的桌椅和小件布置双层维修铺，检查支�
 
 ## 坐标和通道
 
-模板按末日装饰 1.1.3 配置。origin 为正门西半扇地板格，楼宽 19、深 15，朝南。未旋转局部原点位于西北角。两层都设 split=false、furnished=false。预留 X=9、10 主通道和 X=14 至 17 的楼梯与平台。
+末日装饰 1.1.3。origin 为正门西侧门扇下的地板格。楼宽 19、深 15，入口朝南，未旋转时局部原点在西北角。两层均设 split=false、furnished=false。主通道占 X=9、10，楼梯与平台占 X=14 至 17。
 
 ## 首层维修台
 
-在局部 Y=1、Z=3、X=3 至 5 放 doomsday_decoration:classroomdesk[facing=south]。Z=4 两端放 doomsday_decoration:chair[facing=north]。桌面 Y=2 依次放 doomsday_decoration:toolbox、doomsday_decoration:tablelamp、doomsday_decoration:radio。收件台放 doomsday_decoration:coffee。
+局部 Y=1、Z=3、X=3 至 5 设 doomsday_decoration:classroomdesk[facing=south]。Z=4 两端设 doomsday_decoration:chair[facing=north]。桌面 Y=2 依次为 doomsday_decoration:toolbox、doomsday_decoration:tablelamp、doomsday_decoration:radio。收件台上设 doomsday_decoration:coffee。
 
 ## 二楼围桌
 
-floorPlans 的 1 层地板比首层高 5 格，摆件的 Y 仍从 1 计算。Z=6、7 两排课桌背靠背，南北两侧椅子对坐。北窗木台放 doomsday_decoration:kettle。
+floorPlans 第 1 层地板比首层高 5 格，摆件 Y 仍从 1 起。Z=6、7 两排课桌背靠背，南北座椅相对。北窗木台上设 doomsday_decoration:kettle。
 
 ## 核验支撑与旋转
 
-用 inspect_building 复核门到平台的动线。read_blocks 抽查摆件下方支撑和椅背上方净空。整楼顺时针旋转 90° 后南门朝西，北向椅子朝东。保留局部 facing，避免重复旋转。
+inspect_building 复核门至平台的通路，read_blocks 抽查摆件下方支撑和椅背上方净空。整楼顺时针转 90° 后南门朝西，北向椅朝东。局部 facing 不重复旋转。
 
 ```mapstudio
 {

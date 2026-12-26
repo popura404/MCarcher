@@ -10,15 +10,15 @@ metadata:
 
 ## 占地与朝向
 
-以地块中心地板格为 origin，模板占地 31 × 23，八层，南向。read_surface 采样四角、门槛和路缘，read_blocks 核查门前净空。地板对齐人行道标高，入口留两格过渡空间。转为绝对操作时，building.add 的 x、z 是旋转后包围盒最小角，rotation 为 0、90、180、270 时入口依次向南、西、北、东，转 90 或 270 后交换宽深。
+占地 31×23 格，八层，南向。origin 为地块中心地板格。read_surface 采样四角、门槛与路缘，read_blocks 查门前净空。地板与人行道齐平，入口留两格过渡。building.add 的 x、z 取旋转后包围盒最小角的世界坐标。rotation 为 0、90、180、270 时入口依次朝南、西、北、东，90° 和 270° 时宽深互换。
 
 ## 垂直分区
 
-用一栋 shop 骨架保留通层楼梯。默认 use=office，floorPlans 只覆盖 0 层大堂、1 层咖啡和 7 层会议室。首层 split=false，玻璃带窗朝街。每层高 5 格，屋顶预留 3 格，crown=plant 放机组。需要屋顶花园可改 garden，另行解决通往屋顶的动线。
+shop 主体设通层楼梯。默认 use=office，floorPlans 仅覆盖 0 层大堂、1 层咖啡厅和 7 层会议室。首层 split=false，玻璃带窗朝街。层高 5 格，屋顶留 3 格。crown=plant 设屋面机组，改用 garden 需另设花园通路。
 
 ## 检查
 
-用 validate_design 检查高度、占地交叠和建筑巡检结果。修改时先按对象 ID 调 inspect_building，再抽查入口层、标准层和顶层。内门、楼梯平台和室外步道都应连通。
+validate_design 核查高度、占地交叠与建筑巡检结果。修改前按对象 ID 调用 inspect_building，抽查入口层、标准层、顶层的内门、楼梯平台及室外步道连通性。
 
 ```mapstudio
 {

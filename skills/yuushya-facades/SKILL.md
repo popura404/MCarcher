@@ -10,19 +10,19 @@ description: 方块小镇三层红砖书店，按柱网分配底商橱窗、办�
 
 ## 材质
 
-用 search_blocks 核对方块小镇 2.3.0 的 yuushya:red_bricks 墙砖、yuushya:dark_oak_framed_planks 框材和 yuushya:smooth_dark_stonetile 屋面。缺失时保留待确认材料清单。
+search_blocks 核验方块小镇 2.3.0 墙砖 yuushya:red_bricks、框材 yuushya:dark_oak_framed_planks、屋面 yuushya:smooth_dark_stonetile。缺失材料列为待确认。
 
 ## 入口锚点
 
-模板 origin 为正门西半扇的地板格，主体起点相对偏移 (-10,0,-15)，宽 21、深 16。入口朝南，双门占局部 X=10、11。南侧留两格步道。
+origin 为正门西侧门扇下的地板格，主体偏移 (-10,0,-15)，宽 21、深 16。双门朝南，占局部 X=10、11，门外留 2 格步道。
 
 ## 开间与用途
 
-bay=5 时明框立柱按局部 X=0、5、10、15、20 排列。floorPlans 的 0 层用 ribbon 和 retail，沿街连续开窗。1 层用 frame 和 office，2 层用 library，窗间留书架背板。屋顶选 parapet。
+bay=5 时明框立柱位于局部 X=0、5、10、15、20。floorPlans 第 0 层 ribbon、retail，沿街连续开窗。第 1 层 frame、office，第 2 层 library，窗间留书架背板。屋顶 parapet。
 
 ## 验证
 
-改 bay=4 可从四跨变成五跨。对照 inspect_building 的各层平面，检查门位、橱窗、柱距和隔墙。旋转后按实际入口外侧再读两格通道。
+bay=4 时四跨变五跨。inspect_building 逐层核对门位、橱窗、柱距和隔墙。旋转后按入口朝向复查门外 2 格通道。
 
 ```mapstudio
 {
