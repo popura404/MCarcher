@@ -8,6 +8,7 @@ const zlib = require('node:zlib');
 const {crc32} = require('../crc.cjs');
 const {temporary,archive} = require('./fixtures.cjs');
 const {ModelRepository} = require('../models.cjs');
+const {scanMods} = require('../mods.cjs');
 
 // Synthetic RGBA PNG and ZIP fixtures only. No sample mod assets are written.
 const concat = Buffer.concat;
@@ -100,6 +101,52 @@ test('selects by actual properties and resolves nested child overrides before ap
   assert.deepEqual((await repo.get('city:sign[facing=east,lit=true]')).parts,[]);
   assert.deepEqual(await fs.readFile(file),bytes);
   assert.deepEqual(await fs.readdir(dir),['city.jar']);
+});
+
+test('Yuushya quarter slabs default to one layer in both JAR hints and direct model lookups',async t=>{
+  const layer = (name,from,to) => model(name,{elements:[{
+    from:[0,from,0],to:[16,to,16],faces:{up:{texture:'city:base'}}
+  }]});
+  const variants = {
+    'type=bottom,other=bottom':{model:'city:block/lower_pair'},
+    'type=bottom,other=none':{model:'city:block/bottom'},
+    'type=top,other=top':{model:'city:block/upper_pair'},
+    'other=none,type=top':{model:'city:block/top'},
+    'type=none,other=bottom':{model:'city:block/inner'}
+  };
+  const {file} = await fixture(t,[
+    ['assets/yuushya/blockstates/half_slab_tile.json',{variants}],
+    ['assets/city/blockstates/half_slab_tile.json',{variants}],
+    ['assets/yuushya/blockstates/half_side_slab_tile.json',{variants}],
+    ['assets/yuushya/blockstates/half_slab_limited.json',{variants:{
+      'type=bottom,other=bottom':variants['type=bottom,other=bottom']
+    }}],
+    layer('lower_pair',0,8),layer('bottom',0,4),layer('upper_pair',8,16),
+    layer('top',12,16),layer('inner',4,8),image('base')
+  ]);
+  const {blocks} = await scanMods(file);
+  const repo = new ModelRepository();
+  await repo.add(file);
+  const extent = async state => {
+    const {parts} = await repo.get(state);
+    assert.equal(parts.length,1,state);
+    const {from,to} = parts[0].elements[0];
+    return [from[1],to[1]];
+  };
+  const id = 'yuushya:half_slab_tile';
+  const hint = name => blocks.find(block=>block.id===name).defaultState;
+  assert.equal(hint(id),id+'[other=none,type=bottom]');
+  for (const state of [id,hint(id),id+'[type=bottom]',id+'[waterlogged=true]']) {
+    assert.deepEqual(await extent(state),[0,4],state);
+  }
+  assert.deepEqual(await extent(id+'[type=top]'),[12,16]);
+  assert.deepEqual(await extent(id+'[other=bottom]'),[0,8]);
+  assert.deepEqual(await extent(id+'[other=top,type=top]'),[8,16]);
+  assert.deepEqual(await extent(id+'[type=none,other=bottom]'),[4,8]);
+  for (const other of ['city:half_slab_tile','yuushya:half_side_slab_tile','yuushya:half_slab_limited']) {
+    assert.equal(hint(other),other+'[other=bottom,type=bottom]');
+    assert.deepEqual(await extent(other),[0,8],other);
+  }
 });
 
 test('multipart handles AND, OR, piped alternatives, negation and deterministic weighted choices',async t=>{

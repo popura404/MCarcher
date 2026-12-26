@@ -7,6 +7,7 @@ const path = require('node:path');
 const {openRead, fail} = require('./read.cjs');
 const {centralDir, readJson, readRaw} = require('./jar.cjs');
 const {crc32} = require('./crc.cjs');
+const {hasQuarterSlabVariant} = require('./mods.cjs');
 
 const MiB = 1024 * 1024;
 const MAX_FILES = 2048, MAX_KEYS = 12288, MAX_INDEX = 16 * MiB;
@@ -258,6 +259,9 @@ class ModelRepository {
       const {id,props} = parseState(value);
       const state = await resource('blockstates',id);
       check(state,'未找到方块状态资源，请加载包含此模型的模组。');
+      if (!props.has('other') && hasQuarterSlabVariant(id,state.variants,props.get('type'))) {
+        props.set('other','none');
+      }
       const {parts,textures} = await preview(state,props,resource,warn);
       return {parts,textures,warnings:list()};
     } catch (error) {

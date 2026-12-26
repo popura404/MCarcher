@@ -129,3 +129,31 @@ test('Repeated furniture draws stay within each chunk budget and do not change m
  assert.deepEqual(map.rgb,detailed.rgb)
  assert.equal(map.layers,undefined)
 })
+
+test('A missing base-game texture keeps the rotated slab mesh and its real thickness',async t=>{
+ const {Decorations,previewState}=bundle("export {Decorations} from './src/decorations';export {previewState} from './src/model-view'")
+ const bare='yuushya:half_slab_oak_planks',stack=bare+'[other=bottom,type=bottom]'
+ const hints={[bare]:stack}
+ assert.equal(previewState(bare,hints),bare+'[other=none,type=bottom]')
+ assert.equal(previewState(stack,hints),stack)
+ assert.equal(previewState('other:unit',{'other:unit':'other:unit[other=bottom,type=bottom]'}),'other:unit[other=bottom,type=bottom]')
+ const faces=Object.fromEntries(['up','down','north','south','east','west'].map(side=>[side,{texture:'minecraft:block/oak_planks'}]))
+ const state='yuushya:half_side_slab_oak_planks[facing=east]'
+ const prev=globalThis.window,models=new Decorations()
+ t.after(()=>{models.reset();if(prev===undefined)delete globalThis.window;else globalThis.window=prev})
+ globalThis.window={setTimeout,studio:{async call(op,req){
+  assert.equal(op,'blockModel')
+  assert.equal(req.state,state)
+  return {parts:[{x:0,y:90,elements:[{from:[0,0,0],to:[16,16,4],faces}]}],textures:{},warnings:[]}
+ }}}
+ models.start([])
+ const definitions=await new Promise(resolve=>{models.onLoaded=resolve;models.request([state])})
+ assert.equal(definitions.length,1)
+ assert.equal(models.failed,0)
+ assert.equal(models.untextured,1)
+ const [mesh]=models.instances([{id:definitions[0].index,points:new Int16Array([0,65,0])}],0,0)
+ assert.equal(mesh.material.map,null)
+ assert.deepEqual(mesh.geometry.boundingBox.min.toArray(),[.75,0,0])
+ assert.deepEqual(mesh.geometry.boundingBox.max.toArray(),[1,1,1])
+ mesh.dispose()
+})

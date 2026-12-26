@@ -631,7 +631,7 @@ vp.onProgress=()=>{
  const detail=document.querySelector<HTMLButtonElement>('#modes [data-do=decorations]')!
  if(!detail.hidden){
   detail.querySelector('span')!.textContent='模组模型'+(deco.enabled?' · '+deco.count+(deco.working?' …':deco.capped?' +':''):'')
-  detail.title=deco.enabled?'已加载 '+deco.count+' 种本机模型，'+deco.failed+' 种回退为色块。资源较多时优先显示近处，重新开启可刷新。':'加载当前视野的本地模组模型和贴图'
+  detail.title=deco.enabled?'已加载 '+deco.count+' 种本机模型，'+deco.untextured+' 种缺图使用近似色，'+deco.failed+' 种回退为色块。资源较多时优先显示近处，重新开启可刷新。':'加载当前视野的本地模组模型和贴图'
  }
  $('meter').textContent=(vp.rust?'Rust · WASM':'JS')+'  '+((vp.bytes+deco.bytes)/1048576).toFixed(1)+' MiB'
  $('meter').title='仅视口网格、模型和瓦片估算，不含进程总内存'

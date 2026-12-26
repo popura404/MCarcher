@@ -13,12 +13,22 @@ const MAX_BLOCK_JSON = 512 * 1024;
 const MAX_LANG_JSON = 4 * 1024 * 1024;
 const MAX_WARNINGS = 24;
 
+// Yuushya's horizontal quarter slabs have two independent layer selectors.
+// The first "bottom" variant can fill two layers. Only default the inner
+// selector when the JAR actually defines this combination.
+function hasQuarterSlabVariant(id, variants, type = 'bottom') {
+  return id.startsWith('yuushya:half_slab_') && variants != null &&
+    (Object.hasOwn(variants,'type='+type+',other=none') ||
+     Object.hasOwn(variants,'other=none,type='+type));
+}
+
 // A variant is a preview hint only. Never invent a combination of properties
 // by merging mutually exclusive multipart selectors.
 function suggestedState(id, resource) {
   const variants = resource.variants;
   if (!variants || typeof variants !== 'object' || Array.isArray(variants)) return undefined;
   if (Object.hasOwn(variants, '')) return id;
+  if (hasQuarterSlabVariant(id,variants)) return id+'[other=none,type=bottom]';
   let best = Infinity, answer;
   for (const key of Object.keys(variants)) {
     if (!key || key.length > 1024) continue;
@@ -161,4 +171,4 @@ async function scanMods(pathToJarOrFolder) {
   return {blocks, warnings};
 }
 
-module.exports = {scanMods};
+module.exports = {scanMods, hasQuarterSlabVariant};

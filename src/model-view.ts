@@ -59,6 +59,20 @@ export function batches(parts:Part[]){
  }
  return out
 }
+// Older JAR-only catalogs guessed an extra lower layer for a bare quarter
+// slab. Never override explicit properties or a resolved Forge state.
+export function previewState(state:string,hints:Record<string,string>){
+ if(state.includes('['))return state
+ const hint=hints[state]
+ if(state.startsWith('yuushya:half_slab_')&&hint===state+'[other=bottom,type=bottom]'){
+  return state+'[other=none,type=bottom]'
+ }
+ return hint||state
+}
+export function modelColor(state:string,textureName:string){
+ const block=/^minecraft:block\/([a-z0-9_]+)$/.exec(textureName)
+ return colorForBlock(block?'minecraft:'+block[1]:state)
+}
 export async function texture(bytes?:Uint8Array){
  if(!bytes?.byteLength)return null
  const png=new Blob([bytes as Uint8Array<ArrayBuffer>],{type:'image/png'})
@@ -156,7 +170,7 @@ export function inspectModel(host:HTMLElement,status:HTMLElement){
      const geo=new T.BufferGeometry()
      geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3))
      geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.computeVertexNormals()
-     const mat=new T.MeshLambertMaterial({map,side:T.DoubleSide,color:map?0xffffff:colorForBlock(state),alphaTest:.22})
+     const mat=new T.MeshLambertMaterial({map,side:T.DoubleSide,color:map?0xffffff:modelColor(state,name),alphaTest:.22})
      sceneItems.push(new T.Mesh(geo,mat))
     }
     detail=model.warnings?.[0]||''
@@ -171,8 +185,8 @@ export function inspectModel(host:HTMLElement,status:HTMLElement){
   const bbox=new T.Box3()
   for(const m of sceneItems){scene.add(m);meshes.push(m);bbox.expandByObject(m)}
   lastBox=bbox;fit()
-  if(textured)extent.textContent=bbox.getSize(new T.Vector3()).toArray().map(n=>Number((n/16).toFixed(2))).join(' × ')+' 格'
-  status.textContent=textured?(missing?'部分纹理缺失':'本地模型 · 拖动旋转'):(mc?'方块颜色示意':'简化预览 · 检查本地 JAR')
+  if(textured||missing)extent.textContent=bbox.getSize(new T.Vector3()).toArray().map(n=>Number((n/16).toFixed(2))).join(' × ')+' 格'
+  status.textContent=missing?(textured?'部分纹理缺失':'本地模型 · 近似色（缺贴图）'):textured?'本地模型 · 拖动旋转':mc?'方块颜色示意':'简化预览 · 检查本地 JAR'
   status.title=detail||'滚轮缩放，双击复位'
   draw()
  }
