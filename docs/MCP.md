@@ -109,9 +109,9 @@
 | 预设 | 分类 | 适用场景 |
 |---|---|---|
 | [facade-depth](../skills/facade-depth/SKILL.md) | 外墙与屋顶 | 针对平直墙面设计退窗、跨层边框、入口雨棚和转角折檐，附三层阅览室 |
-| [china-millennium](../skills/china-millennium/SKILL.md) | 整栋建筑 | 按用途设计家属院、商住楼、学校、百货、宾馆和办公大厦，可独立放置三种样例 |
+| [china-millennium](../skills/china-millennium/SKILL.md) | 整栋建筑 | [17 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
 
-两份都归在通用范围，用 `mod: "vanilla"` 筛选。模板只依赖原版，指南列出方块小镇与末日装饰的可选替换。模板原点在入口地板，外挑件是独立结构，调整主体时需同步移动或重排。改造已有建筑时可只读指南，避免重复放入整栋楼。
+两份都归在通用范围，用 `mod: "vanilla"` 筛选。模板只依赖原版，指南列出方块小镇与末日装饰的可选替换。模板原点在入口或前场地面，外挑件是独立结构，调整主体时需同步移动或重排。改造已有建筑时可只读指南，避免重复放入整栋楼。
 
 `list_skills` 仅列启用项，支持作者标记的 category、mod，以及 query、offset、limit、verbose。mod 可为模组 ID，或 vanilla、modded、unmarked。导入模组不会启用技能。用 `read_skill` 指定 name 和 part。outline 先取目录，guide 可加 section，template 读取设计 JSON，full 才含完整内容。
 
@@ -119,7 +119,7 @@
 
 ### 同一技能的多个模板
 
-`list_skills` 和 `read_skill` 在有可选模板时返回 `variants`，仅列额外的编号。`china-millennium` 的原点在主楼南门地板，表中坐标相对原点，包含两端和外挑件。
+`list_skills` 和 `read_skill` 在有可选模板时返回 `variants`，仅列额外的编号。`china-millennium` 默认选择家属院。下表为三个示例，全部 17 套的[编号、原点和占地范围](千禧年建筑.md#落位范围)均含外挑件，坐标相对各自原点，包含两端。
 
 | `variant` | 单独放置的内容 | X | Y | Z |
 |---|---|---|---|---|
@@ -129,7 +129,7 @@
 
 直接试算大厦时，将 `{"revision":"<revision>","template":"china-millennium","variant":"landmark","origin":{"x":40,"y":64,"z":0}}` 传给 `validate_design`，无需先取方块 JSON。确认后只用 `revision` 和返回的 `planId` 应用。需要修改时，通过 `read_skill` 传 `{"name":"china-millennium","part":"template","variant":"hall"}` 单独取出商场，按 `nextOffset` 续读。编号不存在会报错。
 
-地标的弧形幕墙、圆盘与塔尖参考了[《三联生活周刊》的千禧年建筑摄影报道](https://www.lifeweek.com.cn/h5/article/detail.do?artId=234684)。样例按方块尺度重新设计，普通住宅、商场和大厦各用自己的构件。
+按平面选 `l-wing`、`h-wing`、`courtyard` 或 `u-wing`，单独取教学楼用 `school`，整座学校用 `campus`。体育馆与广场可按[馆前组合示意](千禧年建筑.md#把广场接到馆前)落位。`h-wing` 和 `courtyard` 采用自定义结构，直接检查方块与门洞。
 
 ### 自定义技能
 

@@ -22,7 +22,7 @@ test('MCP validates a named template, reuses its exact plan and can apply a diff
   return session.call(method,args,signal)
  }
  const {revision,skills}=await call('list_skills',{})
- assert.deepEqual(skills[0].variants.toSorted(),['hall','landmark'])
+ for(const variant of ['hall','landmark','campus','courtyard'])assert.ok(skills[0].variants.includes(variant))
  const read=async args=>JSON.parse((await call('read_skill',{name,part:'template',...args})).markdown).operations
  const primary=await read({}),tower=await read({variant:'landmark'}),hall=await read({variant:'hall'})
  assert.equal(new Set([primary,tower,hall].map(ops=>ops[0].name)).size,3)

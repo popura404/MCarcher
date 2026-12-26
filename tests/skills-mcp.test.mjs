@@ -63,8 +63,13 @@ test('exterior and millennium guides are packaged but require explicit opt-in',t
   assert.ok(guide.length<1200)
   assert.doesNotMatch(guide,/"operations"/)
   assert.ok(shelf.read({name,part:'outline'}).sections.length>=4)
-  const variants=name==='china-millennium'?['landmark','hall']:[]
+  const variants=name==='china-millennium'?[
+   'landmark','hall','arena','grand','school','campus','mixed','estate',
+   'workshop','shed','bungalow','plaza','l-wing','h-wing','courtyard','u-wing'
+  ]:[]
   assert.deepEqual(row.variants??[],variants)
+  assert.ok(Buffer.byteLength(shelf.get(name).text.replaceAll('\n','\r\n'))<=128*1024)
+  for(const id of variants)assert.ok(guide.includes(id),id)
   for(const variant of [undefined,...variants]){
    const page=shelf.read({name,part:'template',variant})
    assert.equal(page.nextOffset,undefined)

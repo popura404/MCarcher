@@ -693,12 +693,15 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
   if(name==='facade-depth')assert.equal(await picker.count(),0)
   else{
    assert.equal(await picker.inputValue(),'')
-   for(const id of ['landmark','hall','']){
+   const options=await picker.locator('option').evaluateAll(rows=>rows.map(row=>row.value))
+   assert.equal(options.length,17)
+   for(const id of [...options.slice(1),'']){
     await picker.selectOption(id)
     const json=page.locator('#skillArticle article details pre')
     assert.equal(await json.count(),1)
     const first=JSON.parse(await json.textContent()).operations[0]
-    assert.equal(first.floors,id==='landmark'?11:id==='hall'?4:6)
+    assert.ok((await picker.locator('option:checked').innerText()).startsWith(first.name))
+    if(id)assert.ok((await page.locator('#skillArticle article details summary').innerText()).endsWith(id))
    }
   }
  }
