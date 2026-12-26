@@ -112,9 +112,14 @@ test('selects by actual properties and resolves nested child overrides before ap
   assert.deepEqual(Buffer.from(texture),png());
   texture[0] = 0;
   result.parts[0].elements[0].from[0] = 77;
+  result.parts[0].elements[0].faces.east.uv[0] = 77;
+  result.parts[0].elements[0].rotation.origin[0] = 77;
+  structuredClone(texture,{transfer:[texture.buffer]});
   const fresh = await repo.get(key);
   assert.equal(fresh.textures['city:block/sign'][0],137);
   assert.equal(fresh.parts[0].elements[0].from[0],-4);
+  assert.equal(fresh.parts[0].elements[0].faces.east.uv[0],16);
+  assert.equal(fresh.parts[0].elements[0].rotation.origin[0],8);
   assert.deepEqual((await repo.get('city:sign[facing=east,lit=true]')).parts,[]);
   assert.deepEqual(await fs.readFile(file),bytes);
   assert.deepEqual(await fs.readdir(dir),['city.jar']);
@@ -198,6 +203,8 @@ test('a bare multiblock ID prefers visible geometry but an explicit empty half i
     }}],
     model('blank',{}),model('visible',cube('city:base')),image('base')
   ]);
+  const {blocks} = await scanMods(file);
+  assert.equal(blocks[0].defaultState,'city:sign[half=upper]');
   const repo = new ModelRepository();
   await repo.add(file);
   const bare = await repo.get('city:sign');
@@ -205,7 +212,112 @@ test('a bare multiblock ID prefers visible geometry but an explicit empty half i
   assert.ok(bare.warnings.some(w=>w.includes('属性不完整')));
   const half = await repo.get('city:sign[half=lower]');
   assert.deepEqual(half.parts,[]);
+  assert.equal(half.invisible,true);
   assert.ok(half.warnings.some(w=>w.includes('half=upper')));
+});
+
+test('only resolved and intentionally blank models suppress fallback blocks',async t=>{
+  const {file} = await fixture(t,[
+    state('no_file','blank'),state('real','empty'),state('dynamic','dynamic'),
+    state('loader','invisible'),model('dynamic',{}),model('invisible',{loader:'custom:entity'}),
+    model('empty',cube('city:paint')),image('paint')
+  ]);
+  const repo = new ModelRepository();
+  await repo.add(file);
+  for (const id of ['no_file','dynamic','loader','real']) {
+    const result = await repo.get('city:'+id);
+    assert.equal(result.invisible,undefined);
+    assert.equal(result.parts.length,id === 'real' ? 1 : 0);
+  }
+});
+
+test('wire exports tolerate a single redundant closing brace and ignore zero-area faces',async t=>{
+  const leaf = JSON.stringify({parent:'city:block/plane',textures:{line:'city:line'}});
+  const {file} = await fixture(t,[
+    state('wire','wire'),model('wire',leaf+'\r\n }\n'),
+    state('more','more'),model('more',leaf+'}}'),state('junk','junk'),model('junk',leaf+';{}'),
+    ['assets/city/blockstates/bad_state.json',JSON.stringify(state('wire','wire')[1])+'}'],
+    model('plane',{elements:[{from:[7,0,0],to:[7,16,16],faces:{
+      east:{texture:'#line'},west:{texture:'#line'},up:{texture:'#missing'},north:{texture:'city:not_used'}
+    }}]}),image('line')
+  ]);
+  const repo = new ModelRepository();
+  await repo.add(file);
+  for (let i=0;i<2;i++) {
+    const result = await repo.get('city:wire');
+    assert.deepEqual(Object.keys(result.parts[0].elements[0].faces),['east','west']);
+    assert.deepEqual(Object.keys(result.textures),['city:line']);
+    assert.equal(result.warnings.length,1);
+    assert.match(result.warnings[0],/右花括号/);
+  }
+  for (const id of ['more','junk','bad_state']) assert.deepEqual((await repo.get('city:'+id)).parts,[]);
+});
+
+test('animation first frames use sheet dimensions and playback order, not CTM or invalid metadata',async t=>{
+  const samples = [
+    ['reverse',2,12,{animation:{frames:[{index:5,time:1},0]}},{x:0,y:10,width:2,height:2}],
+    ['wide',12,2,{animation:{frames:[999,3]}},{x:6,y:0,width:2,height:2}],
+    ['grid',8,9,{animation:{width:4,height:3,frames:[3]}},{x:4,y:3,width:4,height:3}],
+    ['row',16,8,{animation:{width:4,frames:[2]}},{x:8,y:0,width:4,height:8}],
+    ['col',12,8,{animation:{height:4,frames:[1]}},{x:0,y:4,width:12,height:4}],
+    ['ctm',4,4,{ctm:{type:'random'}}],['invalid',8,8,{animation:{width:3,height:3}}],
+    ['broken',4,4,'{']
+  ];
+  const {file} = await fixture(t,samples.flatMap(([id,w,h,meta])=>[
+    state(id,id),model(id,cube('city:'+id)),image(id,png(w,h)),['assets/city/textures/'+id+'.png.mcmeta',meta]
+  ]));
+  const repo = new ModelRepository();
+  await repo.add(file);
+  for (const [id,,,meta,frame] of samples) {
+    const key = 'city:'+id;
+    const result = await repo.get(key);
+    assert.deepEqual(result.frames?.[key],frame);
+    assert.ok(result.textures[key].length);
+    if (meta.ctm) assert.ok(!result.warnings.some(w=>w.includes('动画')));
+    if (frame) {
+      result.frames[key].width = 0;
+      assert.deepEqual((await repo.get(key)).frames[key],frame);
+    }
+  }
+});
+
+test('missing unqualified textures can use the model namespace without redirecting explicit game references',async t=>{
+  const {file,dir} = await fixture(t,[
+    state('mixed','mixed'),model('mixed',{textures:{paint:'block/paint'},elements:[
+      {from:[0,0,0],to:[16,16,16],faces:{north:{texture:'#paint'},south:{texture:'minecraft:block/paint'}}}
+    ]}),image('block/paint')
+  ]);
+  const repo = new ModelRepository();
+  await repo.add(file);
+  const unqualified = await repo.get('city:mixed');
+  const faces = unqualified.parts[0].elements[0].faces;
+  assert.equal(faces.north.texture,'city:block/paint');
+  assert.equal(faces.south.texture,'minecraft:block/paint');
+  assert.deepEqual(Object.keys(unqualified.textures),['city:block/paint']);
+  assert.ok(unqualified.warnings.some(w=>w.includes('缺少 1 张')));
+  const game = path.join(dir,'game.jar');
+  await fs.writeFile(game,jar([['assets/minecraft/textures/block/paint.png',png()]]));
+  await repo.add(game);
+  const direct = await repo.get('city:mixed');
+  assert.deepEqual(Object.keys(direct.textures),['minecraft:block/paint']);
+  assert.equal(direct.parts[0].elements[0].faces.north.texture,'minecraft:block/paint');
+  assert.deepEqual(direct.warnings,[]);
+});
+
+test('state owner takes precedence on cold and warm lookups into a shared namespace',async t=>{
+  const {file,dir} = await fixture(t,[
+    state('neighbor','shared'),model('shared',cube('city:neighbor')),image('neighbor')
+  ]);
+  const owner = path.join(dir,'owner.jar');
+  await fs.writeFile(owner,jar([state('mine','shared'),model('shared',cube('city:mine')),image('mine')]));
+  const repo = new ModelRepository();
+  await repo.add(file);
+  await repo.add(owner);
+  for (const id of ['mine','neighbor','mine','neighbor']) {
+    const loaded = await repo.get('city:'+id);
+    assert.deepEqual(Object.keys(loaded.textures),['city:'+id]);
+    assert.deepEqual(loaded.warnings,[]);
+  }
 });
 
 test('a selected folder supports model and texture dependencies in other JARs, without scanning subfolders',async t=>{

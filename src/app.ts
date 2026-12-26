@@ -181,7 +181,7 @@ function render(){
  $('hint').textContent=v().mode==='walk'?'WASD 移动 · 拖动转向 · 空格升高 · Shift 下降':tool==='select'&&v().mode==='map'?mapTip:tips[tool]
  $('modes').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.do===v().mode))
  const detail=document.querySelector<HTMLButtonElement>('#modes [data-do=decorations]')!
- detail.hidden=!p.catalog?.sources?.length||v().mode==='map'
+ detail.hidden=v().mode==='map'
  detail.classList.toggle('on',vp.decorations.enabled)
  const compare=document.querySelector<HTMLButtonElement>('#modes [data-do=original]')!
  compare.hidden=!vp.world;compare.classList.toggle('on',vp.original)
@@ -248,7 +248,7 @@ function sidebar(){
   renderList(rows,lastFocusedLayer===selected?-1:active);lastFocusedLayer=selected
   return
  }else if(tab==='library'){
-  l.innerHTML=title('投影库',p.library.length)+b('import','FolderInput','导入投影')+p.library.map((t,i)=>row('place:'+i,'Boxes',t.name,ico('forget:'+i,'Trash2','从素材库移除'))).join('')+'<div class="group sub">点击素材放到视图中心。可选中建筑保存为投影。</div>'+title('方块目录',Object.keys(materials).length)+b('browse','Blocks','浏览与选择方块')+b('catalog','Library','导入 Forge 目录')+b('mods','FolderOpen','扫描模组目录')+b('jar','PackagePlus','扫描单个 JAR')+b('height','Mountain','导入灰度 PNG')
+  l.innerHTML=title('投影库',p.library.length)+b('import','FolderInput','导入投影')+p.library.map((t,i)=>row('place:'+i,'Boxes',t.name,ico('forget:'+i,'Trash2','从素材库移除'))).join('')+'<div class="group sub">点击素材放到视图中心。可选中建筑保存为投影。</div>'+title('方块目录',Object.keys(materials).length)+b('browse','Blocks','浏览与选择方块')+b('catalog','Library','导入 Forge 目录')+b('mods','FolderOpen','扫描模组目录')+b('jar','PackagePlus','载入原版或模组 JAR')+b('height','Mountain','导入灰度 PNG')
  }else l.innerHTML=title('位置书签',p.marks.length)+b('mark','Bookmark','标记当前位置')+b('goto','LocateFixed','按坐标定位')+p.marks.map((m,i)=>row('visit:'+i,'MapPin',m.name,ico('unmark:'+i,'X','删除书签'))).join('')+b('spawn','Focus','回出生点')+b('overview','Map','切换全图 · Home')
  l.scrollTop=scroll
 }
@@ -670,8 +670,11 @@ vp.onProgress=()=>{
  const deco=vp.decorations
  const detail=document.querySelector<HTMLButtonElement>('#modes [data-do=decorations]')!
  if(!detail.hidden){
-  detail.querySelector('span')!.textContent='模组模型'+(deco.enabled?' · '+deco.count+(deco.working?' …':deco.capped?' +':''):'')
-  detail.title=deco.enabled?'已加载 '+deco.count+' 种本机模型，'+deco.untextured+' 种缺图使用近似色，'+deco.failed+' 种回退为色块。资源较多时优先显示近处，重新开启可刷新。':'加载当前视野的本地模组模型和贴图'
+  detail.querySelector('span')!.textContent=!p.catalog?.sources?.length?'载入模型':'方块模型'+(deco.enabled?' · '+deco.count+(vp.modelsWorking?' …':deco.capped||vp.limited?' +':''):'')
+  detail.title=deco.enabled?'已加载 '+deco.count+' 种本机模型，'+deco.untextured+' 种缺图使用近似色，'+deco.failed+' 种回退为色块。'+
+   (deco.invisible?deco.invisible+' 种空占位已隐藏。':'')+(vp.limited?vp.limited+' 个复杂方块暂用色块。':'')+
+   (vp.vanillaCount?'已关联 '+vp.vanillaCount+' 种原版方块。':'可在素材中加载客户端 JAR 补充原版模型。')+
+   (deco.capped?'当前视野的模型已占满缓存，移出视野后将自动继续加载。':'优先加载近处，移出视野后可回收缓存。'):p.catalog?.sources?.length?'加载本地原版和模组模型与贴图':'选择同版本 Minecraft 客户端 JAR，载入原版模型与贴图'
  }
  $('meter').textContent=(vp.rust?'Rust · WASM':'JS')+'  '+((vp.bytes+deco.bytes)/1048576).toFixed(1)+' MiB'
  $('meter').title='仅视口网格、模型和瓦片估算，不含进程总内存'
@@ -924,10 +927,10 @@ async function importData(kind:string){
  catalog=nextCatalog
  p={...p,catalog:config}
  vp.project=p
- if(vp.decorations.enabled)vp.setDecorations(true)
+ if(vp.decorations.enabled||kind==='jar'&&data.blocks.some((b:{id:string})=>b.id==='minecraft:grass_block'))vp.setDecorations(true)
  for(const s of [...undos,...redos])s.p={...s.p,catalog:config}
  version++;mark();tab='library';render()
- dialog('方块目录','<p>已加载 '+data.blocks.length+' 种'+(kind==='catalog'?'已注册方块。':'候选方块。静态扫描不会执行模组代码，写入前仍需目标整合包核验。')+'</p><p>选择道路或建筑，点击材质即可搜索。三维视图可按需加载本机模组模型。</p>'+(Array.isArray(data.warnings)?data.warnings:[]).slice(0,6).map((s:string)=>'<p>'+esc(s)+'</p>').join(''),'完成')
+ dialog('方块目录','<p>已加载 '+data.blocks.length+' 种'+(kind==='catalog'?'已注册方块。':'候选方块。静态扫描不会执行模组代码，写入前仍需目标整合包核验。')+'</p><p>选择道路或建筑，点击材质即可搜索。三维和漫游视图可加载原版与模组的模型和贴图。</p>'+(Array.isArray(data.warnings)?data.warnings:[]).slice(0,6).map((s:string)=>'<p>'+esc(s)+'</p>').join(''),'完成')
 }
 function place(t:Template){
  const q=centerPoint()
@@ -1066,7 +1069,7 @@ async function act(command:string){
  }
  if(cmd==='worldMods')return showModNotice()
  if(cmd==='decorations'){
-  if(!p.catalog?.sources?.length)return
+  if(!p.catalog?.sources?.length){await importData('jar');return}
   vp.project=p;vp.setDecorations(!vp.decorations.enabled);render()
   if(vp.decorations.enabled)toast('按视野加载本地模型。复杂方块和超出预算的部分用色块显示。',false,3900)
   return

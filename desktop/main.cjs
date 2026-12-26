@@ -5,7 +5,7 @@ const {readSkill,loadSkills,saveSkills}=require('../mcp/skill-files.cjs')
 const fs=require('node:fs/promises'), path=require('node:path'), z=require('node:zlib')
 const {promisify}=require('node:util')
 const inflate=promisify(z.gunzip)
-let win,seq=0,projectFile=null,unsaved=false
+let win,seq=0,projectFile=null,unsaved=false,activeWorld
 const workers=new Map(), worlds=new Set(), maxSize=256*1024*1024
 if(process.env.STUDIO_TEST_HOME&&(!app.isPackaged||app.commandLine.getSwitchValue('user-data-dir')===path.resolve(process.env.STUDIO_TEST_HOME)))app.setPath('userData',path.resolve(process.env.STUDIO_TEST_HOME))
 app.commandLine.appendSwitch('disk-cache-size','16777216')
@@ -20,7 +20,7 @@ let launchFile=initial?path.resolve(process.env.INIT_CWD||process.cwd(),initial)
 // Model lookup may inflate many JAR entries. Give it a separate, lazy worker
 // so panning a linked world never waits for model decoding or archive scans.
 function rpc(op,input){
- const group=['sources','model','scan','height'].includes(op)?'assets':'world'
+ const group=['sources','model','modelIndex','scan','height'].includes(op)?'assets':'world'
  let lane=workers.get(group)
  if(!lane){
   const io=new Worker(path.join(__dirname,'io-worker.cjs'))
@@ -48,7 +48,7 @@ const filter={
  project:['方域工程','mcs'],patch:['MCarcher 施工包','json'],schem:['Sponge 建筑投影','schem'],
  template:['建筑投影','schem','nbt','litematic'],plan:['设计提案','json'],catalog:['Forge 方块目录','json'],
  skill:['Skill 教程','md','skill','zip'],skillDoc:['Skill 教程','md'],
- height:['灰度高度图','png'],jar:['模组文件','jar'],summary:['AI 工程摘要','json']
+ height:['灰度高度图','png'],jar:['Minecraft 客户端或模组 JAR','jar'],summary:['AI 工程摘要','json']
 }
 function filters(mode){const [name,...extensions]=filter[mode];return [{name,extensions}]}
 async function readLimited(file,limit=maxSize){
@@ -56,7 +56,13 @@ async function readLimited(file,limit=maxSize){
  return fs.readFile(file)
 }
 async function pick(mode,folder=false){
- const result=await dialog.showOpenDialog(win,{title:folder?(mode==='world'?'选择包含 level.dat 的世界目录':mode==='skill'?'选择包含 SKILL.md 的目录':'选择模组目录'):filter[mode][0],properties:[folder?'openDirectory':'openFile'],filters:folder?undefined:filters(mode)})
+ let defaultPath
+ if(mode==='jar'&&activeWorld&&path.basename(path.dirname(activeWorld)).toLowerCase()==='saves'){
+  const version=path.dirname(path.dirname(activeWorld))
+  const client=path.join(version,path.basename(version)+'.jar')
+  defaultPath=(await fs.stat(client).catch(()=>null))?.isFile()?client:version
+ }
+ const result=await dialog.showOpenDialog(win,{title:folder?(mode==='world'?'选择包含 level.dat 的世界目录':mode==='skill'?'选择包含 SKILL.md 的目录':'选择模组目录'):filter[mode][0],defaultPath,properties:[folder?'openDirectory':'openFile'],filters:folder?undefined:filters(mode)})
  return !result.canceled&&result.filePaths[0]||null
 }
 async function saveTarget(mode,name){
@@ -161,15 +167,16 @@ const api={
  async features(){
   return {example:syncFs.existsSync(streetFile),district:syncFs.existsSync(districtFile),startup:!!launchFile}
  },
- async blockModel({state}){
+ async modelIndex(){return rpc('modelIndex')},
+ async blockModel({state,compact}){
   if(typeof state!=='string'||state.length>4096)throw Error('无效方块状态')
-  return rpc('model',state)
+  return rpc('model',compact?{state}:state)
  },
  async resources({files}){
   if(!Array.isArray(files)||files.length>64)throw Error('模组来源无效')
   const local=files.filter(f=>typeof f==='string'&&/^[a-z]:[\\/]/i.test(f)&&f.length<1024&&!sources.has(f))
   if(!local.length)return true
-  const answer=await dialog.showMessageBox(win,{type:'question',message:'加载工程关联的本机模组资源？',detail:'仅读取方块模型和纹理，不运行 JAR。\n'+local.join('\n'),buttons:['加载资源','跳过预览'],defaultId:1,cancelId:1})
+  const answer=await dialog.showMessageBox(win,{type:'question',message:'加载工程关联的本机模型资源？',detail:'仅读取方块模型和纹理，不运行 JAR。\n'+local.join('\n'),buttons:['加载资源','跳过预览'],defaultId:1,cancelId:1})
   if(answer.response===0)local.forEach(f=>sources.add(f))
   return answer.response===0
  },
@@ -177,7 +184,7 @@ const api={
   const res=await dialog.showOpenDialog(win,{title:'选择 saves 或其他父目录，将新建独立的存档文件夹',properties:['openDirectory','createDirectory']})
   if(res.canceled||!res.filePaths[0])return null
   const result=await rpc('createFlat',{parent:res.filePaths[0],name,ground,spawn,spawnRadius,patch,modBlocks})
-  worlds.add(result.path)
+  worlds.add(result.path);activeWorld=result.path
   return result
  },
  async world({dir,dimension,linked,expected}={}){
@@ -192,7 +199,7 @@ const api={
   if(!folder)return null
   if(relative&&path.relative(folder,await fs.realpath(folder)))throw Error('关联存档不能经过符号链接或联接，请重新选择存档目录')
   const result=await rpc('open',{path:folder,dimension,expected})
-  worlds.add(folder);return result
+  worlds.add(folder);activeWorld=folder;return result
  },
  async load({kind}){
   const auto=kind==='recover'
@@ -257,7 +264,10 @@ ipcMain.handle('studio',async (e,op,p)=>{
   await agent.stop()
   projectFile=p?.file&&p.file===pickedFile?.file?pickedFile:null
   pickedFile=null
-  if(!p?.linked&&workers.has('world'))await rpc('close',{})
+  if(!p?.linked){
+   activeWorld=undefined
+   if(workers.has('world'))await rpc('close',{})
+  }
   if(workers.has('assets')||p?.sources?.length)await rpc('sources',(p?.sources||[]).filter(f=>sources.has(f)))
   return
  }

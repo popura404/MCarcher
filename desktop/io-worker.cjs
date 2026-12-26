@@ -16,7 +16,7 @@ async function handle(op,input) {
    for(const file of input)addSource(file)
    return
  }
- if(op==='model'){
+ if(op==='model'||op==='modelIndex'){
    const {ModelRepository}=require('../world/models.cjs')
    models??=new ModelRepository()
    const errors=[]
@@ -24,7 +24,14 @@ async function handle(op,input) {
     const item=pendingResources.shift()
     try{await models.add(item)}catch(e){errors.push(e.message)}
    }
-   const result=await models.get(input)
+   if(op==='modelIndex')return models.vanillaBlocks()
+   // The scene may request thousands of variants. Send their nested geometry
+   // through the isolated Electron bridge as one string, not a JS object
+   // graph per vertex. The inspector retains the structured form and warnings.
+   const compact=typeof input!=='string'
+   const result=await models.get(compact?input.state:input)
+   if(compact)return {geometry:JSON.stringify(result.parts),textures:result.textures,
+    frames:result.frames,invisible:result.invisible}
    if(errors.length)result.warnings.push(...errors)
    return result
  }
@@ -98,6 +105,7 @@ async function reply({id,op,input}){
  try {
   const data=await handle(op,input)
   const buffers=new Set()
+  if(op==='model')for(const image of Object.values(data.textures))buffers.add(image.buffer)
   if(op==='chunks')for(const c of data)if(c&&!c.error){
    for(const a of [c.heights,c.colors,c.top,...(c.sections||[]).map(s=>s.blocks)])if(a?.buffer instanceof ArrayBuffer)buffers.add(a.buffer)
   }
@@ -108,7 +116,7 @@ let resourceQueue=Promise.resolve()
 parentPort.on('message',msg=>{
  // Preserve the order of JAR indexes, source changes and model lookups.
  // Multiple world reads remain concurrent under the world's read budget.
- if(['sources','model','scan'].includes(msg.op)){
+ if(['sources','model','modelIndex','scan'].includes(msg.op)){
   resourceQueue=resourceQueue.then(()=>reply(msg),()=>reply(msg))
  }else void reply(msg)
 })

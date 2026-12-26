@@ -2,7 +2,7 @@ import {canonicalState} from '../engine/index.ts'
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
 import {dialog,modal,field,select,input,icon,badge,val,get,materials} from './ui'
 import {$,escapeHtml as esc} from './api'
-import {inspectModel,previewState} from './model-view'
+import {inspectModel} from './model-view'
 
 const vanilla=new Map(baseBlocks.map(x=>[x.id,x]))
 const titles:Record<string,string>={minecraft:'原版',yuushya:'方块小镇',doomsday_decoration:'末日装饰'}
@@ -63,7 +63,7 @@ export function chooseBlock(start:string,catalog:Map<string,BlockInfo>,hints:Rec
   const ns=id.split(':')[0]
   $('blockTitle').innerHTML='<strong>'+esc(materials[id]||id)+'</strong><small>'+esc(titles[ns]||ns)+(aliases.has(id)?' · 搜索别名':'')+'</small>'
   const info=$('blockInfo')
-  info.textContent=!entry?'尚未在当前目录核验。可以先放入草稿，施工前需导入目标 Forge 方块目录。':entry.blockEntity?'此方块含方块实体。可用于预览，施工包会拦截。':(catalog.size?'已在导入的 Forge 目录中注册。':'已核对原版 1.20.1 方块目录。')+'俯视图使用近似颜色，三维可按需加载本机模组模型。'
+  info.textContent=!entry?'尚未在当前目录核验。可以先放入草稿，施工前需导入目标 Forge 方块目录。':entry.blockEntity?'此方块含方块实体。可用于预览，施工包会拦截。':(catalog.size?'已在导入的 Forge 目录中注册。':'已核对原版 1.20.1 方块目录。')+'俯视图使用近似颜色，三维可按需加载原版与模组模型。'
   info.classList.toggle('warn',!entry||!!entry?.blockEntity)
   const quarter=id.startsWith('yuushya:half_slab_')
   $('properties').innerHTML=Object.entries(entry?.properties||{}).map(([k,allowed])=>{
@@ -74,8 +74,7 @@ export function chooseBlock(start:string,catalog:Map<string,BlockInfo>,hints:Rec
    return field(title,select('prop.'+k,props[k],Object.fromEntries(allowed.map(v=>[v,values[v]?values[v]+' · '+v:v]))))
   }).join('')
   for(const b of choices.querySelectorAll<HTMLElement>('[data-state]'))b.classList.toggle('active',b.dataset.state===id)
-  const request=entry?state:previewState(state,hints)
-  if(prevState!==request){prevState=request;void model.show(request)}
+  if(prevState!==state){prevState=state;void model.show(state,entry?undefined:hints)}
  }
  $('properties').onchange=e=>{
   const input=e.target as HTMLSelectElement

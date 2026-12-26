@@ -130,6 +130,23 @@ test('Repeated furniture draws stay within each chunk budget and do not change m
  assert.equal(map.layers,undefined)
 })
 
+test('Only stale picker hints retry the main model of a multiblock',async t=>{
+ const {pickerModel}=bundle("export {pickerModel} from './src/model-view'")
+ const id='demo:door',lower=id+'[half=lower]',hints={[id]:lower}
+ const prev=globalThis.window,requests=[]
+ t.after(()=>{if(prev===undefined)delete globalThis.window;else globalThis.window=prev})
+ globalThis.window={studio:{async call(op,{state}){
+  assert.equal(op,'blockModel')
+  requests.push(state)
+  return {invisible:state===lower}
+ }}}
+ assert.equal((await pickerModel(id,hints)).invisible,false)
+ assert.deepEqual(requests.splice(0),[lower,id])
+ assert.equal((await pickerModel(lower,hints)).invisible,true)
+ assert.equal((await pickerModel(lower)).invisible,true)
+ assert.deepEqual(requests,[lower,lower])
+})
+
 test('A missing base-game texture keeps the rotated slab mesh and its real thickness',async t=>{
  const {Decorations,previewState}=bundle("export {Decorations} from './src/decorations';export {previewState} from './src/model-view'")
  const bare='yuushya:half_slab_oak_planks',stack=bare+'[other=bottom,type=bottom]'

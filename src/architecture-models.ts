@@ -1,5 +1,5 @@
-// This table is shared by the mesher and viewport. A one-byte temporary
-// tag never leaves the renderer. Slots 1–64 belong to imported JAR models.
+// The worker reserves a single tag for the per-tile mod palette.
+// Parametric components keep their own fixed IDs and never share model slots.
 export const FIRST_PART=65, FIRST_PANE=200
 export type Cuboid=[number,number,number,number,number,number,number]
 type Drawing={kind:'solid'|'books'|'light';boxes:Cuboid[];triangles:number}

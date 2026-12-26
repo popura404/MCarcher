@@ -521,7 +521,7 @@ async function street({page,loc,shot,settle,choose,action,set,errors,force}){
  const count=async()=>{
   if(example)await page.waitForFunction(()=>document.querySelector('[data-do=decorations]').classList.contains('on'))
   else if(!await loc('[data-do=decorations]').evaluate(el=>el.classList.contains('on')))await action('decorations')
-  await page.waitForFunction(()=>/· (?:1[0-9]|[2-9][0-9])$/.test(document.querySelector('[data-do=decorations]').textContent),undefined,{timeout:22000})
+  await page.waitForFunction(()=>/· [1-9][0-9]+$/.test(document.querySelector('[data-do=decorations]').textContent),undefined,{timeout:22000})
   await settle()
   console.log('street',await loc('[data-do=decorations]').getAttribute('title'),await loc('footer').innerText())
  }

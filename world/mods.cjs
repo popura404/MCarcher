@@ -23,6 +23,11 @@ function hasQuarterSlabVariant(id, variants, type = 'bottom') {
      Object.hasOwn(variants,'other=none,type='+type));
 }
 
+function placeholder(value) {
+  const variants = Array.isArray(value) ? value : [value];
+  return variants.length > 0 && variants.every(v => typeof v?.model === 'string' && /[:/](blank|empty|invisible)$/.test(v.model));
+}
+
 // A variant is a preview hint only. Never invent a combination of properties
 // by merging mutually exclusive multipart selectors.
 function suggestedState(id, resource) {
@@ -35,7 +40,9 @@ function suggestedState(id, resource) {
     if (!key || key.length > 1024) continue;
     const properties = key.split(',');
     const seen = new Set();
-    let penalty = 0;
+    // A multiblock's lower half may be an invisible placeholder. For a
+    // catalog thumbnail prefer a real part, then the usual orientation.
+    let penalty = placeholder(variants[key]) ? 1024 : 0;
     for (const pair of properties) {
       const match = propertyPair(pair);
       if (!match || seen.has(match[0])) { penalty = Infinity; break; }
@@ -172,4 +179,4 @@ async function scanMods(pathToJarOrFolder) {
   return {blocks, warnings};
 }
 
-module.exports = {scanMods, hasQuarterSlabVariant};
+module.exports = {scanMods, hasQuarterSlabVariant, placeholder};

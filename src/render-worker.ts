@@ -2,13 +2,24 @@ import {bounds,design,hit,touches,type Chunk,type Item,type Zone} from './model'
 import {geometry,native,rects,volume} from './mesh'
 import {colorForBlock} from '../world/colors.cjs'
 import {applyDelta,SceneIndex} from './spatial'
+import {hidesSide} from './model-edges'
 import {drawing,FIRST_PANE,FIRST_PART,partId} from './architecture-models'
 import type {Emit} from '../engine/model.ts'
 const scene=new SceneIndex()
 let original=false,items:Item[]=[],zones:Zone[]=[],ground=64,cut:number|null=null
 const colors=new Map<string,number>()
 let decorate=false
-const models=new Map<string,number>(),costs=new Uint32Array(256)
+let vanilla=new Set<string>()
+const MODEL=0x01000000
+// Skip buried solid terrain before creating instances. More complex models
+// are classified conservatively after decoding their textures and geometry.
+const terrain=/^minecraft:(?:stone|dirt|grass_block|bedrock|coarse_dirt|rooted_dirt|podzol|mycelium|deepslate|andesite|diorite|granite|gravel|sand|red_sand|sandstone|cobblestone|netherrack|end_stone|tuff|calcite|clay|snow_block|bricks|stone_bricks|iron_block|[a-z_]+_(?:concrete|planks|ore|wool))$/
+const glass=/^minecraft:(?:glass|tinted_glass|[a-z_]+_stained_glass)$/
+type ModelCells={state:string,tint:number,solid:boolean,join?:string,fluid?:string,points:number[],masks:number[]}
+function fluidJoin(fluid:string,state:string){
+ const level=Number(/\blevel=(\d+)/.exec(state)?.[1]??0)
+ return fluid+':'+(state.includes('covered=true')?9:level>=8?8:8-level)
+}
 // Keep the unlinked workspace ground distinct from imported world colors.
 const flatSurface=0x809978
 const special:Record<string,number>={black_concrete:0x414950,blue_concrete:0x416eb6,cyan_concrete:0x38858f,light_blue_stained_glass:0x6099af,glass:0x95c5d6,orange_terracotta:0xc66a42,smooth_stone:0xb6b7b2,grass_block:0x84ab65,flowering_azalea:0x829e4a,azalea_leaves:0x658f44,moss_block:0x648244,polished_diorite:0xb7b9b3,waxed_oxidized_cut_copper:0x459485,oak_leaves:0x548344,polished_basalt:0x485661,smooth_sandstone:0xe6d1aa,stone_bricks:0x939999,bricks:0xb56950}
@@ -41,15 +52,24 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
   if(!s){s=new Uint32Array(324*16);sectionMap.set(y,s)}
   return s
  }
- const wants=new Set<string>(),layers=new Map<number,number[]>()
+ const layers=new Map<number,number[]>()
+ const paletteIDs=new Map<string,number>()
+ const imports:ModelCells[]=[]
  const decorated=decorate&&mesh
  const paint=decorated?(state:string)=>{
   const c=color(state)
-  if(!c||state.startsWith('minecraft:'))return c
-  const index=models.get(state)
-  if(index)return c|index<<24
-  if(wants.size<96)wants.add(state)
-  return c
+  if(!c)return 0
+  let index=paletteIDs.get(state)
+  if(index===undefined){
+   const id=state.split('[',1)[0]
+   if(id.startsWith('minecraft:')&&!vanilla.has(id))return c
+   const fluid=id==='minecraft:lava'?'lava':id==='minecraft:water'||id==='minecraft:bubble_column'?'water':undefined
+   const join=fluid?fluidJoin(fluid,state):glass.test(id)?id:undefined
+   index=imports.length
+   imports.push({state,tint:c,solid:terrain.test(id),join,fluid,points:[],masks:[]})
+   paletteIDs.set(state,index)
+  }
+  return MODEL|index
  }:color
  const out={cx,cz,version,empty,heights,rgb,top,partial:c?.partial||false,detail:mesh,native}
  if(!mesh&&!objects.length&&cut===null)return out
@@ -74,14 +94,14 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
    s.fill(y===ground?flatSurface:0x8e755f,start,start+324)
   }
  }
- // Only the parametric building layer gets detail models. Keep full-size
- // world scans, surfaces, roads, and ordinary projections on the voxel path.
+ // Parametric component tags are the fallback for buildings without client
+ // resources. Never combine one of those tags with a palette index.
  let building=false
  const write:Emit=(x,y,z,state)=>{
   if(locks.some(l=>hit(l,x,z)&&y>=l.minY&&y<=l.maxY))return
   const s=get(Math.floor(y/16))
   const tint=paint(state)
-  s[(y&15)*324+(z-z0+1)*18+(x-x0+1)]=building&&tint&&state.startsWith('minecraft:')?tint|(partId(state)<<24):tint
+  s[(y&15)*324+(z-z0+1)*18+(x-x0+1)]=building&&tint&&tint<MODEL&&state.startsWith('minecraft:')?tint|(partId(state)<<24):tint
  }
  const buildings=mesh?objects.filter(o=>o.kind==='building'):undefined
  if(buildings?.length){
@@ -91,15 +111,16 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
  design(objects,write,clip)
  if(full){top.fill(-4096);rgb.fill(0)}
  const batches:{y:number,data:Uint32Array}[]=[]
- // The top byte contains a temporary model index, stripped before meshing.
- // Keep precise top heights even for small models, and prefer upper layers.
- let budget=24000,partBudget=20000,glassBudget=3072
+ // A model cell holds an index into this chunk's palette in its low 24 bits.
+ // The renderer can swap in new assets without reading or meshing the chunk again.
+ let partBudget=20000,glassBudget=3072
  const record=(id:number,x:number,y:number,z:number)=>{
   let points=layers.get(id)
   if(!points)layers.set(id,points=[])
   points.push(x,y,z)
  }
  const sections=decorated||buildings?.length?[...sectionMap].sort((a,b)=>b[0]-a[0]):sectionMap
+ const modelAt=(n:number|undefined)=>n&&(n>>>24)===1?imports[n&0xffffff]:undefined
  for(const [sy,s] of sections){
   let has=false
   for(let y=15;y>=0;y--){
@@ -110,8 +131,38 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
      const p=z*16+x
      const value=s[idx+x]
      if(!value)continue
-     if(py>=top[p]){top[p]=py;rgb[p]=value&0xffffff}
      const id=value>>>24
+     if(id===1){
+      let layer=imports[value&0xffffff]
+      if(py>=top[p]){top[p]=py;rgb[p]=layer.tint}
+      const k=idx+x
+      const candidates=[s[k-1],s[k+1],y?s[k-324]:sectionMap.get(sy-1)?.[k+4860],
+       y<15?s[k+324]:sectionMap.get(sy+1)?.[k-4860],s[k-18],s[k+18]]
+      if(layer.fluid&&modelAt(candidates[3])?.fluid===layer.fluid){
+       const fluid='minecraft:'+layer.fluid
+       if(vanilla.has(fluid))layer=imports[paint(fluid+'[covered=true,level=0]')&0xffffff]
+      }
+      let mask=0
+      for(let face=0;face<6;face++){
+       const n=candidates[face]
+       if(n&&!(n>>>24))continue
+       const other=modelAt(n)
+       if(other?.solid)continue
+       if(layer.fluid&&other?.fluid===layer.fluid){
+        if(face===2||face===3)continue
+        const adj=k+(face===0?-1:face===1?1:face===4?-18:18)
+        const above=modelAt(y<15?s[adj+324]:sectionMap.get(sy+1)?.[adj-4860])
+        if(above?.fluid===layer.fluid)continue
+       }
+       if(layer.join&&hidesSide(layer.join,other?.join))continue
+       mask|=1<<face
+      }
+      if(!mask&&layer.solid)continue
+      layer.points.push(x,py,z)
+      layer.masks.push(mask)
+      continue
+     }
+     if(py>=top[p]){top[p]=py;rgb[p]=value&0xffffff}
      if(id){
       if(id>=FIRST_PANE){
        // Retain tagged samples until all neighbours have been read. Suppress
@@ -131,8 +182,6 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
        if(partBudget>=ticks&&(layers.has(id)||layers.size<48)){
         partBudget-=ticks;record(id,x,py,z);continue
        }
-      }else if(budget>=costs[id]&&(layers.has(id)||layers.size<32)){
-       budget-=costs[id];record(id,x,py,z);continue
       }
       s[idx+x]=value&0xffffff
      }
@@ -149,12 +198,14 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
   const data=rects()
   if(data.length)batches.push({y:sy*16,data:data.slice()})
  }
- return mesh?{...out,...geometry(batches),wants:[...wants],layers:[...layers].map(([id,a])=>({id,points:Int16Array.from(a)}))}:out
+ return mesh?{...out,...geometry(batches),
+  mods:imports.filter(m=>m.points.length).map(({state,tint,points,masks,join})=>({state,tint,join,points:Int16Array.from(points),masks:Uint8Array.from(masks)})),
+  layers:[...layers].map(([id,a])=>({id,points:Int16Array.from(a)}))}:out
 }
 self.onmessage=({data})=>{
  if(data.type==='decorations'){
-  if(data.reset){decorate=data.enabled;models.clear();costs.fill(0)}
-  for(const d of data.definitions){models.set(d.state,d.index);costs[d.index]=d.cost}
+  decorate=data.enabled
+  vanilla=new Set(data.vanilla??[])
   return
  }
  if(data.type==='scene'){
@@ -164,6 +215,7 @@ self.onmessage=({data})=>{
   const result=render(data)
   const transfers=Object.values(result).filter(ArrayBuffer.isView).map(a=>(a as ArrayBufferView).buffer)
   if('layers' in result&&result.layers)for(const entry of result.layers)transfers.push(entry.points.buffer)
+  if('mods' in result&&result.mods)for(const entry of result.mods)transfers.push(entry.points.buffer,entry.masks.buffer)
   ;(self as unknown as Worker).postMessage(result,transfers as Transferable[])
  }catch(e){postMessage({cx:data.cx,cz:data.cz,version:data.version,error:(e as Error).message})}
 }

@@ -4,10 +4,21 @@ import {colorForBlock} from '../world/colors.cjs'
 type Vector=[number,number,number]
 type Face={texture:string;uv?:[number,number,number,number];rotation?:number;tintindex?:number}
 type Part={x:number;y:number;uvlock:boolean;elements:{from:Vector;to:Vector;rotation?:{axis:'x'|'y'|'z',angle:number,origin:Vector,rescale?:boolean};faces:Record<string,Face>}[]}
-export type Model={parts:Part[],textures:Record<string,Uint8Array>,warnings:string[]}
-type Batch={uv:number[];pos:number[]}
+export type Frame={x:number,y:number,width:number,height:number}
+export type Model={parts:Part[],textures:Record<string,Uint8Array>,frames?:Record<string,Frame>,invisible?:boolean,warnings:string[]}
+export type Batch={uv:number[];pos:number[];tints?:number[]}
 const names=['north','south','east','west','up','down']
 const rad=Math.PI/180
+// A -90° X turn changes the face and the direction of its local UV axes.
+// The following Y rotation only twists UVs on the resulting top/bottom.
+const xFace=[5,4,2,3,0,1],xTurns=[2,0,1,3,2,0]
+function lockedTurns(face:number,part:Part){
+ let n=0
+ for(let i=(part.x/90)&3;i>0;i--){
+  n+=xTurns[face];face=xFace[face]
+ }
+ return (n+(face===4?1:face===5?-1:0)*part.y/90)&3
+}
 function pivot(origin:Vector,transform:T.Matrix4){
  const [x,y,z]=origin
  return new T.Matrix4().makeTranslation(x,y,z).multiply(transform).multiply(new T.Matrix4().makeTranslation(-x,-y,-z))
@@ -45,9 +56,15 @@ export function batches(parts:Part[]){
     const id=face.texture||''
     if(!out.has(id))out.set(id,{pos:[],uv:[]})
     const batch=out.get(id)!
+    if(face.tintindex!==undefined&&face.tintindex>=0)(batch.tints??=[])[batch.pos.length/18]=face.tintindex
     const [u,v,U,V]=face.uv??fallback[i]
     const uv=[[u,v],[U,v],[U,V],[u,V]]
-    const turn=Math.round(((face.rotation||0)+(part.uvlock&&i>=4?(part.y||0)*(i===4?-1:1):0))/90)
+    const turn=Math.round((face.rotation||0)/90)
+    // Rotate the coordinates about the block centre, not the rectangle's
+    // centre. This also keeps the texture aligned on partial slabs.
+    if(part.uvlock)for(let n=lockedTurns(i,part);n>0;n--)for(const t of uv){
+     const u=t[0];t[0]=16-t[1];t[1]=u
+    }
     for(const j of [0,2,1,0,3,2]){
      vertex.fromArray(corners[i][j]).applyMatrix4(m)
      batch.pos.push(vertex.x,vertex.y,vertex.z)
@@ -69,14 +86,71 @@ export function previewState(state:string,hints:Record<string,string>){
  }
  return hint||state
 }
+// Only the picker may retry an obsolete JAR hint. Never replace an explicit
+// or registered state, or the intentionally blank half of a placed object.
+export async function pickerModel(state:string,hints?:Record<string,string>){
+ const requested=hints?previewState(state,hints):state
+ const model=await invoke<Model>('blockModel',{state:requested})
+ if(model.invisible&&requested!==state)return invoke<Model>('blockModel',{state})
+ return model
+}
 export function modelColor(state:string,textureName:string){
  const block=/^minecraft:block\/([a-z0-9_]+)$/.exec(textureName)
  return colorForBlock(block?'minecraft:'+block[1]:state)
 }
-export async function texture(bytes?:Uint8Array){
+// The chunk reader does not expose biome samples. Use the plains palette for
+// biome-dependent tint indices. Untinted faces (flowers, dirt) retain their PNG.
+export function vanillaTint(state:string,index?:number){
+ if(index===undefined||index<0||!state.startsWith('minecraft:'))return 0xffffff
+ const id=state.slice(10).split('[')[0]
+ switch(id){
+  case 'grass_block':case 'grass':case 'short_grass':case 'tall_grass':case 'fern':
+  case 'large_fern':case 'potted_fern':case 'sugar_cane':return 0x91bd59
+  case 'pink_petals':return index===1?0x91bd59:0xffffff
+  case 'oak_leaves':case 'dark_oak_leaves':case 'jungle_leaves':case 'acacia_leaves':
+  case 'mangrove_leaves':case 'vine':return 0x77ab2f
+  case 'birch_leaves':return 0x80a755
+  case 'spruce_leaves':return 0x619961
+  case 'lily_pad':return 0x208030
+  case 'water':case 'bubble_column':case 'water_cauldron':return 0x3f76e4
+  case 'attached_pumpkin_stem':case 'attached_melon_stem':return 0xe0c71c
+  case 'pumpkin_stem':case 'melon_stem':{
+   const age=Number(/\bage=([0-7])\b/.exec(state)?.[1]??0)
+   return age*32<<16|(255-age*8)<<8|age*4
+  }
+  case 'redstone_wire':{
+   const power=Math.min(15,Number(/\bpower=(\d+)\b/.exec(state)?.[1]??0))/15
+   const r=power?power*.6+.4:.3,g=Math.max(0,power*power*.7-.5),b=Math.max(0,power*power*.6-.7)
+   return Math.floor(255*r)<<16|Math.floor(255*g)<<8|Math.floor(255*b)
+  }
+  default:return 0xffffff
+ }
+}
+export function imageAlpha(pixels:Uint8ClampedArray){
+ let opaque=true
+ for(let i=3;i<pixels.length;i+=4){
+  const a=pixels[i]
+  if(a!==255)opaque=false
+  if(a>0&&a<255)return {opaque,blend:true}
+ }
+ return {opaque,blend:false}
+}
+export function bitmapAlpha(image:ImageBitmap){
+ const {width:w,height:h}=image
+ if(typeof document==='undefined'||w*h>1024*1024)return {opaque:false,blend:false}
+ const canvas=document.createElement('canvas')
+ canvas.width=w;canvas.height=h
+ try{
+  const g=canvas.getContext('2d',{willReadFrequently:true})!
+  g.drawImage(image,0,0)
+  return imageAlpha(g.getImageData(0,0,w,h).data)
+ }finally{canvas.width=canvas.height=0}
+}
+export async function texture(bytes?:Uint8Array,frame?:Frame){
  if(!bytes?.byteLength)return null
  const png=new Blob([bytes as Uint8Array<ArrayBuffer>],{type:'image/png'})
- const bitmap=await createImageBitmap(png,{imageOrientation:'flipY',premultiplyAlpha:'none'})
+ const options:ImageBitmapOptions={imageOrientation:'flipY',premultiplyAlpha:'none'}
+ const bitmap=frame?await createImageBitmap(png,frame.x,frame.y,frame.width,frame.height,options):await createImageBitmap(png,options)
  const t=new T.Texture(bitmap)
  t.flipY=false;t.colorSpace=T.SRGBColorSpace
  t.minFilter=T.NearestFilter;t.magFilter=T.NearestFilter
@@ -152,29 +226,44 @@ export function inspectModel(host:HTMLElement,status:HTMLElement){
  }
  canvas.onwheel=e=>{e.preventDefault();zoom=Math.min(4,Math.max(.5,zoom*Math.exp(-e.deltaY*.001)));draw()}
  canvas.ondblclick=()=>{angle=.62;pitch=.39;zoom=1;draw()}
- async function show(state:string){
+ async function show(state:string,hints?:Record<string,string>){
   const ticket=++seq,alive=()=>seq===ticket&&host.isConnected
   extent.textContent='';status.textContent='正在读取本地资源…'
   const id=state.split('[')[0],mc=id.startsWith('minecraft:')
   const sceneItems:T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>[]=[]
   let detail='',textured=0,missing=0
   try{
-   if(!mc){
-    const model=await invoke<Model>('blockModel',{state})
-    if(!alive())return
-    const groups=batches(model.parts)
-    for(const [name,g] of groups){
-     if(!alive()){sceneItems.forEach(remove);return}
-     const map=await texture(model.textures[name]).catch(()=>null)
-     if(map)textured++;else missing++
-     const geo=new T.BufferGeometry()
-     geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3))
-     geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.computeVertexNormals()
-     const mat=new T.MeshLambertMaterial({map,side:T.DoubleSide,color:map?0xffffff:modelColor(state,name),alphaTest:.22})
-     sceneItems.push(new T.Mesh(geo,mat))
-    }
-    detail=model.warnings?.[0]||''
+   const model=await pickerModel(state,hints)
+   if(!alive())return
+   if(model.invisible){
+    cleanup();lastBox=reference;fit()
+    status.textContent='占位状态 · 没有独立模型'
+    status.title=model.warnings?.[0]||'此状态在本地资源中定义为空模型'
+    draw();return
    }
+   const groups=batches(model.parts)
+   for(const [name,g] of groups){
+    if(!alive()){sceneItems.forEach(remove);return}
+    const map=await texture(model.textures[name],model.frames?.[name]).catch(()=>null)
+    if(map)textured++;else missing++
+    const geo=new T.BufferGeometry()
+    geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3))
+    geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.computeVertexNormals()
+    const tinted=!!(mc&&map&&g.tints)
+    if(tinted){
+     const colors=new Float32Array(g.pos.length),c=new T.Color()
+     for(let offset=0;offset<g.pos.length;offset+=18){
+      c.setHex(vanillaTint(state,g.tints![offset/18]))
+      for(let v=offset;v<offset+18;v+=3)c.toArray(colors,v)
+     }
+     geo.setAttribute('color',new T.BufferAttribute(colors,3))
+    }
+    const blend=!!map&&bitmapAlpha(map.image).blend
+    const mat=new T.MeshLambertMaterial({map,side:mc?T.FrontSide:T.DoubleSide,vertexColors:tinted,
+     color:map?0xffffff:modelColor(state,name),transparent:blend,depthWrite:!blend,alphaTest:blend?.01:.22})
+    sceneItems.push(new T.Mesh(geo,mat))
+   }
+   detail=model.warnings?.[0]||''
   }catch(e){detail=String((e as Error).message).slice(0,110)}
   if(!alive()){sceneItems.forEach(remove);return}
   cleanup()

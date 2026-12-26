@@ -1,17 +1,19 @@
 'use strict';
 
-// A repository owns only paths, namespace registrations and a bounded LRU
-// of ZIP offsets. Parsed JSON, textures and handles live for one get() call.
+// The repository keeps bounded ZIP indexes and private, validated resources.
+// File handles never outlive a get(). Callers own the returned arrays.
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {openRead, fail} = require('./read.cjs');
 const {centralDir, readJson, readRaw} = require('./jar.cjs');
 const {crc32} = require('./crc.cjs');
-const {hasQuarterSlabVariant} = require('./mods.cjs');
+const {hasQuarterSlabVariant, placeholder} = require('./mods.cjs');
 const {propertyPair} = require('./state-properties.cjs');
 
 const MiB = 1024 * 1024;
 const MAX_FILES = 2048, MAX_KEYS = 12288, MAX_INDEX = 16 * MiB;
+const MAX_RESOURCES = 32 * MiB;
+const MAX_VANILLA_BYTES = 2 * MiB;
 const MAX_PARTS = 64, MAX_ELEMENTS = 2048, MAX_TEXTURES = 48;
 const directions = ['down', 'up', 'north', 'east', 'south', 'west'];
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -82,12 +84,54 @@ function pixels(bytes) {
   throw new ModelError(bad);
 }
 
+// A few exported models (including Yuushya 2.2 wires) end in one redundant
+// closing brace. Accept only that precise defect, never arbitrary suffixes,
+// executable expressions, incomplete JSON, or damaged ZIP entries.
+async function readModel(handle,entry,at) {
+  const raw = await readRaw(handle,entry,at);
+  const text = raw.toString('utf8').replace(/^\uFEFF/, '').trimEnd();
+  let data, warning;
+  try { data = JSON.parse(text); }
+  catch (error) {
+    if (!/}\s*}$/.test(text)) throw error;
+    data = JSON.parse(text.slice(0,-1));
+    warning = '已忽略模型 JSON 末尾一个多余的右花括号。';
+  }
+  check(record(data),'模型资源不是 JSON 对象。');
+  return {data,warning};
+}
+
+// Minecraft stores animation frames in row-major order. With no explicit
+// dimensions the frames are square. CTM metadata alone is not an animation.
+function firstFrame(bytes,animation) {
+  const w = bytes.readUInt32BE(16), h = bytes.readUInt32BE(20);
+  const square = Math.min(w,h);
+  const width = animation.width ?? (animation.height === undefined ? square : w);
+  const height = animation.height ?? (animation.width === undefined ? square : h);
+  if (![width,height].every(n => Number.isInteger(n) && n>0) || w%width || h%height) return;
+  const cols = w/width, count = cols*(h/height);
+  let index = 0;
+  if (Array.isArray(animation.frames) && animation.frames.length) {
+    const valid = animation.frames.find(item => {
+      const n = record(item) ? item.index : item;
+      return Number.isInteger(n) && n>=0 && n<count &&
+        (!record(item) || item.time === undefined || (Number.isInteger(item.time) && item.time>0));
+    });
+    if (valid === undefined) return;
+    index = record(valid) ? valid.index : valid;
+  }
+  return {x:(index%cols)*width,y:Math.floor(index/cols)*height,width,height};
+}
+
 class ModelRepository {
   #sources = new Map();
   #files = new Map();
   #indexes = new Map();
   #indexBytes = 0;
+  #resources = new Map();
+  #resourceBytes = 0;
   #keyCount = 0;
+  #vanillaBytes = 0;
   #tail = Promise.resolve();
 
   // Keep memory bounds independent of rapid changes to the selected model.
@@ -98,10 +142,57 @@ class ModelRepository {
   }
   add(fileOrDir) { return this.#run(() => this.#add(fileOrDir)); }
   get(stateString) { return this.#run(() => this.#get(stateString)); }
+  // A central-directory snapshot, not a registry or a guarantee of geometry.
+  // Never ask the renderer to try every vanilla block for a mod-only source.
+  vanillaBlocks() {
+    const ids = new Set();
+    for (const entry of this.#sources.get('minecraft/blockstates') || []) {
+      for (const id of entry.vanilla) ids.add(id);
+    }
+    return Array.from(ids).sort();
+  }
+
+  #detach(entry) {
+    this.#evict(entry.file);
+    this.#keyCount -= entry.keys.size;
+    this.#vanillaBytes -= entry.vanillaBytes;
+    this.#files.delete(entry.file);
+    for (const key of entry.keys) {
+      const group = this.#sources.get(key);
+      group.delete(entry);
+      if (!group.size) this.#sources.delete(key);
+    }
+  }
 
   #evict(file) {
     const hit = this.#indexes.get(file);
-    if (hit) { this.#indexes.delete(file); this.#indexBytes -= hit.cost; }
+    if (!hit) return;
+    this.#indexes.delete(file);
+    this.#indexBytes -= hit.cost;
+    for (const [e,item] of this.#resources) if (item.file === file) {
+      this.#resources.delete(e);
+      this.#resourceBytes -= item.cost;
+    }
+  }
+  // Entry identity includes the exact source and its ZIP index generation.
+  // Account for the overhead of parsed objects, not just compressed bytes.
+  async #memo(file,e,image,load) {
+    let item = this.#resources.get(e);
+    if (item) this.#resources.delete(e);
+    else {
+      const value = await load();
+      const cost = 512 + (image ? e.len : 8*e.len);
+      if (cost > MAX_RESOURCES/8) return value;
+      while (this.#resourceBytes + cost > MAX_RESOURCES) {
+        const oldest = this.#resources.keys().next().value;
+        this.#resourceBytes -= this.#resources.get(oldest).cost;
+        this.#resources.delete(oldest);
+      }
+      this.#resourceBytes += cost;
+      item = {file,cost,value};
+    }
+    this.#resources.set(e,item);
+    return item.value;
   }
   async #add(input) {
     if (typeof input !== 'string' || !path.isAbsolute(input)) fail('MOD_PATH','请选择 JAR 或模组文件夹。');
@@ -109,12 +200,18 @@ class ModelRepository {
     const files = [], {warn,list} = messages();
     if (stat.isDirectory()) {
       const dir = await fs.realpath(input);
-      let scanned = 0;
+      let scanned = 0, complete = true;
       for await (const child of await fs.opendir(dir)) {
-        if (++scanned > 32768) { warn('目录项目过多，请单独选择模组文件。'); break; }
+        if (++scanned > 32768) { complete = false; warn('目录项目过多，请单独选择模组文件。'); break; }
         if (!child.isFile() || !/\.jar$/i.test(child.name)) continue;
-        if (files.length === MAX_FILES) { warn('已达到单次模组文件数量上限。'); break; }
+        if (files.length === MAX_FILES) { complete = false; warn('已达到单次模组文件数量上限。'); break; }
         files.push(path.join(dir,child.name));
+      }
+      if (complete) {
+        const present = new Set(files);
+        for (const entry of this.#files.values()) {
+          if (path.dirname(entry.file) === dir && !present.has(entry.file)) this.#detach(entry);
+        }
       }
       files.sort();
     } else {
@@ -130,30 +227,33 @@ class ModelRepository {
         const {handle,stat} = await openRead(file);
         try {
           if (old && sameFile(stat,old.stat)) continue;
-          const keys = new Set();
-          await centralDir(handle,stat.size,name => {
+          if (old) this.#detach(old);
+          const keys = new Set(), vanilla = new Set();
+          let vanillaBytes = 0;
+          await centralDir(handle,stat.size,(name,match) => {
             check((namesLeft -= 46+name.length) >= 0);
             const key = category(name);
             if (key) keys.add(key);
             check(keys.size <= 768);
-            // Register namespaces only. No entry array or model data yet.
+            // Keep resource identifiers only. No ZIP offsets or model data yet.
+            if (match?.[1] === 'minecraft' && match[2]) {
+              const id = location('minecraft:'+match[2]);
+              if (id && !vanilla.has(id)) {
+                const charge = 96 + 2*id.length;
+                if (this.#vanillaBytes + vanillaBytes + charge <= MAX_VANILLA_BYTES) {
+                  vanilla.add(id);
+                  vanillaBytes += charge;
+                } else warn('原版方块资源名称过多，已限制预览名单。');
+              }
+            }
             return false;
           });
-          check(this.#keyCount + keys.size - (old?.keys.size || 0) <= MAX_KEYS);
-          this.#evict(file);
-          if (old) {
-            this.#keyCount -= old.keys.size;
-            this.#files.delete(file);
-            for (const key of old.keys) {
-              const group = this.#sources.get(key);
-              group.delete(old);
-              if (!group.size) this.#sources.delete(key);
-            }
-          }
+          check(this.#keyCount + keys.size <= MAX_KEYS);
           if (!keys.size) continue;
-          const entry = {file,stat,keys};
+          const entry = {file,stat,keys,vanilla,vanillaBytes};
           this.#files.set(file,entry);
           this.#keyCount += keys.size;
+          this.#vanillaBytes += vanillaBytes;
           for (const key of keys) {
             if (!this.#sources.has(key)) this.#sources.set(key,new Set());
             this.#sources.get(key).add(entry);
@@ -196,7 +296,8 @@ class ModelRepository {
   }
 
   async #get(value) {
-    const {warn,list} = messages(), opened = new Map();
+    const {warn,list} = messages(), opened = new Map(), resolved = new Set();
+    const frames = {};
     const budget = {scans:0,reads:0,json:0,png:0,pixels:0};
     const resource = async (kind,id) => {
       const [ns,local] = id.split(':'), image = kind === 'textures';
@@ -209,51 +310,92 @@ class ModelRepository {
       if (group.size > 1) {
         const owner = [], providers = [], others = [];
         for (const entry of group) {
-          if (opened.has(entry)) owner.push(entry);
+          // An unrelated JAR visited on a cold index miss is not an owner.
+          if (resolved.has(entry)) owner.push(entry);
           else if (entry.keys.has(ns+'/blockstates')) providers.push(entry);
           else others.push(entry);
         }
         candidates = owner.concat(providers,others);
       }
       for (const entry of candidates) {
+        const indexed = this.#indexes.get(entry.file);
+        const member = indexed?.entries.get(name);
+        if (indexed && !member) continue;
         if ((!opened.has(entry) && opened.size >= 12) || (!this.#indexes.has(entry.file) && budget.scans >= 10)) {
           warn('跨模组资源过多，已停止查找外部引用。');
           return;
         }
-        if (!opened.has(entry)) {
+        // For another orientation of a cached model, one lstat per source
+        // verifies freshness. Only a cache miss needs a real file handle.
+        const sidecar = image && indexed?.entries.get(name+'.mcmeta');
+        const cached = member && this.#resources.has(member) && (!sidecar || this.#resources.has(sidecar));
+        if (!opened.has(entry) || (opened.get(entry) === undefined && !cached)) {
           let current;
-          try { current = await openRead(entry.file); } catch {}
-          if (!current || !sameFile(current.stat,entry.stat)) {
-            if (current) await current.handle.close();
-            this.#evict(entry.file);
+          try { current = cached ? {stat:await fs.lstat(entry.file)} : await openRead(entry.file); } catch {}
+          if (!current?.stat.isFile() || !sameFile(current.stat,entry.stat)) {
+            if (current?.handle) await current.handle.close();
+            this.#detach(entry);
             warn('模组文件已移动或更改，请重新导入。');
             opened.set(entry,null);
           } else opened.set(entry,current.handle);
         }
         const handle = opened.get(entry);
-        if (!handle) continue;
+        if (handle === null) continue;
         const {entries,at} = await this.#index(entry,handle,budget);
         const e = entries.get(name);
         if (!e) continue;
+        resolved.add(entry);
         const cap = image ? 2*MiB : kind === 'models' ? MiB : MiB/2;
+        // Cached resources still count toward every per-model safety budget.
         check(++budget.reads <= 128 && e.len <= cap && e.compressed <= cap,'资源数量或大小超出单次预览上限。');
         if (!image) {
           check((budget.json += Math.max(e.len,e.compressed)) <= 3*MiB);
-          return readJson(handle,e,at);
+          const {data,warning} = await this.#memo(entry.file,e,false,async () => kind === 'models'
+            ? readModel(handle,e,at) : {data:await readJson(handle,e,at)});
+          if (warning) warn(warning);
+          return data;
         }
         check((budget.png += Math.max(e.len,e.compressed)) <= 6*MiB);
-        const bytes = await readRaw(handle,e,at);
-        let area;
-        try { area = pixels(bytes); }
-        catch (error) {
+        let png;
+        try {
+          png = await this.#memo(entry.file,e,true,async () => {
+            const raw = await readRaw(handle,e,at);
+            const area = pixels(raw);
+            // zlib output may alias a much larger backing store. Cache only
+            // the validated PNG bytes charged to the resource budget.
+            const bytes = Buffer.allocUnsafeSlow(raw.length);
+            raw.copy(bytes);
+            return {bytes,area};
+          });
+        } catch (error) {
           if (!(error instanceof ModelError)) throw error;
           warn(error.message);
           return;
         }
-        check((budget.pixels += area) <= 8*MiB);
-        if (entries.has(name+'.mcmeta')) warn('包含带附加元数据的贴图，预览不播放贴图动画。');
+        check((budget.pixels += png.area) <= 8*MiB);
+        const metadata = entries.get(name+'.mcmeta');
+        if (metadata) {
+          const size = Math.max(metadata.len,metadata.compressed);
+          if (size > MiB/4 || budget.reads >= 128 || budget.json + size > 3*MiB) {
+            warn('贴图元数据超过预览上限，使用原始贴图。');
+          } else {
+            budget.reads++;
+            budget.json += size;
+            try {
+              const meta = await this.#memo(entry.file,metadata,false,() => readJson(handle,metadata,at));
+              if (record(meta.animation)) {
+                const frame = firstFrame(png.bytes,meta.animation);
+                if (frame) {
+                  frames[id] = frame;
+                  warn('动画贴图按首帧显示。');
+                } else warn('动画贴图帧信息无效，使用原始贴图。');
+              }
+              if (record(meta.ctm)) warn('连接纹理按基础贴图显示。');
+            } catch { warn('无法读取贴图元数据，使用原始贴图。'); }
+          }
+        }
         // Avoid exposing a pooled Buffer or the ZIP header in the backing store.
-        return new Uint8Array(bytes);
+        return new Uint8Array(png.bytes);
       }
     };
     try {
@@ -263,8 +405,9 @@ class ModelRepository {
       if (!props.has('other') && hasQuarterSlabVariant(id,state.variants,props.get('type'))) {
         props.set('other','none');
       }
-      const {parts,textures} = await preview(state,props,resource,warn);
-      return {parts,textures,warnings:list()};
+      const result = await preview(state,props,resource,warn,id);
+      if (Object.keys(frames).length) result.frames = frames;
+      return {...result,warnings:list()};
     } catch (error) {
       warn(error instanceof ModelError ? error.message : '模型资源损坏或格式不受支持。');
       return {parts:[],textures:{},warnings:list()};
@@ -290,15 +433,10 @@ const defaults = new Map([
   ['type','bottom'],['hinge','left'],['pos','none'],['up','true']
 ]);
 
-function placeholder(value) {
-  const variants = Array.isArray(value) ? value : [value];
-  return variants.length && variants.every(v => typeof v?.model === 'string' && /\/(blank|empty|invisible)$/.test(v.model));
-}
-
 // Prefer an exact selector, then one compatible with all supplied values.
 // A bare catalog ID may have no explicit properties yet. Pick one consistent
 // variant instead of overlaying mutually exclusive alternatives.
-function selectParts(state,props,warn) {
+function selectParts(state,props,warn,id) {
   const out = [];
   function add(choice) {
     if (Array.isArray(choice)) {
@@ -365,7 +503,7 @@ function selectParts(state,props,warn) {
         if (!['string','boolean','number'].includes(typeof v)) return false;
         if (props.has(k)) return matches(props.get(k),v);
         guessed = true;
-        const fallback = defaults.get(k) || (/^!?(true|false)$/.test(String(v)) ? 'false' : 'none');
+        const fallback = multipartDefault(id,k) ?? defaults.get(k) ?? (/^!?(true|false)$/.test(String(v)) ? 'false' : 'none');
         return matches(fallback,v);
       });
     }
@@ -376,6 +514,16 @@ function selectParts(state,props,warn) {
   }
   check(out.length,'没有匹配此状态的静态模型，或该方块由模组动态绘制。');
   return out;
+}
+
+// Defaults for a picker or a draft that supplies only part of a block state.
+// Never add a spurious upper face to a vine, or connect an isolated pane.
+function multipartDefault(id,key) {
+  if (id === 'minecraft:pink_petals' && key === 'flower_amount') return '1';
+  if (id === 'minecraft:bamboo' && key === 'age') return '0';
+  if (!directions.includes(key)) return;
+  if (id === 'minecraft:vine' || id === 'minecraft:glow_lichen' || id === 'minecraft:sculk_vein') return 'false';
+  if (id === 'minecraft:mushroom_stem' || id === 'minecraft:red_mushroom_block' || id === 'minecraft:brown_mushroom_block') return 'true';
 }
 
 // A mod JAR often refers to a base-game parent that isn't in any selected
@@ -454,16 +602,19 @@ function primitive(id,warn) {
 // ancestors. This is necessary for mod templates that have no textures.
 async function inherit(id,models,resource,warn) {
   const visited = new Set(), bindings = new Map();
+  let blank = placeholder({model:id}), available = true;
   let elements;
   while (id) {
     check(!visited.has(id) && visited.size < 20,'模型父级循环或嵌套过深。');
     visited.add(id);
     if (!models.has(id)) {
       const data = await resource('models',id);
-      models.set(id,data || primitive(id,warn));
+      models.set(id,{node:data || primitive(id,warn),real:!!data});
     }
-    const node = models.get(id);
+    const {node,real} = models.get(id);
+    if (!real) available = false;
     if (!node) {
+      blank = false;
       warn('未找到模型或父模型 '+id+'。');
       break;
     }
@@ -486,38 +637,50 @@ async function inherit(id,models,resource,warn) {
     id = location(node.parent);
     check(id,'模型包含无效的父级引用。');
   }
-  return {elements:elements || [],bindings};
+  return {elements:elements || [],bindings,blank:blank && !elements,available};
 }
 
 function resolveTexture(ref,bindings) {
   for (let i=0; i<=32; i++) {
     if (typeof ref !== 'string' || ref.length > 864) return;
-    if (!ref.startsWith('#')) return location(ref);
+    if (!ref.startsWith('#')) return ref;
     ref = bindings.get(ref.slice(1));
   }
 }
 function element(box,bindings,required,warn) {
   check(vector(box?.from,3) && vector(box.to,3) && record(box.faces),'模型包含无效的方块坐标或面。');
-  const faces = {}, result = {from:box.from,to:box.to,faces};
+  const faces = {}, result = {from:box.from.slice(),to:box.to.slice(),faces};
   if (box.rotation !== undefined) {
     const r = box.rotation;
     check(record(r) && vector(r.origin,3) && ['x','y','z'].includes(r.axis) &&
       Number.isFinite(r.angle) && Math.abs(r.angle) <= 360 &&
       (!r.rescale || Math.abs(Math.cos(r.angle*Math.PI/180)) > 1e-4),'模型部件的旋转参数无效。');
-    result.rotation = {origin:r.origin,axis:r.axis,angle:r.angle};
+    result.rotation = {origin:r.origin.slice(),axis:r.axis,angle:r.angle};
     if (typeof r.rescale === 'boolean') result.rotation.rescale = r.rescale;
   }
+  const dx = box.to[0] !== box.from[0], dy = box.to[1] !== box.from[1], dz = box.to[2] !== box.from[2];
   for (const side of directions) {
     const f = box.faces[side];
     if (!record(f)) continue;
-    const texture = resolveTexture(f.texture,bindings);
+    // Blockbench often exports #missing on the zero-area edges of planes.
+    // Only the front/back of foliage, signs and wires can produce pixels.
+    if (side === 'up' || side === 'down' ? !(dx && dz) :
+        side === 'east' || side === 'west' ? !(dy && dz) : !(dx && dy)) continue;
+    if (f.texture === '#missing' && !bindings.has('missing')) {
+      warn('原模型将部分面标为 #missing，已跳过未贴图的面。');
+      continue;
+    }
+    const ref = resolveTexture(f.texture,bindings), texture = location(ref);
     if (!texture) { warn('部分面的贴图引用缺失、无效或存在循环，已跳过这些面。'); continue; }
-    required.add(texture);
+    if (!required.has(texture)) required.set(texture,{implicit:[],explicit:false});
     check(required.size <= MAX_TEXTURES,'此模型使用的贴图过多。');
     const face = faces[side] = {texture};
+    const usage = required.get(texture);
+    if (ref.includes(':')) usage.explicit = true;
+    else usage.implicit.push(face);
     if (f.uv !== undefined) {
       check(vector(f.uv,4),'模型的 UV 坐标无效。');
-      face.uv = f.uv;
+      face.uv = f.uv.slice();
     }
     if (f.rotation !== undefined) face.rotation = angle(f.rotation);
     if (Number.isSafeInteger(f.tintindex)) face.tintindex = f.tintindex;
@@ -525,11 +688,150 @@ function element(box,bindings,required,warn) {
   if (Object.keys(faces).length) return result;
 }
 
-async function preview(state,props,resource,warn) {
-  const parts = [], models = new Map(), required = new Set(), textures = {};
-  let count = 0;
-  for (const {id,x,y,uvlock} of selectParts(state,props,warn)) {
+// Static snapshots of objects normally rendered by Java. Textures go
+// through the same checked JAR reader as ordinary model faces.
+function staticVanilla(id,props,warn) {
+  const elements = [], facing = props.get('facing');
+  const turn = Math.max(0,['north','east','south','west'].indexOf(facing))*90;
+  const part = {x:0,y:turn,uvlock:false,elements};
+  function box(from,to,texture,uv) {
+    const faces = {};
+    for (const side of directions) {
+      if (uv && !uv[side]) continue;
+      const face = faces[side] = {texture:'minecraft:'+texture};
+      if (uv) face.uv = uv[side];
+    }
+    const elem = {from,to,faces};
+    elements.push(elem);
+    return elem;
+  }
+  if (id === 'water' || id === 'bubble_column' || id === 'lava') {
+    const water = id !== 'lava', level = Number(props.get('level') ?? 0);
+    check(Number.isInteger(level) && level>=0 && level<=15,'液体等级无效。');
+    // A flowing level is one ninth lower at each step. A stacked fluid
+    // fills the whole cell. 'covered' is transient viewport information.
+    const height = props.get('covered') === 'true' ? 16 : 16*(level>=8 ? 8 : 8-level)/9;
+    const volume = box([0,0,0],[16,height,16],water?'block/water_still':'block/lava_still');
+    if (water) for (const f of Object.values(volume.faces)) f.tintindex = 0;
+    return part;
+  }
+
+  // UV rectangles use sheet pixels at default resolution. Scale once into
+  // the block model's 0–16 units so high-resolution packs preserve layout.
+  const area = (x,y,X,Y) => [x/4,y/4,X/4,Y/4]; // 64×64
+  const all = rect => Object.fromEntries(directions.map(d=>[d,rect]));
+  // Unfold the six faces of an entity cuboid on its source texture sheet.
+  function skin(w,h,d,u=0,v=0,W=64,H=64) {
+    const rect = (x,y,a,b) => [16*(u+x)/W,16*(v+y)/H,16*(u+x+a)/W,16*(v+y+b)/H];
+    return {west:rect(0,d,d,h),north:rect(d,d,w,h),east:rect(d+w,d,d,h),
+      south:rect(2*d+w,d,w,h),up:rect(d,0,w,d),down:rect(d+w,d,w,-d)};
+  }
+  function standing() {
+    const n = Number(props.get('rotation') ?? 0);
+    check(Number.isInteger(n) && n>=0 && n<=15,'旋转方向无效。');
+    for (const e of elements) e.rotation = {axis:'y',origin:[8,8,8],angle:180-n*22.5};
+  }
+  const sign = /^([a-z_]+?)_(wall_)?(hanging_)?sign$/.exec(id);
+  const banner = /^([a-z_]+?)_(wall_)?banner$/.exec(id);
+  const bed = /^([a-z_]+)_bed$/.exec(id);
+  const skull = /^(creeper|skeleton|wither_skeleton|zombie|player|piglin|dragon)(_wall)?_(head|skull)$/.exec(id);
+  if (sign || banner) {
+    const wall = !!(sign || banner)[2];
+    if (sign) {
+      const wood = sign[1], hanging = !!sign[3];
+      const name = 'entity/signs/'+(hanging?'hanging/':'')+wood;
+      const rect = (x,y,X,Y) => area(x,2*y,X,2*Y); // 64×32
+      if (hanging) {
+        box([1,-1,7],[15,9,9],name,{...all(rect(2,14,16,24)),
+          east:rect(0,14,2,24),west:rect(16,14,18,24),up:rect(2,12,16,14),down:rect(16,12,30,14)});
+        if (wall) box([0,12,6],[16,14,10],name,all(rect(4,4,20,6)));
+        for (const x of [3,12]) box([x,9,7.5],[x+1,wall?12:16,8.5],'block/chain',all([7,0,9,12]));
+      } else {
+        const z = wall ? 15+1/3 : 8, bottom = wall ? 4+1/3 : 9+1/3;
+        box([0,bottom,z-2/3],[16,bottom+8,z+2/3],name,{
+          north:rect(2,2,26,14),south:rect(28,2,52,14),east:rect(0,2,2,14),
+          west:rect(26,2,28,14),up:rect(2,0,26,2),down:rect(26,0,50,2)});
+        if (!wall) box([8-2/3,0,8-2/3],[8+2/3,bottom,8+2/3],name,all(rect(2,16,4,30)));
+      }
+    } else {
+      // The dye is in the ID. Patterns and sign text require entity NBT.
+      const z = wall ? 14 : 8, top = wall ? 14 : 28;
+      if (!wall) box([7.25,0,z-.75],[8.75,top,z+.75],'block/oak_planks');
+      box([1,top-1,z-.75],[15,top,z+.75],'block/oak_planks');
+      box([1+1/3,top-26-2/3,z-1],[14+2/3,top-1,z-.75],'block/'+banner[1]+'_wool',all([0,0,16,16]));
+    }
+    if (!wall) standing();
+  } else if (bed) {
+    const head = props.get('part') === 'head', name = 'entity/bed/'+bed[1];
+    const v = head ? 6 : 28, z = head ? 0 : 13;
+    const body = box([0,3,0],[16,9,16],name,{
+      up:area(6,v,22,v+16),down:area(28,v,44,v+16),
+      east:area(22,v,28,v+16),west:area(0,v,6,v+16),
+      [head?'north':'south']:head ? area(6,6,22,0) : area(22,28,38,22)
+    });
+    body.faces.east.rotation = 270;
+    body.faces.west.rotation = 90;
+    for (const x of [0,13]) box([x,0,z],[x+3,3,z+3],name,all(area(50,3,53,6)));
+  } else if (['chest','trapped_chest','ender_chest'].includes(id)) {
+    const type = id === 'ender_chest' ? 'single' : props.get('type');
+    const left = type === 'left', right = type === 'right';
+    const label = id === 'chest' ? 'normal' : id === 'trapped_chest' ? 'trapped' : 'ender';
+    const name = 'entity/chest/'+label+(left?'_left':right?'_right':'');
+    const lo = right?0:1, hi = left?16:15, w = hi-lo;
+    const sides = (v,V) => ({
+      north:area(28+w,v,28+w+w,V),south:area(14,v,14+w,V),
+      west:right?null:area(14+w,v,28+w,V),east:left?null:area(0,v,14,V)
+    });
+    box([lo,0,1],[hi,10,15],name,{...sides(33,43),down:area(14,19,14+w,33)});
+    box([lo,10,1],[hi,14,15],name,{...sides(14,19),up:area(14+w,0,14+w+w,14)});
+    const x = left ? 15 : right ? 0 : 7;
+    box([x,7,0],[x+(left||right?1:2),11,1],name,all(area(1,1,right||left?2:3,5)));
+  } else if (id === 'shulker_box' || id.endsWith('_shulker_box')) {
+    // Closed shulkers have the same footprint as a full block. The
+    // particle sprite in the client is the block-sized dyed lid material.
+    box([0,0,0],[16,16,16],'block/'+id);
+  } else if (id === 'conduit') {
+    box([5,5,5],[11,11,11],'entity/conduit/base',skin(6,6,6,0,0,32,16));
+  } else if (id === 'decorated_pot') {
+    const side = [1,1,15,15], base = 'entity/decorated_pot/decorated_pot_base';
+    box([1,0,1],[15,14,15],'entity/decorated_pot/decorated_pot_side',{north:side,south:side,east:side,west:side});
+    box([1,0,1],[15,14,15],base,{up:[0,6.5,7,13.5],down:[7,6.5,14,13.5]});
+    box([5,14,5],[11,15,11],'block/terracotta');
+    box([4,15,4],[12,16,12],base,skin(8,3,8,0,0,32,32));
+  } else if (skull) {
+    const kind = skull[1], wall = !!skull[2], y = wall ? 4 : 0, z = wall ? 12 : 8;
+    const name = 'entity/'+({
+      piglin:'piglin/piglin',zombie:'zombie/zombie',creeper:'creeper/creeper',
+      player:'player/wide/steve',dragon:'enderdragon/dragon',skeleton:'skeleton/skeleton',
+      wither_skeleton:'skeleton/wither_skeleton'
+    })[kind];
+    if (kind === 'dragon') {
+      box([2,y,z-6],[14,y+12,z+6],name,skin(16,16,16,112,30,256,256));
+      box([3.5,y+1,z-18],[12.5,y+6,z-6],name,skin(12,5,16,176,44,256,256));
+      box([3.5,y-1,z-18],[12.5,y+1,z-6],name,skin(12,4,16,176,65,256,256));
+    } else if (kind === 'piglin') {
+      box([3,y,z-4],[13,y+8,z+4],name,skin(10,8,8));
+      box([6,y,z-5],[10,y+4,z-4],name,skin(4,4,1,31,0));
+    } else {
+      const half = kind.endsWith('skeleton') || kind === 'creeper';
+      box([4,y,z-4],[12,y+8,z+4],name,skin(8,8,8,0,0,64,half?32:64));
+    }
+    if (!wall) standing();
+  } else if (id === 'end_portal' || id === 'end_gateway') {
+    box([0,0,0],[16,id==='end_portal'?12:16,16],'entity/end_portal');
+  } else return;
+  warn('方块实体按静态外形近似显示，不包含自定义皮肤、文字、图案和动画。');
+  return part;
+}
+
+async function preview(state,props,resource,warn,block) {
+  const parts = [], models = new Map(), required = new Map(), textures = {};
+  const [namespace,local] = block.split(':');
+  let count = 0, invisible = true, vanilla = namespace === 'minecraft';
+  for (const {id,x,y,uvlock} of selectParts(state,props,warn,block)) {
     const model = await inherit(id,models,resource,warn);
+    if (!model?.available || !id.startsWith('minecraft:') || model.elements.length) vanilla = false;
+    if (!model?.blank) invisible = false;
     if (!model?.elements.length) continue;
     check((count += model.elements.length) <= MAX_ELEMENTS,'模型部件过多，已停止预览。');
     const elements = [];
@@ -539,12 +841,41 @@ async function preview(state,props,resource,warn) {
     }
     if (elements.length) parts.push({x,y,uvlock,elements});
   }
+  // Client-only renderers (fluids, signs, chests...) have a real state
+  // and a particle model but no JSON boxes. Never infer them from an ID if
+  // a resource is absent, a third-party loader is required, or a pack
+  // supplies actual geometry.
+  if (vanilla && !parts.length) {
+    if (['air','cave_air','void_air','structure_void','light','barrier'].includes(local)) invisible = true;
+    else {
+      const proxy = staticVanilla(local,props,warn);
+      if (proxy) {
+        proxy.elements = proxy.elements.map(box => element(box,new Map(),required,warn)).filter(Boolean);
+        if (proxy.elements.length) parts.push(proxy);
+      }
+    }
+  }
+  // Missing files and dynamic loaders still require a visible fallback.
+  if (invisible) return {parts,textures,invisible:true};
   check(parts.length,'没有可展示的静态几何体。');
   let missing = 0, first;
-  for (const id of required) {
+  for (const [id,usage] of required) {
+    if (textures[id]) continue;
     try {
       const png = await resource('textures',id);
       if (png) { textures[id] = png; continue; }
+      // Some mod models omit their namespace. Always try Minecraft first,
+      // then an existing local texture with the exact same resource path.
+      if (namespace !== 'minecraft' && usage.implicit.length) {
+        const local = namespace+':'+id.split(':')[1];
+        const own = textures[local] || await resource('textures',local);
+        if (own) {
+          textures[local] = own;
+          for (const face of usage.implicit) face.texture = local;
+          warn('未指定命名空间的贴图使用同名模组资源。');
+          if (!usage.explicit) continue;
+        }
+      }
     } catch (error) {
       if (error instanceof ModelError) throw error;
       warn('部分贴图损坏，无法读取。');

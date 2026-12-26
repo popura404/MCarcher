@@ -42,7 +42,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  vp.onProgress=()=>{
   initial.progress()
   const n=vp.queue.length+vp.pending.size
-  $('previewLoading').textContent=n?'加载 '+n+' 个区块':vp.decorations.working?'加载模型':''
+  $('previewLoading').textContent=n?'加载 '+n+' 个区块':vp.modelsWorking?'加载模型':''
  }
  const threeMin=()=>Math.max(4,vp.W/290)
  function mode(kind:'map'|'3d'){

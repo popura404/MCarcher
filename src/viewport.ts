@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {Decorations,type Instance} from './decorations'
+import {Decorations,type Instance,type ModLayer} from './decorations'
+import {indexEdges,type EdgeIndex} from './model-edges'
 import {bounds,center,hit,touches,pt,key,limit,initialView,type Item,type Chunk,type World,type View,type Project,type Point,type Bounds} from './model'
 import {invoke,readChunks,$,errorText} from './api'
 import {indexHistory,restorePreview} from './baseline'
@@ -8,13 +9,20 @@ import {SurfaceAtlas} from './atlas'
 import {RegionIndex} from './regions'
 import {terrainHeight} from './model'
 import {sceneDelta,SceneIndex} from './spatial'
-type Tile={cx:number,cz:number,version:number,top:Int16Array,heights:Int16Array,rgb:Uint32Array,partial:boolean,empty:boolean,detail:boolean,native:boolean,canvas:HTMLCanvasElement,mesh?:T.Mesh,bytes:number,wants?:string[],extras?:Instance[]}
+type Tile={cx:number,cz:number,version:number,top:Int16Array,heights:Int16Array,rgb:Uint32Array,partial:boolean,empty:boolean,detail:boolean,native:boolean,canvas:HTMLCanvasElement,mesh?:T.Mesh,bytes:number,extras?:Instance[],
+ mods?:ModLayer[],models?:Instance[],limited?:number,edges?:EdgeIndex}
 type Task={cx:number,cz:number,id:string,v:number,dist:number,detail:boolean}
 const sq=(v:number)=>v*v
 export class Viewport{
  index=new SceneIndex()
  history=indexHistory([])
  decorations=new Decorations()
+ private refreshModels=new Set<Tile>()
+ private modelSession=0
+ private indexing=false
+ vanillaCount=0
+ get modelsWorking(){return this.indexing||this.decorations.working||!!this.refreshModels.size}
+ limited=0
  private hidden=new Set<string>()
  original=false
  readChunks(coords:import('../world/index.cjs').Coord[],detail:boolean){
@@ -50,7 +58,9 @@ export class Viewport{
  canvas=$<HTMLCanvasElement>('map')
  layer=$<HTMLCanvasElement>('layer')
  scene=new T.Scene()
- camera:T.Camera=new T.OrthographicCamera()
+ private orbit=new T.OrthographicCamera(-1,1,1,-1,.1,1000)
+ private walk=new T.PerspectiveCamera(68,1,.08,380)
+ camera:T.Camera=this.orbit
  gpu?:T.WebGLRenderer
  material=new T.MeshLambertMaterial({vertexColors:true,side:T.FrontSide})
  sun=new T.DirectionalLight(0xfff1d8,2.28)
@@ -80,14 +90,11 @@ export class Viewport{
    this.scene.background=new T.Color(0xbdd6e1)
   }catch{this.view.mode='map'}
   this.decorations.onLoaded=definitions=>{
-   if(definitions.length){
-    for(const w of this.workers)w.postMessage({type:'decorations',definitions})
-    const names=new Set(definitions.map(d=>d.state))
-    const mark=++this.last+10000000
-    for(const [id,t] of this.tiles)if(t.wants?.some(s=>names.has(s)))this.stamps.set(id,mark)
-    for(const id of this.pending.keys())this.stamps.set(id,mark)
-    this.invalidate()
-   }else this.invalidate(false,false)
+   const names=new Set(definitions.map(d=>d.state))
+   for(const t of this.tiles.values()){
+    if(t.models&&t.mods?.some(m=>names.has(m.state)))this.refreshModels.add(t)
+   }
+   this.invalidate(false,this.refreshModels.size>0)
   }
   new ResizeObserver(()=>this.resize()).observe($('stage'))
  }
@@ -114,11 +121,23 @@ export class Viewport{
   this.canvas.hidden=!map;$('gl').hidden=map
   if(!map&&redraw)this.setupCamera()
   if(this.fetch){this.fetch=false;this.plan()}
+  if(!map&&redraw&&this.refreshModels.size)this.flushModels()
   if(map&&redraw)this.drawMap()
   else if(!map&&redraw&&this.gpu){
-   if(this.rendered%12===0||!this.processing&&!this.queue.length&&this.lastShadow!==this.calls){
+   // A directional shadow map is in world space. Reuse it while looking
+   // around. Recenter on longer moves and refresh after scene changes.
+   const aim=this.sun.target.position
+   const moved=this.shadowCenter.distanceToSquared(aim)>=12*12
+   const now=performance.now()
+   if(moved||this.lastShadow<0||this.lastShadow!==this.calls&&now>=this.nextShadow){
+    clearTimeout(this.shadowTimer);this.shadowTimer=0
     this.gpu.shadowMap.needsUpdate=true
+    this.shadowCenter.copy(aim)
     this.lastShadow=this.calls
+    this.nextShadow=now+250
+   }else if(this.lastShadow!==this.calls&&!this.shadowTimer){
+    // Always upload the last edits, even if movement stops between passes.
+    this.shadowTimer=window.setTimeout(()=>{this.shadowTimer=0;this.invalidate(false)},this.nextShadow-now)
    }
    this.gpu.render(this.scene,this.camera)
   }
@@ -127,16 +146,23 @@ export class Viewport{
   this.rendered++;this.onProgress()
  }
  private lastShadow=-1
+ private nextShadow=0
+ private shadowTimer=0
+ private shadowCenter=new T.Vector3()
  private setupCamera(){
   const {x,y,z,pitch,angle,mode,zoom}=this.view
   const w=this.W/(2*zoom),h=this.H/(2*zoom)
   const aim=new T.Vector3(x,y+1,z)
   const dir=new T.Vector3(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch))
   if(mode==='walk'){
-   const cam=new T.PerspectiveCamera(68,this.W/this.H,.08,380)
+   const cam=this.walk
+   if(cam.aspect!==this.W/this.H){cam.aspect=this.W/this.H;cam.updateProjectionMatrix()}
    cam.position.set(x,y,z);cam.lookAt(cam.position.clone().sub(dir));this.camera=cam
   }else{
-   const cam=new T.OrthographicCamera(-w,w,h,-h,.1,1000)
+   const cam=this.orbit
+   if(cam.right!==w||cam.top!==h){
+    cam.left=-w;cam.right=w;cam.top=h;cam.bottom=-h;cam.updateProjectionMatrix()
+   }
    cam.position.copy(aim).addScaledVector(dir,420);cam.lookAt(aim);this.camera=cam
   }
   this.camera.updateMatrixWorld()
@@ -180,11 +206,16 @@ export class Viewport{
   if(surface&&this.view.mode!=='map'){
    this.ray.setFromCamera(new T.Vector2(x/this.W*2-1,1-y/this.H*2),this.camera)
    const mesh:T.Mesh[]=[]
-   this.tiles.forEach(t=>{if(t.mesh?.visible)mesh.push(t.mesh);if(t.extras)for(const e of t.extras)if(e.visible)mesh.push(e)})
+   this.tiles.forEach(t=>{
+    if(t.mesh?.visible)mesh.push(t.mesh)
+    if(t.extras)for(const e of t.extras)if(e.visible)mesh.push(e)
+    if(t.models)for(const e of t.models)mesh.push(e)
+   })
    const h=this.ray.intersectObjects(mesh,false)[0]
    if(h?.instanceId!==undefined&&h.object instanceof T.InstancedMesh){
     const m=new T.Matrix4()
-    h.object.getMatrixAt(h.instanceId,m)
+    if(h.object.userData.anchor&&h.faceIndex!=null)h.object.userData.anchor(h.faceIndex,m)
+    else h.object.getMatrixAt(h.instanceId,m)
     const p=new T.Vector3().setFromMatrixPosition(m).add(h.object.position)
     return pt(p.x,p.y+Number(adjacent),p.z)
    }
@@ -210,10 +241,21 @@ export class Viewport{
   this.invalidate()
  }
  setDecorations(enabled:boolean,refresh=true){
-  if(enabled)this.decorations.start(this.project.catalog?.blocks,this.project.catalog?.hints)
-  else this.decorations.reset()
-  for(const w of this.workers)w.postMessage({type:'decorations',enabled,reset:true,definitions:[]})
-  if(refresh)this.update(this.project,true)
+  const session=++this.modelSession
+  this.indexing=enabled;this.vanillaCount=0
+  const apply=(vanilla:string[])=>{
+   if(session!==this.modelSession)return
+   this.indexing=false;this.vanillaCount=vanilla.length
+   for(const w of this.workers)w.postMessage({type:'decorations',enabled,vanilla})
+   if(refresh)this.update(this.project,true)
+  }
+  if(!enabled){this.decorations.reset();apply([]);return}
+  this.decorations.start(this.project.catalog?.blocks,this.project.catalog?.hints)
+  // Only route states actually present in the approved local resource files
+  // to the model renderer. Mod-only projects retain the cheap terrain mesh.
+  void invoke<string[]>('modelIndex').then(apply,e=>{
+   if(session===this.modelSession){this.onError(errorText(e));apply([])}
+  })
  }
  setProject(p:Project,w?:World,view?:View){
   if(this.decorations.enabled&&(this.project!==p||this.world?.serial!==w?.serial))this.setDecorations(false,false)
@@ -235,6 +277,7 @@ export class Viewport{
   all=all||!prev||prev.zones!==p.zones||prev.ground!==p.ground
   if(all){
    this.epoch++;this.stamps.clear()
+   this.lastShadow=-1
    for(const t of this.tiles.values())this.drop(t)
   }else{
    if(prev.objects===p.objects){this.invalidate(false);return}
@@ -250,9 +293,59 @@ export class Viewport{
   this.invalidate()
  }
  drop(t:Tile){
+  this.detachModels(t)
   if(t.mesh){this.scene.remove(t.mesh);t.mesh.geometry.dispose()}
   if(t.extras)for(const m of t.extras){this.scene.remove(m);m.dispose()}
   this.bytes-=t.bytes;this.tiles.delete(key(t.cx,t.cz))
+ }
+ private attachModels(t:Tile,dist:number){
+  if(!t.mods?.length||t.models||!this.decorations.enabled)return
+  t.models=[]
+  this.decorations.request(t.mods.map(m=>m.state),dist)
+  this.refreshModels.add(t)
+  this.refreshSeams(t)
+ }
+ private neighbours({cx,cz}:Tile){
+  return [this.tiles.get(key(cx-1,cz)),this.tiles.get(key(cx+1,cz)),
+   this.tiles.get(key(cx,cz-1)),this.tiles.get(key(cx,cz+1))]
+ }
+ private refreshSeams(t:Tile){
+  if(t.edges)for(const n of this.neighbours(t))if(n?.models&&n.edges)this.refreshModels.add(n)
+ }
+ private removeModels(t:Tile){
+  for(const m of t.models!){
+   const bytes=m.userData.bytes??m.count*64
+   this.bytes-=bytes;t.bytes-=bytes
+   this.scene.remove(m);m.dispose()
+  }
+  this.limited-=t.limited??0;t.limited=0
+ }
+ private detachModels(t:Tile){
+  if(!t.models)return
+  this.refreshModels.delete(t)
+  this.removeModels(t)
+  t.models=undefined
+  this.refreshSeams(t)
+  this.decorations.release(t.mods!.map(m=>m.state))
+ }
+ private flushModels(){
+  // Bound main-thread uploads per frame, even after many models finish
+  // together. These replacements never invalidate the terrain or the map.
+  const end=performance.now()+4
+  for(const t of this.refreshModels){
+   this.refreshModels.delete(t)
+   const edges=t.edges?this.neighbours(t).map(n=>n?.models?n.edges:undefined):undefined
+   const {list,limited}=this.decorations.build(t.mods!,t.cx,t.cz,edges)
+   this.removeModels(t)
+   t.models=list;t.limited=limited;this.limited+=limited
+   for(const m of list){
+    const bytes=m.userData.bytes??m.count*64
+    this.scene.add(m);this.bytes+=bytes;t.bytes+=bytes
+   }
+   this.calls++
+   if(performance.now()>end)break
+  }
+  if(this.refreshModels.size)this.invalidate(false)
  }
  private plan(){
   const {x,z,mode,zoom}=this.view,three=mode!=='map'
@@ -283,8 +376,11 @@ export class Viewport{
   this.visible=new Set(this.targets.keys())
   for(const [id,t] of this.tiles){
    const show=three&&this.visible.has(id)
+   if(three&&(t.mesh&&t.mesh.visible!==show||t.extras?.length&&t.extras[0].visible!==show||!show&&t.models?.length))this.calls++
    if(t.mesh)t.mesh.visible=show
    if(t.extras)for(const m of t.extras)m.visible=show
+   if(show)this.attachModels(t,this.targets.get(id)!.dist)
+   else this.detachModels(t)
   }
   this.queue=list.sort((a,b)=>a.dist-b.dist)
   this.prune()
@@ -390,7 +486,12 @@ export class Viewport{
    for(const obj of tile.extras){obj.visible=goal.detail&&this.view.mode!=='map';this.scene.add(obj);tile.bytes+=obj.count*64}
   }
   this.tiles.set(id,tile);this.bytes+=tile.bytes;this.calls++
-  if(tile.wants?.length)this.decorations.request(tile.wants)
+  if(tile.mods?.length){
+   tile.edges=indexEdges(tile.mods)
+   const bytes=tile.mods.reduce((n,m)=>n+m.points.byteLength+m.masks.byteLength+2*m.state.length+96,0)+(tile.edges?.size??0)*48
+   tile.bytes+=bytes;this.bytes+=bytes
+   if(this.view.mode!=='map')this.attachModels(tile,goal.dist)
+  }
   this.invalidate(false);this.pump()
  }
  private paint(t:Tile){
