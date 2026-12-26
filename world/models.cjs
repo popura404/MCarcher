@@ -8,6 +8,7 @@ const {openRead, fail} = require('./read.cjs');
 const {centralDir, readJson, readRaw} = require('./jar.cjs');
 const {crc32} = require('./crc.cjs');
 const {hasQuarterSlabVariant} = require('./mods.cjs');
+const {propertyPair} = require('./state-properties.cjs');
 
 const MiB = 1024 * 1024;
 const MAX_FILES = 2048, MAX_KEYS = 12288, MAX_INDEX = 16 * MiB;
@@ -51,9 +52,9 @@ function parseState(value) {
   check(id, bad);
   const props = new Map();
   if (match[2]) for (const pair of match[2].split(',')) {
-    const m = /^([a-z0-9_]+)=([a-z0-9_.:/-]+)$/.exec(pair.trim());
-    check(m && !props.has(m[1]) && props.size < 64, bad);
-    props.set(m[1],m[2]);
+    const m = propertyPair(pair.trim());
+    check(m && !props.has(m[0]) && props.size < 64, bad);
+    props.set(m[0],m[1]);
   }
   return {id,props};
 }
@@ -323,7 +324,7 @@ function selectParts(state,props,warn) {
       let rank = 0, missing = false;
       const seen = new Set();
       for (const pair of key ? key.split(',') : []) {
-        const m = /^([a-z0-9_]+)=(!?[a-z0-9_.:/|-]+)$/.exec(pair);
+        const m = /^([a-z0-9_]+)=(!?[a-z0-9_.:/|+-]+)$/.exec(pair);
         if (!m || seen.has(m[1])) continue next;
         const [,k,v] = m;
         seen.add(k);
@@ -342,7 +343,7 @@ function selectParts(state,props,warn) {
     if (best !== undefined) {
       const selected = state.variants[best];
       if (placeholder(selected)) {
-        const other = selectors.find(key => !placeholder(state.variants[key]) && /^[a-z0-9_,=.-]{1,128}$/.test(key));
+        const other = selectors.find(key => !placeholder(state.variants[key]) && /^[a-z0-9_,=.:/+-]{1,128}$/.test(key));
         if (other) warn('此状态是占位部件，可切换至主体状态 '+other+' 查看。');
       }
       add(selected);

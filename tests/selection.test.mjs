@@ -1,0 +1,110 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {bundle} from './bundle.mjs'
+
+const {editSelection,fresh,serialize,parseProject,initialView,SceneIndex,readAgentBlocks}=bundle(`
+export * from './src/selection.ts'
+export * from './src/model.ts'
+export * from './src/spatial.ts'
+export * from './src/agent-sample.ts'
+`)
+const air='minecraft:air',stone='minecraft:stone',glass='minecraft:glass'
+const blue='custom:panel[facing=east,variant=addon:blue/1+2]'
+const red='custom:panel[facing=north,variant=addon:red]'
+const row=(minX,maxX=minX,y=80)=>({minX,maxX,minY:y,maxY:y,minZ:0,maxZ:0})
+const at=(x,y=80)=>({x,y,z:0})
+function context(){
+ const vp={project:fresh(),index:new SceneIndex(),restore(){},readChunks(){throw Error('unexpected IO')}}
+ function use(p){vp.project=p;vp.index.replace(p.objects)}
+ const draft=req=>editSelection(vp,req)
+ async function apply(req){
+  const change=await draft(req)
+  assert.equal(change.items.length,1)
+  use({...vp.project,objects:[...vp.project.objects,...change.items]})
+  return change.summary
+ }
+ const states=async(...xs)=>(await readAgentBlocks(vp,{points:xs.map(x=>[x,80,0])})).blocks.map(b=>b.state)
+ return {vp,draft,apply,use,states}
+}
+
+test('a clipboard outlives changes to the source and keeps unregistered attributes through save and reopen',async()=>{
+ const {vp,draft,apply,use,states}=context()
+ const area=row(-1,0)
+ await apply({action:'fill',area:row(-1),state:blue})
+ await apply({action:'fill',area:row(0),state:red})
+ const {template,summary}=await draft({action:'clipboard',area})
+ assert.equal(summary.unregistered,2)
+ assert.deepEqual(summary.missingIds,['custom:panel'])
+ await apply({action:'replace',area,match:blue,state:stone})
+ await apply({action:'paste',area,template,target:at(15)})
+ use(parseProject(serialize(vp.project,initialView())))
+ assert.deepEqual(await states(-1,0,15,16),[stone,red,blue,red])
+ await apply({action:'replace',area:row(15,16),match:'custom:panel',state:glass})
+ assert.deepEqual(await states(15,16),[glass,glass])
+})
+
+test('overlap reads the original cells, skips sparse air and clears only positions vacated by the move',async()=>{
+ const {apply,states}=context()
+ await apply({action:'fill',area:row(-1),state:blue})
+ await apply({action:'fill',area:row(1),state:red})
+ await apply({action:'fill',area:row(2),state:stone})
+ const {changed,cleared,overwritten}=await apply({action:'move',area:row(-1,1),target:at(0)})
+ assert.deepEqual([changed,cleared,overwritten],[4,2,1])
+ assert.deepEqual(await states(-1,0,1,2),[air,blue,air,red])
+ await apply({action:'copy',area:row(0,1),target:at(1)})
+ assert.deepEqual(await states(0,1,2),[blue,blue,red])
+})
+
+test('protected writes, invalid coordinates, disconnected worlds and mid-read changes reject without a partial edit',async()=>{
+ const {vp,draft,apply}=context()
+ await apply({action:'fill',area:row(-1),state:stone})
+ vp.project.zones.push({...row(0),id:'protected',name:'protected'})
+ for(const req of [
+  {action:'move',area:row(-1),target:at(0)},
+  {action:'fill',area:row(-1,1),state:glass},
+  {action:'copy',area:row(-1),target:at(0)},
+ ])await assert.rejects(draft(req),/保护/)
+ for(const area of [row(-1,0,-65),row(0,1,320),row(0,8192),row(0.1),row(3,1),row(29999984)])
+  await assert.rejects(draft({action:'inspect',area}))
+ assert.equal(vp.project.objects.length,1)
+ vp.project.world={path:'unavailable'}
+ await assert.rejects(draft({action:'clipboard',area:row(0)}),/重新关联/)
+ vp.world={minY:-64,maxY:319,serial:1}
+ vp.readChunks=async()=>[null]
+ await assert.rejects(draft({action:'inspect',area:row(0)}),/未完整生成/)
+ vp.readChunks=async()=>{vp.world.serial++;return []}
+ await assert.rejects(draft({action:'clear',area:row(0)}),/已变化/)
+})
+
+test('entity positions are protected independently of the local registry and palette',async()=>{
+ const {vp,draft}=context()
+ vp.world={minY:-64,maxY:319,serial:2}
+ vp.readChunks=async ids=>ids.map(([cx,cz])=>({
+  cx,cz,sections:[{y:5,blocks:new Uint16Array(4096).fill(1)}],palette:[air,blue],
+  blockEntities:[{x:1,y:80,z:0,id:'other:inventory'}]
+ }))
+ for(const action of ['copy','clipboard','move','clear','replace']){
+  const req={action,area:row(1)}
+  if(action==='replace')Object.assign(req,{match:'custom:panel',state:stone})
+  if(['copy','move'].includes(action))req.target=at(2)
+  await assert.rejects(draft(req),/方块实体/)
+ }
+ await assert.rejects(draft({action:'copy',area:row(0,0,64),includeAir:true,target:at(1)}),/方块实体/)
+ assert.equal(vp.project.objects.length,0)
+})
+
+test('large sparse reads are bounded and never decode the gap between source and destination',async()=>{
+ const {vp,draft}=context()
+ vp.world={minY:-64,maxY:319,serial:1}
+ let reads=0
+ vp.readChunks=async ids=>{
+  assert.ok(ids.length<=8)
+  reads+=ids.length
+  return ids.map(([cx,cz])=>({cx,cz,blockEntities:[],palette:[air,stone],
+   sections:cx<0?[{y:5,blocks:new Uint16Array(4096).fill(1)}]:[]}))
+ }
+ const area=row(-4096,-1)
+ const {summary}=await draft({action:'copy',area,target:at(16_000_000)})
+ assert.equal(reads,512)
+ assert.equal(summary.changed,4096)
+})

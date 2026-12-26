@@ -3,6 +3,7 @@
 const {parseChunk} = require('./nbt.cjs');
 const {colorForBlock} = require('./colors.cjs');
 const {fail} = require('./read.cjs');
+const {validValue} = require('./state-properties.cjs');
 
 const AIR = 'minecraft:air';
 const EMPTY = new Set([AIR, 'minecraft:cave_air', 'minecraft:void_air']);
@@ -20,7 +21,7 @@ function stateName(entry) {
   const list = [];
   for (const key of keys) {
     const v = props[key];
-    if (!PROPERTY.test(key) || typeof v !== 'string' || !PROPERTY.test(v)) {
+    if (!PROPERTY.test(key) || !validValue(v)) {
       fail('BLOCK_STATE', '方块属性无效：' + id);
     }
     list.push(key + '=' + v);

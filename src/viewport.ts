@@ -28,6 +28,16 @@ export class Viewport{
  project!:Project
  tiles=new Map<string,Tile>()
  regions=new RegionIndex()
+ // A bounded sample of palettes already read for rendering. No extra chunk IO.
+ readonly observedMods=new Map<string,string>()
+ private observePalette(chunk:Chunk){
+  for(const state of chunk.palette){
+   if(this.observedMods.size>=512)break
+   if(state.startsWith('minecraft:'))continue
+   const bracket=state.indexOf('['),id=bracket<0?state:state.slice(0,bracket)
+   if(!this.observedMods.has(id))this.observedMods.set(id,state)
+  }
+ }
  private atlas=new SurfaceAtlas()
  masks=new Map<string,HTMLCanvasElement|null>()
  queue:Task[]=[]
@@ -207,6 +217,7 @@ export class Viewport{
  }
  setProject(p:Project,w?:World,view?:View){
   if(this.decorations.enabled&&(this.project!==p||this.world?.serial!==w?.serial))this.setDecorations(false,false)
+  this.observedMods.clear()
   this.original=false;this.world=w;this.regions=new RegionIndex(w?.regions);this.masks.clear();this.atlas.clear();this.failures=0
   if(view)this.view={...view}
   this.update(p,true)
@@ -343,7 +354,7 @@ export class Viewport{
    const bad=c&&'error'in c
    if(bad&&++this.failures===1)this.onError('部分区块无法读取，已跳过。'+c.error)
    this.processing++
-   if(c&&!bad){this.atlas.remember(c);this.restore(c)}
+   if(c&&!bad){this.observePalette(c);this.atlas.remember(c);this.restore(c)}
    const buffers:Transferable[]=c&&!bad?[c.top.buffer,c.heights.buffer,c.colors.buffer,...(c.sections||[]).map(s=>s.blocks.buffer)] as Transferable[]:[]
    this.workers[this.dispatch++%2].postMessage({cx,cz,version:v,chunk:bad?null:c,empty:!!w&&(!c||!!bad),mesh:t.detail},[...new Set(buffers)])
   })

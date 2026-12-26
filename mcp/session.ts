@@ -5,14 +5,18 @@ import {baseBlocks} from '../src/registry'
 import {proposal,schema,cleanName} from '../src/planner'
 import {reviewPlan,objectPage,objectInfo,buildingInfo,findMaterials,type Args} from '../src/agent-plan'
 import {exercise} from '../src/skills'
+import {editSelection} from '../src/selection'
 import {workspace,type SavedFile} from './workspace'
 import {createSkills} from './skills'
-import {queryMap,sceneIndex,advanceIndex} from './map'
+import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
 import {inspectRoad} from './road'
 import {importAsset,exportDesign} from './assets'
 
 type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
 const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
+const selectionFields:Record<string,string[]>={
+ inspect:[],copy:['target','includeAir'],move:['target','includeAir'],fill:['state'],clear:[],replace:['state','match']
+}
 function checkBox(box:Bounds){
  if(dims(box).some(n=>n<1))throw Error('area must be ordered: min <= max on all axes')
 }
@@ -209,6 +213,23 @@ export async function createSession(opts:Options){
   switch(name){
    case 'studio_status':return status()
    case 'read_map':return nearby(a)
+   case 'edit_selection':{
+    const {action,area,revision:expected,dryRun:preview,...fields}=a
+    if(!area||!Object.hasOwn(selectionFields,action))throw Error('Expected selection action and area')
+    checkBox(area)
+    const allowed=selectionFields[action]
+    for(const key of Object.keys(fields))if(!allowed.includes(key))throw Error(action+' does not accept '+key)
+    for(const key of allowed)if(key!=='includeAir'&&fields[key]===undefined)throw Error(action+' requires '+key)
+    const dryRun=action==='inspect'||preview!==false
+    const start=revision()
+    if((!dryRun||expected!==undefined)&&expected!==start)throw Error('Stale revision. Preview the selection again.')
+    const {items,summary}=await editSelection(sampling(ctx),{action,area,...fields},signal)
+    signal.throwIfAborted()
+    if(start!==revision())throw Error('Stale revision. Preview the selection again.')
+    const applied=!dryRun&&items.length>0
+    if(applied)commit({...project,objects:[...project.objects,...items]})
+    return {...summary,action,dryRun,applied,ids:applied?items.map(o=>o.id):[]}
+   }
    case 'inspect_chunks':return chunks(a,false,signal)
    case 'design_schema':return describeSchema(a.topic)
    case 'list_objects':return objectPage(project,a)

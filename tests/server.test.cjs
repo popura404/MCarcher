@@ -56,6 +56,101 @@ const road={type:'road.add',name:'滨河大道',points:[[-16,64,0],[24,64,0]],wi
 const shop={type:'building.add',style:'shop',x:1,y:64,z:-20,width:13,depth:13,floors:2}
 const settings={timeout:45000}
 
+test('selection preview and inspect are read-only, extra fields and unversioned writes fail closed',settings,async t=>{
+ const root=await sandbox(t),{rpc,call}=await connect(t,root)
+ const spec=(await rpc('tools/list')).tools.find(tool=>tool.name==='edit_selection')
+ assert.equal(spec.annotations.readOnlyHint,false)
+ assert.equal(spec.inputSchema.properties.dryRun.default,true)
+ const {revision}=await call('studio_status')
+ const area={minX:-1,maxX:0,minY:80,maxY:80,minZ:0,maxZ:0}
+ const target={x:1,y:80,z:0},state='minecraft:stone'
+ const edit=args=>call('edit_selection',{area,...args})
+ const inspect=await edit({action:'inspect',dryRun:false})
+ assert.equal(inspect.dryRun,true)
+ assert.equal(inspect.nonAir,0)
+ const preview=await edit({action:'fill',state})
+ assert.equal(preview.revision,revision)
+ assert.equal(preview.dryRun,true)
+ assert.equal(preview.applied,false)
+ assert.equal(preview.changed,2)
+ assert.deepEqual(preview.ids,[])
+ assert(!('items' in preview||'template' in preview))
+ for(const args of [{},{action:'inspect',area:undefined},{action:'clear',state},{action:'copy'},{action:'paste',target},
+   {action:'clipboard'},{action:'copy',target,template:{}},{action:'inspect',items:[]},
+   {action:'copy',target,match:state},{action:'move',target,state},{action:'inspect',includeAir:false},
+   {action:'fill',target,state},{action:'fill'},{action:'replace',state},{action:'replace',match:state},
+   {action:'clear',area:{...area,maxX:-2}},{action:'move',target:{...target,x:1.5}},
+   {action:'fill',state,dryRun:false},{action:'fill',state,dryRun:false,revision:'stale'},
+   {action:'fill',state,dryRun:false,revision,force:true},{action:'clear',dryRun:false,revision,mode:'in_place'}])
+  await assert.rejects(edit(args))
+ const status=await call('studio_status')
+ assert.equal(status.revision,revision)
+ assert.equal(status.undo,0)
+ assert.equal(status.dirty,false)
+ assert.equal(status.objects,0)
+})
+
+test('MCP selection edits use snapshots for overlapping moves and form one undo step per commit',settings,async t=>{
+ const root=await sandbox(t),{call}=await connect(t,root)
+ let {revision}=await call('studio_status')
+ const row=(minX,maxX)=>({minX,maxX,minY:80,maxY:80,minZ:0,maxZ:0})
+ const states=async()=> (await call('read_blocks',{points:[-2,-1,0,1].map(x=>[x,80,0])})).blocks.map(b=>b.state)
+ const edit=async args=>{
+  const result=await call('edit_selection',{...args,revision,dryRun:false})
+  assert(result.applied&&result.ids.length)
+  assert.notEqual(result.revision,revision)
+  revision=result.revision
+  return result
+ }
+ const stone='minecraft:stone',air='minecraft:air',log='minecraft:oak_log[axis=x]'
+ const area=row(-2,0)
+ await edit({action:'fill',area,state:stone})
+ const move={action:'move',area,target:{x:-1,y:80,z:0}}
+ const preview=await call('edit_selection',move)
+ assert.deepEqual(preview.destination,row(-1,1))
+ assert.deepEqual(await states(),[stone,stone,stone,air])
+ await edit(move)
+ assert.deepEqual(await states(),[air,stone,stone,stone])
+ assert.equal((await call('studio_status')).undo,2)
+ await assert.rejects(call('edit_selection',{...move,revision:preview.revision,dryRun:false}),/Stale/)
+ revision=(await call('manage_design',{revision,action:'undo'})).revision
+ assert.deepEqual(await states(),[stone,stone,stone,air])
+ await edit({action:'copy',area:row(0,1),target:{x:-2,y:80,z:0},includeAir:true})
+ assert.deepEqual(await states(),[stone,air,stone,air])
+ await edit({action:'replace',area,match:stone,state:log})
+ assert.deepEqual(await states(),[log,air,log,air])
+ await edit({action:'clear',area:row(0,0)})
+ assert.deepEqual(await states(),[log,air,air,air])
+ const saved=await call('save_project',{revision,path:'selection.mcs'})
+ await call('open_project',{revision:saved.revision,mode:'open',path:'selection.mcs'})
+ assert.deepEqual(await states(),[log,air,air,air])
+})
+
+test('MCP reports missing mod states without exposing NBT and refuses unsafe selection moves',settings,async t=>{
+ const root=await sandbox(t),folder=path.join(root,'Modded')
+ await fs.mkdir(folder)
+ await fs.writeFile(path.join(folder,'level.dat'),metadata('Modded'))
+ const section4=section(4,['minecraft:air',{name:'missing:panel',props:{facing:'east'}},'minecraft:chest'],
+   i=>i===0?1:i===1?2:0)
+ const raw=chunk(0,0,[section4],{entities:[[1,64,0,'minecraft:chest']]})
+ const file=await region(path.join(folder,'region'),0,0,[{cx:0,cz:0,raw}])
+ const before=await fs.readFile(file)
+ const {call}=await connect(t,root,'--world','Modded')
+ const area={minX:0,maxX:1,minY:64,maxY:64,minZ:0,maxZ:0}
+ const inspect=await call('edit_selection',{action:'inspect',area})
+ assert.equal(inspect.nonAir,2)
+ assert.equal(inspect.blockEntities,1)
+ assert.equal(inspect.unregistered,1)
+ assert(inspect.missingIds.includes('missing:panel'))
+ assert(inspect.materials.some(m=>m.state==='missing:panel[facing=east]'))
+ assert(!JSON.stringify(inspect).includes('private'))
+ const edit=args=>call('edit_selection',{dryRun:false,revision:inspect.revision,...args})
+ await assert.rejects(edit({action:'move',area:{...area,minX:1},target:{x:3,y:64,z:0}}))
+ await assert.rejects(edit({action:'fill',area:{...area,minX:16,maxX:16},state:'minecraft:stone'}))
+ assert.equal((await call('studio_status')).revision,inspect.revision)
+ assert.deepEqual(await fs.readFile(file),before)
+})
+
 async function chunkFixture(root){
  const folder=path.join(root,'Town')
  await fs.mkdir(folder)
@@ -65,6 +160,26 @@ async function chunkFixture(root){
  })))
  return {file,original:await fs.readFile(file)}
 }
+
+test('moving a linked selection across negative chunk coordinates edits only the draft and exports a checked patch',settings,async t=>{
+ const root=await sandbox(t),{file,original}=await chunkFixture(root)
+ const {call}=await connect(t,root,'--world','Town')
+ const area={minX:-33,maxX:-32,minY:79,maxY:79,minZ:48,maxZ:48}
+ const move={action:'move',area,target:{x:-33,y:80,z:48}}
+ const preview=await call('edit_selection',move)
+ assert.equal(preview.changed,4)
+ const result=await call('edit_selection',{...move,revision:preview.revision,dryRun:false})
+ assert(result.applied)
+ const points=[[-33,79,48],[-32,79,48],[-33,80,48],[-32,80,48]]
+ const states=async layer=>(await call('read_blocks',{points,layer})).blocks.map(b=>b.state)
+ const stone='minecraft:stone',air='minecraft:air'
+ assert.deepEqual(await states('combined'),[air,air,stone,stone])
+ assert.deepEqual(await states('world'),[stone,stone,air,air])
+ const patch=await call('export_design',{revision:result.revision,format:'patch',dryRun:true})
+ assert.equal(patch.valid,true)
+ assert.deepEqual([patch.count,patch.air,patch.chunks],[4,2,2])
+ assert.deepEqual(await fs.readFile(file),original)
+})
 
 test('chunk editing requires an explicit, unambiguous startup option',()=>{
  const argv=['--workspace',__dirname]

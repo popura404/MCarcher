@@ -34,6 +34,13 @@ const tools=[
  },['mode','revision'],true,true),
  tool('save_project','Persist the draft as .mcs. First save requires path. Omit path to update only the current unchanged file.',{revision,path},['revision'],true,true),
  tool('read_map','Compact nearby object bounds, zones and library. Default radius 128. Specify x and z together. Use list_objects for global paging.',{x,z,radius:int(1,4096),limit,offset}),
+ tool('edit_selection','Inspect or edit up to 500000 cells across 512 chunks of the combined map. Inspect is read-only. Other actions preview by default. Review missingIds and warnings, then repeat with dryRun=false and the latest revision for one undoable draft edit. No world files are written.',{
+  action:one('inspect','copy','move','fill','clear','replace'),area,revision,dryRun:{...bool,default:true},
+  target:{...obj({x,y,z},['x','y','z']),description:'Required only for copy or move. Absolute destination minimum corner.'},
+  includeAir:{...bool,description:'Copy or move only. True replaces destination cells with source air as well.'},
+  state:{...str(4096),description:'Required only for fill or replace. New block state.'},
+  match:{...str(4096),description:'Required only for replace. A block ID matches every variant. Include properties for an exact state match.'}
+ },['action','area'],true,true),
  tool('inspect_chunks','Count terrain, entities and POI in rect OR chunks in the linked dimension. Up to 65536 chunks across 256 regions, sample up to 128. Include mode to preview deletion and get confirm. Prefer copy.',selection),
  tool('delete_chunks','Remove whole chunks including entities and POI, skipping chunks touched by protected zones. Repeat selection, mode, revision and confirm from inspect_chunks. Use copy to create a new world. Only use in_place on an offline world with explicit permission, startup opt-in and JDK 17+. A backup is made. Draft undo cannot restore chunks.',{
   ...selection,revision,confirm:str(256),parent:{...path,description:'Existing workspace-relative directory for the copy or backup. Omit for the workspace root. Returned directory names are relative to this parent.'}

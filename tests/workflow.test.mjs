@@ -95,6 +95,68 @@ test('Unavailable mods and block entities produce a bounded, locatable report',a
  const c=await patch([{...road(3),material:'minecraft:chest'}])
  assert.match(c.problems[0].state,/方块实体/)
 })
+test('Forge patch carries only referenced states while history preserves unavailable originals',async()=>{
+ const {states,apply,patch}=simulation()
+ const missing='absent:tile[axis=z]',original='oldmod:brick[facing=west]'
+ const stone='minecraft:stone',dirt='minecraft:dirt'
+ states.set('0,64,0',missing)
+ states.set('1,64,0',stone)
+ const old=[{ids:['tile'],status:'applied',palette:[stone,original],changes:[[1,64,0,0,1,1,0]]}]
+ const item=makePrefab('tile',0,64,0,{width:2,height:1,depth:1,name:'测试',
+  palette:[missing,dirt],blocks:[0,0,1,1],warnings:[]})
+ const result=await patch([item],old)
+ assert.deepEqual(result.problems,[])
+ const data=JSON.parse(result.text)
+ assert.deepEqual(data.palette,[dirt,stone])
+ assert.deepEqual(data.changes,[[1,64,0,0,1]])
+ const batch=result.history.at(-1)
+ const [, , ,wanted,base,seen]=batch.changes[0]
+ assert.deepEqual([batch.palette[wanted],batch.palette[base],batch.palette[seen]],[dirt,original,stone])
+ apply(result)
+ assert.equal(states.get('0,64,0'),missing)
+ const restore=await patch([],result.history)
+ assert.match(restore.problems[0].state,/oldmod:brick/)
+ const clear=await patch([{...item,includeAir:true,template:{...item.template,palette:[air,dirt]}}])
+ assert.equal(clear.air,1)
+ assert.match(clear.problems[0].state,/absent:tile/)
+ assert.ok(JSON.parse(clear.text).palette.includes(missing))
+})
+test('world capture preserves states across zero and warns for stored block entities in the selection',async()=>{
+ const area={minX:-1,maxX:0,minY:64,maxY:64,minZ:0,maxZ:0}
+ const missing='absent:wall[facing=west,lit=true]'
+ const read=async coords=>coords.map(([cx,cz])=>({
+  cx,cz,partial:false,palette:[air,missing],sections:[{y:4,blocks:new Uint16Array(4096).fill(1)}],
+  blockEntities:cx===-1?[{x:-1,y:64,z:0,id:'absent:custom'},{x:-2,y:64,z:0,id:'outside'}]:[]
+ }))
+ const template=await compile({op:'capture',area,items:[],old:[],world,zones:[],name:'选区'},read)
+ assert.deepEqual(template.palette,[missing])
+ assert.deepEqual(template.blocks,[0,0,1,0])
+ assert.match(template.warnings[0],/1 个方块实体/)
+ assert.ok(!JSON.stringify(template).includes('absent:custom'))
+})
+test('selection capture rejects invalid heights and incomplete or misaddressed chunk reads',async()=>{
+ const area={minX:1,maxX:1,minY:64,maxY:64,minZ:0,maxZ:0}
+ const capture=(read,overrides={})=>compile({op:'capture',items:[],old:[],world,zones:[],name:'选区',
+  area:{...area,...overrides}},read)
+ for(const bounds of [{maxY:320},{minY:-65}]){
+  await assert.rejects(capture(()=>assert.fail('invalid selection must not trigger I/O'),bounds),/维度高度/)
+ }
+ const full={cx:0,cz:0,palette:[air],sections:[],blockEntities:[],partial:false}
+ for(const rows of [[],[null],[{...full,partial:true}],[{...full,cx:1}],[{...full,sections:undefined}]]){
+  await assert.rejects(capture(async()=>rows),/未完整生成区块/)
+ }
+ await assert.rejects(capture(async()=>[{...full,sections:[{y:4,blocks:new Uint16Array(4096).fill(2)}]}]),/缺少方块状态/)
+ // Omitted vertical sections are valid air in a fully read chunk.
+ assert.deepEqual((await capture(async()=>[full])).palette,[air])
+})
+test('linked-world patch cannot turn a missing palette value into an unbased write',async()=>{
+ const item=makePrefab('tile',1,64,0,{width:1,height:1,depth:1,name:'测试',
+  palette:[asphalt],blocks:[0,0],warnings:[]})
+ const patch=c=>compile({op:'patch',items:[item],old:[],world,zones:[]},async()=>[c])
+ const c={cx:0,cz:0,palette:[air],sections:[{y:4,blocks:new Uint16Array(4096).fill(2)}],blockEntities:[]}
+ await assert.rejects(patch(c),/缺少方块状态/)
+ await assert.rejects(patch({...c,cx:1}),/未完整生成/)
+})
 test('Height samples round-trip exactly, including unsigned low bits and reverse mapping',()=>{
  const p=fresh('高程')
  const o={kind:'terrain',name:'input',id:'h',x:-1,y:64,z:-2,width:3,depth:1,min:64,max:128,sea:68,heights:new Uint16Array([0,32769,65535]),invert:false,water:false,material:'minecraft:grass_block'}

@@ -1,4 +1,4 @@
-import {makeBuilding,makePrefab,makeRoad,canonicalState,buildingPlan,AIR} from '../engine/index.ts'
+import {makeBuilding,makePrefab,makeRoad,buildingPlan,AIR} from '../engine/index.ts'
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
 import {sample} from './sample'
 import {mapAgent} from './agent'
@@ -31,6 +31,7 @@ import {showFrontage} from './frontage-ui'
 import {showDetour} from './detour-ui'
 import {showGrade} from './grade'
 import {manageChunks} from './chunk-ui'
+import {selectionActions,selectionDialog,selectionPanel,type SelectionClipboard} from './selection-ui'
 import {floorPanel,adjustFloor} from './floor-ui'
 import {designBuilding} from './architecture-ui'
 import {recipes,applyRecipe,newBuildingDefaults,type Recipe,defaultTrim} from './architecture'
@@ -44,6 +45,7 @@ const stockMaterials={...materials}
 const vp=new Viewport(),survey=new SurveyLayer()
 let p=sample(),selected=p.objects[2].id,dirty=false,version=0,hasFile=false,tab='objects',node=0,tool='select'
 let draft:Point[]=[],cursor=pt(0,64,0),anchor:Point|undefined,area:Bounds|undefined,drag:Drag|undefined,pen='minecraft:stone_bricks',showGrid=false
+let clipboard:SelectionClipboard|undefined
 let levelId='',levelIndex=0
 let hasStreet=false,hasDistrict=false
 let brushMode='add',brushY=65,surveyReturn:View|undefined
@@ -63,7 +65,7 @@ const v=()=>vp.view
 const centerPoint=()=>pt(v().x,vp.at(v().x,v().z)??v().y,v().z)
 const toolNames:Record<string,string>={select:'选择',pan:'平移',road:'道路',building:'建筑',area:'选区',brush:'方块',grid:'网格'}
 const toolIcons:Record<string,string>={select:'MousePointer2',pan:'Hand',road:'Route',building:'Building2',area:'SquareDashed',brush:'Box',grid:'Grid2X2'}
-const tips:Record<string,string>={select:'拖动所选对象 · 右键平移 · 中键旋转',pan:'拖动平移 · 滚轮缩放',road:'左键放路点 · 右键或回车完成',building:'拖出建筑占地 · 单击放置默认建筑',area:'拖动框选 · 可提取投影或设置保护',brush:'拖动绘制 · Shift 清除 · Alt 单击吸取方块'}
+const tips:Record<string,string>={select:'拖动所选对象 · 右键平移 · 中键旋转',pan:'拖动平移 · 滚轮缩放',road:'左键放路点 · 右键或回车完成',building:'拖出建筑占地 · 单击放置默认建筑',area:'拖动框选 · Ctrl+C 复制 · Ctrl+V 粘贴 · Delete 清空',brush:'拖动绘制 · Shift 清除 · Alt 单击吸取方块'}
 const mapTip='滚轮缩放 · 右键平移 · 双击对象聚焦'
 const xy=(o:Point)=>o.x+' / '+o.y+' / '+o.z
 const objIcon=(o:Item)=>o.kind==='road'?'Route':o.kind==='terrain'?'Mountain':o.kind==='prefab'?'Boxes':o.style==='shop'?'Store':o.style==='residential'?'House':'Warehouse'
@@ -102,7 +104,7 @@ function commit(next:Project,label:string,id=selected){
 function step(back:boolean){
  const a=back?undos:redos,c=back?redos:undos,s=a.pop()
  if(!s)return
- c.push({p,selected,label:s.label});p=s.p;selected=s.selected
+ c.push({p,selected,label:s.label});p=s.p;selected=tool==='area'?'':s.selected
  mark();version++;vp.update(p);render();toast((back?'已撤销 · ':'已重做 · ')+s.label)
 }
 function useCatalog(source:Project['catalog']){
@@ -122,7 +124,7 @@ function reset(next:Project,w?:World,view?:View,file?:string,models=false){
  agent.reset();resetAssistantSkills()
  survey.clear()
  levelId='';surveyReturn=undefined;brushMode='add';brushY=limit(Math.floor(view?.y??next.ground)+1,-2048,2047)
- releaseProject();projectSession++;version++;p=next;selected='';tab='objects';node=0;area=undefined;tool='select';draft=[];anchor=undefined;drag=undefined
+ releaseProject();clipboard=undefined;projectSession++;version++;p=next;selected='';tab='objects';node=0;area=undefined;tool='select';draft=[];anchor=undefined;drag=undefined
  if(view?.selected&&p.objects.some(o=>o.id===view.selected)){
   selected=view.selected;node=Number.isInteger(view.node)?view.node!:0
  }
@@ -133,7 +135,7 @@ function reset(next:Project,w?:World,view?:View,file?:string,models=false){
  vp.setProject(p,w,view||initialView());cursor=pt(v().x,v().y,v().z);showCoords();render()
 }
 function add(o:Item){
- valid(o);tab='objects';node=0;tool='select';draft=[];anchor=undefined
+ valid(o);tab='objects';node=0;tool='select';area=undefined;draft=[];anchor=undefined
  commit({...p,objects:[...p.objects,o]},'新增 '+o.name,o.id)
 }
 function update(o:Item,label='调整对象'){
@@ -150,8 +152,8 @@ function setSelected(id='',focus=false){
 function switchTool(name:string){
  if(v().mode==='walk')mode('3d')
  tool=name;anchor=undefined;draft=[];drag=undefined;extending=''
- if(!['select','pan','area'].includes(name))area=undefined
- if(['road','building','brush'].includes(name))selected=''
+ if(name!=='area')area=undefined
+ if(['road','building','brush','area'].includes(name))selected=''
  render();vp.invalidate(false,false)
 }
 function mode(type:View['mode']){
@@ -160,7 +162,7 @@ function mode(type:View['mode']){
  if(a.mode==='walk'&&type!=='walk'){a.pitch=.76;a.y=vp.at(a.x,a.z)??p.ground}
  if(type==='walk'&&a.mode!=='walk'){
   a.pitch=.05;a.y=(vp.at(a.x,a.z,false)??p.ground)+2.62
-  tool='select';draft=[];anchor=undefined
+  tool='select';area=undefined;draft=[];anchor=undefined
  }
  if(type==='3d')a.zoom=Math.max(a.zoom,Math.max(4,vp.W/290))
  a.mode=type;render();vp.invalidate()
@@ -191,6 +193,10 @@ function render(){
  if(vp.original)$('hint').textContent='正在对照原存档 · 按 Q 返回设计'
  const w=vp.world
  $('worldInfo').innerHTML=btns(icon('MapPinned')+'<b title="'+esc(p.world?.path||p.name)+'">'+esc(w?.name||(p.world?'未连接存档':'平地工程'))+'</b>'+ico(w?'refresh':'openWorld',w?'RefreshCw':'FolderOpen',w?'刷新存档':'打开存档'))+'<div class="sub">'+(w?esc(w.dimension.replace('minecraft:',''))+' · '+w.regionCount+' 个区域文件':p.world?'只打开了设计 · 写入已停用':'地面 Y = '+p.ground+' · 无边界画布')+'</div>'
+ if(w){
+  $('worldInfo').insertAdjacentHTML('beforeend','<button id="worldMods" data-do="worldMods" hidden></button>')
+  updateModNotice()
+ }
  document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach(button=>button.classList.toggle('on',button.dataset.do===tab))
  sidebar();inspector();paint()
 }
@@ -251,8 +257,7 @@ function inspector(){
  el.dataset.id=selected
  if(vp.original){el.innerHTML=section('原存档对照','<p>正在查看上次保存退出后的实际方块。设计草稿暂时隐藏。点击下方按钮或按 Q 返回编辑。</p>'+b('original','Eye','返回设计'));return}
  if(tool==='area'&&area){
-  const d=dims(area)
-  el.innerHTML=section('矩形选区','<p class="code">'+d.join(' × ')+' 格</p>'+['X','Y','Z'].map(k=>pair(fx('min'+k,k+'₁',area!['min'+k as keyof Bounds]),fx('max'+k,k+'₂',area!['max'+k as keyof Bounds]))).join('')+(vp.world?b('manageChunks','Grid2X2','区块管理'):'')+b('protect','ShieldCheck','锁定保护区')+b('capture','Boxes','提取为投影')+b('fill','Paintbrush','填充选区')+b('crop','PackageOpen','导出选区施工包')+b('clearArea','X','取消选区'))
+  el.innerHTML=selectionPanel(area,vp.world,clipboard)
   return
  }
  if(tool==='brush'){
@@ -317,6 +322,7 @@ async function pickMaterial(q:Point){
  const session=projectSession,n=++pickSerial,rev=version,w=vp.world
  const items=vp.index.query(span(q,q))
  const state=await sampleBlock(q,items,p.zones,async()=>{
+  if(!w&&p.world)throw Error('关联存档未连接，无法读取原方块。请先重新关联存档。')
   if(!w)return groundBlock(p.ground,q.y)
   const [c]=await readChunks(w,[[q.x>>4,q.z>>4]],true)
   if(!c||'error'in c||c.partial)throw Error('该区块尚未完整加载，请稍后再试')
@@ -339,6 +345,12 @@ function snapToRoad(q:Point,ignore:string,depart?:Point){
  let options=vp.index.query({minX:q.x-reach,minZ:q.z-reach,maxX:q.x+reach,maxZ:q.z+reach})
  if(depart)options=options.filter(o=>o.kind==='road'&&o.id!==ignore&&!o.points.some(t=>t.x===depart.x&&t.y===depart.y&&t.z===depart.z))
  return nearestJoin(options,q,reach,ignore)
+}
+function selectionBounds(start:Point,end:Point){
+ const b=span(start,end)
+ const lo=vp.world?.minY??-64,hi=vp.world?.maxY??319
+ const top=limit(v().cut??b.maxY+24,lo,hi)
+ return {...b,minY:limit(b.minY,lo,top),maxY:top}
 }
 function pointAt(sx:number,sy:number,sw:boolean=false){
  const q=vp.pick(sx,sy)
@@ -428,7 +440,7 @@ layer.onpointermove=e=>{
    }
   }
  }
- cursor=d?.join?.point??(tool==='brush'&&(!d||d.stroke)?inkPoint(sx,sy,d?d.stroke?.material===AIR:e.shiftKey||pen===AIR):vp.pick(sx,sy))
+ cursor=d?.type==='area'?pointAt(sx,sy):d?.join?.point??(tool==='brush'&&(!d||d.stroke)?inkPoint(sx,sy,d?d.stroke?.material===AIR:e.shiftKey||pen===AIR):vp.pick(sx,sy))
  if(tool==='road'&&!d&&!e.altKey){
   const link=snapToRoad(cursor,extending)
   if(link){cursor={...link.point};joins.set(cursor,link)}
@@ -458,9 +470,8 @@ layer.onpointerup=e=>{
    render()
   }
   if(d.type==='area'){
-   const b=span(d.start,q)
-   const top=v().cut??Math.min(vp.world?.maxY??319,b.maxY+24)
-   area={...b,minY:Math.min(top,b.minY),maxY:top}
+   selected=''
+   area=selectionBounds(d.start,q)
    render()
   }
   if(d.type==='building'){
@@ -603,8 +614,13 @@ vp.overlay=(g)=>{
  }
  if(draft.length&&tool==='road')path([...draft,cursor],outline,draft.length,9)
  if(anchor||area&&tool==='area'){
-  const b=anchor?span(anchor,cursor):area!
+  const b=anchor?tool==='area'?selectionBounds(anchor,cursor):span(anchor,cursor):area!
   rect(b,guide,'#6fbaff34',true)
+  if(tool==='area'&&a.mode==='3d'){
+   rect(b,guide,'',true,b.maxY)
+   for(const x of [b.minX,b.maxX+1])for(const z of [b.minZ,b.maxZ+1])
+    line([vp.screen(x,b.minY,z),vp.screen(x,b.maxY+1,z)],guide,true,1)
+  }
   const pos=screen(cursor)
   if(anchor)tag((b.maxX-b.minX+1)+' × '+(b.maxZ-b.minZ+1)+' 格',pos.x+48,pos.y-17)
  }
@@ -624,7 +640,30 @@ vp.overlay=(g)=>{
   tag('吸附 · Y '+cursor.y,p.x,p.y-29,guide)
  }else if(drag?.ghost){const p=screen(cursor);tag(xy(cursor),p.x,p.y-22)}
 }
+let observedCount=0
+function unlistedMods(){
+ return [...vp.observedMods].filter(([id])=>!catalog.has(id))
+}
+function updateModNotice(){
+ const button=$('worldMods')
+ if(!button)return
+ observedCount=vp.observedMods.size
+ const n=unlistedMods().length
+ button.hidden=!n
+ button.textContent='目录外方块 · '+n+' 种　查看'
+}
+function showModNotice(){
+ const entries=unlistedMods()
+ const rows=entries.slice(0,64).map(([,state])=>'<div class="code">'+esc(state)+'</div>').join('')
+ dialog('目录外方块','<p>已加载的区块中有 '+entries.length+' 种模组方块未在当前 Forge 注册目录中找到。'+
+  '编辑器保留方块 ID 和状态，缺少模型时用近似色显示。</p>'+
+  '<p>这里只检查浏览过的区块调色板，最多采样 512 种模组方块。此提示无法判断游戏中是否安装了模组。</p>'+
+  '<div class="scrollbox" id="unlistedStates">'+rows+'</div>'+
+  (entries.length>64?'<p>仅列出前 64 种。可用检查选区查看局部数据。</p>':'')+
+  '<p>在素材栏扫描模组 JAR 可补充模型和贴图。导入目标整合包的 Forge 目录可核对施工所需的注册状态。</p>','完成')
+}
 vp.onProgress=()=>{
+ if(vp.world&&vp.observedMods.size!==observedCount)updateModNotice()
  const a=v(),w=vp.world,remaining=vp.queue.length+vp.pending.size
  $('status').textContent=(w?'默认只读 · ':'')+(remaining?'正在加载 '+remaining:'已缓存 '+vp.tiles.size+' 区块')
  $('hover').textContent=(w?'MC '+w.version:'平地')+'   '+(v().mode==='walk'?'漫游':v().zoom.toFixed(2)+' px/格')
@@ -764,6 +803,8 @@ async function run(data:any):Promise<any>{
 function capture(o?:Item){
  const box=o?bounds(o):area
  if(!box)throw Error('请先框选要提取的范围')
+ if(!o&&p.world&&!vp.world)throw Error('关联存档未连接，请先重新关联后再提取地图选区。')
+ if(!o&&(box.minY<(vp.world?.minY??-64)||box.maxY>(vp.world?.maxY??319)))throw Error('选区超出当前维度高度，请调整 Y 范围。')
  dialog('存入投影库',field('名称',input('tpl',o?.name||'区域投影'))+'<p>保存 '+dims(box).join(' × ')+' 格内的方块与朝向。容器内容和复杂机器数据不参与复制。</p>','提取投影',async()=>{
   const t:Template=await run({op:'capture',isolated:!!o,area:box,name:val('tpl')||'投影',zones:o?[]:p.zones,items:o?[{...o,hidden:false}]:p.objects})
   tab='library';commit({...p,library:[...p.library,t]},'提取投影')
@@ -787,7 +828,7 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
  if('conflicts' in r){
   showConflicts(r.conflicts,q=>{
    cursor=pt(q.x,q.y,q.z)
-   Object.assign(v(),cursor,{zoom:20,cut:q.y});tool='select';vp.update(p,true);mode('map');showCoords()
+   Object.assign(v(),cursor,{zoom:20,cut:q.y});tool='select';area=undefined;vp.update(p,true);mode('map');showCoords()
    toast('已定位至冲突层。按 Q 查看原存档。')
   },async(zones,ok)=>{
    if(base!==version)throw Error('当前设计有变化，请重新导出')
@@ -895,7 +936,7 @@ function place(t:Template){
 function review(text:string,lesson?:SkillDoc){
  reviewProposal(vp,text,p,area,options=>{
   const changed=options.objects.filter((o,i)=>o!==p.objects[i])
-  tool='select';tab='objects';commit({...p,objects:options.objects},lesson?'练习 · '+lesson.title:'AI 提案',lesson?changed[0].id:options.id)
+  tool='select';area=undefined;tab='objects';commit({...p,objects:options.objects},lesson?'练习 · '+lesson.title:'AI 提案',lesson?changed[0].id:options.id)
   const o=current()
   if(o){
    const extents=bounds(o)
@@ -985,12 +1026,30 @@ function help(){
  dialog('方域 · 操作帮助','<p>打开存档时请先退出该世界。移动鼠标滚轮缩放，右键拖动平移，三维视角中键拖动旋转。漫游用 WASD 和空格 / Shift 自由移动，碰撞和特殊模型请到游戏里复核。</p>'+
  '<p><kbd>V</kbd> 选择　<kbd>R</kbd> 道路　<kbd>B</kbd> 建筑　<kbd>M</kbd> 选区　<kbd>P</kbd> 方块<br><kbd>1</kbd> 俯视　<kbd>2</kbd> 三维　<kbd>3</kbd> 漫游　<kbd>G</kbd> 坐标　<kbd>F</kbd> 聚焦<br><kbd>Ctrl+F</kbd> 搜索场景　<kbd>F4</kbd> 切换侧栏</p>'+
  '<p>道路逐点点击，右键收尾。选中道路后可拖动路点。框选可提取投影、保护旧建筑、分批导出施工包。路段绕行可以避开建筑、投影和保护区。浅蓝色为选中对象，红色为保护区。远处以区域索引简图显示，放大后显示方块。</p>'+
+ '<p>矩形选区内按 Ctrl+C 复制，Ctrl+V 粘贴，Ctrl+D 复制到指定坐标，Delete 预览清空。方向键移动选框，按住 Shift 每次 10 格。粘贴和移动只处理方块状态，切换工程后剪贴板清空。</p>'+
  '<p>关联存档后，从文件菜单或矩形选区进入“区块管理”。输入区块坐标可对齐选区、设置全高度保护或预览删除。默认将修改写入新副本。</p>'+
  '<p>Home 切换全图，Q 对照存档。方块笔刷中按住 Alt 单击吸取方块，Shift 清除。选中建筑后可分层微调，选中投影可替换材料。</p>'+
  '<p>选中建筑后点“整楼设计 · 外墙与内饰”。点立面选楼层，在平面图拖出摆件，可把当前设置复制到多层。试改会保留在草稿里，应用后可一次撤销。</p>'+
  '<p>左下“技能与教程”可练习整楼、外墙、楼层、内饰和道路。预设默认关闭，勾选“启用 MCP 分享”后外部 Agent 可按需读指南。“MCP 连接”允许 Codex 等本机 Agent 读图并提交提案。点击“在地图预览”检查勾选的设计，Q 切换前后效果，Esc 返回复核。</p>'+
  '<p>Ctrl+S 保存 .mcs 工程。导出施工包后在目标整合包内通过 Forge 配套模组应用。请先备份世界。隐藏对象不参与本次生成。预览中颜色和复杂形状为近似效果。</p>'+
  '<div class="code">/mapstudio catalog<br>/mapstudio check build<br>/mapstudio apply build<br>/mapstudio status</div>','明白')
+}
+function editArea(command:string){
+ const action=selectionActions[command]
+ const rev=version,world=vp.world,box=area
+ if(drag||draft.length)throw Error('请先完成当前绘制。')
+ return selectionDialog(vp,action,box,cursor,pen,clipboard,{
+  current:()=>version===rev&&vp.world===world&&box===area,
+  busy:value=>{busy=value},
+  save:clip=>{clipboard=clip;inspector()},
+  apply:(items,label,target)=>{
+   items.forEach(valid)
+   if(v().mode==='walk')mode('3d')
+   tab='objects';node=0;tool='area';area=target
+   commit({...p,objects:[...p.objects,...items]},label,'')
+   if(action==='move'||action==='copy'||action==='paste')vp.focus(target)
+  }
+ })
 }
 async function act(command:string){
  const [cmd,arg]=command.split(':')
@@ -1005,6 +1064,7 @@ async function act(command:string){
   $('layers').querySelector<HTMLButtonElement>('[data-do="fold:'+CSS.escape(arg)+'"]')?.focus({preventScroll:true})
   return
  }
+ if(cmd==='worldMods')return showModNotice()
  if(cmd==='decorations'){
   if(!p.catalog?.sources?.length)return
   vp.project=p;vp.setDecorations(!vp.decorations.enabled);render()
@@ -1019,6 +1079,7 @@ async function act(command:string){
  if(vp.original&&!['agent','3d','walk','map','pan','north','refresh','help','plus','minus','goto','section','uncut','level'].includes(cmd)){
   vp.original=false;vp.update(p,true);render()
  }
+ if(Object.hasOwn(selectionActions,cmd))return editArea(cmd)
  if(['objects','library','marks'].includes(cmd)){tab=cmd;render();return}
  if(['select','road','pan','building','area','brush'].includes(cmd)){switchTool(cmd);return}
  if(['3d','walk','map'].includes(cmd)){mode(cmd as View['mode']);return}
@@ -1101,8 +1162,8 @@ async function act(command:string){
    vp.invalidate();render();return
   }
   case 'plus':case 'minus':zoom(cmd==='plus'?1.26:1/1.26);return
-  case 'focus':if(o)vp.focus(bounds(o));else if(area)vp.focus(area);else return act('spawn');render();return
-  case 'obj':tool='select';draft=[];return setSelected(arg)
+  case 'focus':if(area)vp.focus(area);else if(o)vp.focus(bounds(o));else return act('spawn');render();return
+  case 'obj':tool='select';area=undefined;draft=[];return setSelected(arg)
   case 'hide':case 'lock':{
    const t=p.objects.find(x=>x.id===arg)
    if(t)update(cmd==='lock'?{...t,locked:!t.locked}:{...t,hidden:!t.hidden},cmd==='lock'?'锁定状态':'切换可见')
@@ -1127,16 +1188,6 @@ async function act(command:string){
   case 'protect':if(area){
    const zone={...area,id:uid(),name:'保护区 '+(p.zones.length+1)}
    tool='select';area=undefined;commit({...p,zones:[...p.zones,zone]},'新增保护区')
-  }return
-  case 'fill':if(area){
-   const [width,height,depth]=dims(area),size=width*height*depth
-   if(size>500000)throw Error('填充请分成不超过 50 万格的选区')
-   const q=area
-   dialog('填充 '+size.toLocaleString()+' 格',field('方块状态',input('s',pen),true)+'<p>可用 minecraft:air 清除。请确认选区的高度范围。</p>','填充到草稿',()=>{
-    const t:Template={name:'区域填充',palette:[canonicalState(val('s'))],blocks:[],width,depth,height,warnings:[]}
-    for(let i=0;i<size;i++)t.blocks.push(i,0)
-    add({...makePrefab(uid(),q.minX,q.minY,q.minZ,t,{includeAir:true}),manual:true});area=undefined
-   })
   }return
   case 'place':return place(p.library[n])
   case 'forget':commit({...p,library:p.library.filter((_,i)=>i!==n)},'移除投影素材');return
@@ -1241,6 +1292,12 @@ document.addEventListener('keydown',e=>{
   return
  }
  const map:Record<string,string>=ctrl?{n:'new',o:e.shiftKey?'project':'openWorld',s:e.shiftKey?'saveAs':'save',z:e.shiftKey?'redo':'undo',y:'redo',d:'copy'}:{v:'select',r:'road',h:'pan',m:'area',b:'building',p:'brush',g:'goto',tab:'grid','1':'map','2':'3d','3':'walk',f:'focus',delete:'delete',f1:'help',f4:'panels',home:'overview',q:'original',t:'rotate'}
+ if(tool==='area'){
+  if(ctrl&&key==='c'&&document.getSelection()?.toString())return
+  if(ctrl){map.c='copyClipboard';map.d='copyArea'}
+  else{map.delete='eraseArea';delete map.t}
+ }
+ if(ctrl&&key==='v'&&(tool==='area'||clipboard))map.v='pasteArea'
  if(key==='escape'){$('menu').hidden=true;draft=[];area=undefined;drag=undefined;anchor=undefined;extending='';switchTool('select');return}
  if(key==='enter'&&tool==='road'){e.preventDefault();void act('finish').catch(fail);return}
  if(key==='backspace'&&tool==='road'){e.preventDefault();void act('back');return}
@@ -1248,13 +1305,23 @@ document.addEventListener('keydown',e=>{
  if(ctrl)return
  if(['w','a','s','d',' ','shift'].includes(key)){e.preventDefault();keys.add(key);if(!walkFrame)walkFrame=requestAnimationFrame(move)}
  const delta:Record<string,number[]>={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}
+ if(tool==='area'){
+  if(area&&delta[key]&&!vp.original&&!busy&&!drag){
+   e.preventDefault()
+   const [dx,dz]=delta[key].map(n=>n*(e.shiftKey?10:1))
+   const next={...area,minX:area.minX+dx,maxX:area.maxX+dx,minZ:area.minZ+dz,maxZ:area.maxZ+dz}
+   if(next.minX< -29999983||next.maxX>29999983||next.minZ< -29999983||next.maxZ>29999983)return
+   area=next;render();vp.invalidate(false,false)
+  }
+  return
+ }
  const o=current()
  if(delta[key]&&o&&!o.locked&&!vp.original){e.preventDefault();const [x,z]=delta[key];try{update(shift(o,x*(e.shiftKey?10:1),0,z*(e.shiftKey?10:1)),'微调位置')}catch(e){fail(e)}}
 })
 window.onkeyup=e=>keys.delete(e.key.toLowerCase())
 window.onblur=()=>{keys.clear();drag=undefined;anchor=undefined}
 const agent=mapAgent(vp,()=>({p,selected,version,area,busy}),(next,focus,label)=>{
- tool='select';tab='objects';node=0;draft=[];anchor=undefined;extending=''
+ tool='select';area=undefined;tab='objects';node=0;draft=[];anchor=undefined;extending=''
  if(vp.original){vp.original=false;vp.update(p,true)}
  commit(next,label,focus)
  const o=current()

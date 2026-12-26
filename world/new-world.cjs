@@ -3,20 +3,21 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {levelData,blockTag,chunkEncoder,prepareRegion,regionData}=require('./anvil-write.cjs');
+const {validValue,propertyPair}=require('./state-properties.cjs');
 const EDGE=29999983, MAX_CHUNKS=8192, MAX_REGISTRY=100000, MiB=1024*1024;
 const integer=(n,lo,hi)=>Number.isSafeInteger(n)&&n>=lo&&n<=hi;
 const inWorld=n=>integer(n,-EDGE,EDGE);
 
 function parseState(s){
   if(typeof s!=='string'||s.length>512)throw Error('方块状态格式错误');
-  const parsed=/^([a-z0-9_.-]+:[a-z0-9_./-]+)(?:\[([a-z0-9_=,.-]+)\])?$/.exec(s);
+  const parsed=/^([a-z0-9_.-]+:[a-z0-9_./-]+)(?:\[([^[\]]+)\])?$/.exec(s);
   if(!parsed||parsed[1].split(/[:/]/).some(part=>!part||part==='.'||part==='..'))
     throw Error('无效的方块状态：'+s.slice(0,80));
   const props=new Map();
   for(const entry of parsed[2]?.split(',')??[]){
-    const pair=/^([a-z0-9_]+)=([a-z0-9_.-]+)$/.exec(entry);
-    if(!pair||props.has(pair[1]))throw Error('方块属性无效或重复：'+s);
-    props.set(pair[1],pair[2]);
+    const pair=propertyPair(entry);
+    if(!pair||props.has(pair[0]))throw Error('方块属性无效或重复：'+s);
+    props.set(pair[0],pair[1]);
   }
   return {id:parsed[1],props};
 }
@@ -67,7 +68,7 @@ function addModBlocks(entries,modBlocks){
     for(const [key,value] of parsed.props){
       const values=properties[key];
       if(!Object.hasOwn(properties,key)||!Array.isArray(values)||
-         !values.includes(value)||!values.every(v=>typeof v==='string'&&v.length<=512&&/^[a-z0-9_.-]+$/.test(v)))
+         !values.includes(value)||!values.every(v=>validValue(v,512)))
         throw Error('模组方块属性目录无效：'+id+'['+key+']');
     }
     entries.set(id,entry);

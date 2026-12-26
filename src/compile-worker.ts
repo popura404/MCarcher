@@ -1,7 +1,7 @@
 import {design,bounds,dims,hit,lengthOf,readBlock,key,type Item,type Zone,type World,type Chunk,type HistoryPatch} from './model'
 import {AIR,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
-import {mergeBaseline} from './baseline'
+import {mergeBaseline,within} from './baseline'
 import {verifyHistory} from './verify'
 import type {Emit} from '../engine/model.ts'
 import {isAir} from '../engine/states.ts'
@@ -33,23 +33,41 @@ export async function compile({op,items,zones,world,old,name,area,catalog,single
  let skipped=0
  if(capture){
   if(!area)throw Error('提取投影需要选区')
-  const count=dims(area).reduce((a,b)=>a*b)
+  const size=dims(area)
+  if(![area.minX,area.maxX,area.minY,area.maxY,area.minZ,area.maxZ].every(Number.isSafeInteger)||
+     size.some(n=>n<1)||area.minX< -29999983||area.minZ< -29999983||area.maxX>29999983||area.maxZ>29999983)
+   throw Error('提取范围无效或超过世界边界')
+  if(world&&(area.minY<world.minY||area.maxY>world.maxY))throw Error('提取范围超出维度高度')
+  const count=size.reduce((a,b)=>a*b)
   if(count<1||count>4194304)throw Error('选区过大，请分段保存投影（单个投影上限 419 万格）')
   const base=new Map<string,Chunk>()
+  let entities=0
   if(world){
    const ids=[]
    for(let x=area.minX>>4;x<=area.maxX>>4;x++)for(let z=area.minZ>>4;z<=area.maxZ>>4;z++){
     if(ids.length>=512)throw Error('单次采集最多覆盖 512 个区块')
     ids.push([x,z])
    }
-   for(let i=0;i<ids.length;i+=32)for(const c of await read(ids.slice(i,i+32))){
-    if(!c||c.partial)throw Error('选区含未完整生成区块，无法提取')
-    base.set(key(c.cx,c.cz),c)
+   for(let i=0;i<ids.length;i+=32){
+    const batch=ids.slice(i,i+32),chunks=await read(batch)
+    for(const [j,[cx,cz]] of batch.entries()){
+     const c=chunks[j]
+     if(!c||c.partial||c.cx!==cx||c.cz!==cz||!c.sections)
+      throw Error('选区含未完整生成区块或缺少详细数据，无法提取 '+[cx,cz].join())
+     for(const e of c.blockEntities??[])if(within(area,e.x,e.y,e.z))entities++
+     base.set(key(cx,cz),c)
+    }
    }
   }
   const edits=new Map<string,string>()
   design(items,(x,y,z,s)=>{if(!protectedAt(zones,x,y,z))edits.set([x,y,z].join(),s)},area)
-  return captureTemplate(name,area,(x,y,z)=>edits.get([x,y,z].join())??(world?readBlock(base.get(key(x>>4,z>>4))!,x,y,z):AIR))
+  const template=captureTemplate(name,area,(x,y,z)=>{
+   const state=edits.get([x,y,z].join())??(world?readBlock(base.get(key(x>>4,z>>4))!,x,y,z):AIR)
+   if(!state)throw Error('选区缺少方块状态，无法提取 '+[x,y,z].join())
+   return state
+  })
+  if(entities)template.warnings.unshift('选区含 '+entities+' 个方块实体。投影仅保存方块状态，未复制其附加数据。')
+  return template
  }
  if(items.reduce((n,o)=>n+cost(o),0)>4800000&&!area)throw Error('生成范围较大，请先圈选分段施工，工程总面积不受此限制')
  if(area&&dims(area).reduce((a,b)=>a*b)>8000000&&items.reduce((n,o)=>n+cost(o),0)>4800000)throw Error('本次范围过大，请缩小选区或高度')
@@ -78,7 +96,9 @@ export async function compile({op,items,zones,world,old,name,area,catalog,single
   byChunk.get(k)!.push(r)
  }
  if(!byChunk.size)throw Error('没有可施工方块，请检查选区和保护范围')
- const palette:Palette=new Map(),changes:number[][]=[],tracked:number[][]=[]
+ // Forge resolves every palette entry before it reads the changed cells.
+ // Keep untouched and historical states out of the exported patch.
+ const palette:Palette=new Map(),patchPalette:Palette=new Map(),changes:number[][]=[],tracked:number[][]=[]
  const table=[...states.keys()]
  const ids=[...byChunk.keys()]
  const rows:Clash[]=[]
@@ -88,11 +108,12 @@ export async function compile({op,items,zones,world,old,name,area,catalog,single
   const chunks=world?await read(group.map(s=>s.split(',').map(Number))):[]
   group.forEach((k,j)=>{
    const c=chunks[j]
-   if(world&&(!c||c.partial))throw Error('区块 '+k+' 未完整生成。请先到游戏里生成并保存，或缩小选区')
+   if(world&&(!c||c.partial||key(c.cx,c.cz)!==k))throw Error('区块 '+k+' 未完整生成。请先到游戏里生成并保存，或缩小选区')
    const protect=new Set(c?.blockEntities.map(p=>[p.x,p.y,p.z].join()))
    for(const [x,y,z,n,source] of byChunk.get(k)!){
     const state=resolve(table[n]),pos=[x,y,z].join(),prev=previous.get(pos)
     const now=c?readBlock(c,x,y,z):null
+    if(world&&!now)throw Error('原存档缺少方块状态，无法核对 '+pos)
     const target=id(palette,state)
     if(now&&(equal(state,now)||state===AIR&&isAir(now))){
      if(prev&&!equal(state,prev.original))tracked.push([x,y,z,target,id(palette,prev.original),target,source])
@@ -111,7 +132,7 @@ export async function compile({op,items,zones,world,old,name,area,catalog,single
     if(now&&!isAir(now)&&!isAir(state))replace++
     if(prev&&equal(prev.original,state))restored++
     if(isAir(state))air++
-    changes.push([x,y,z,target,now?id(palette,now):-1])
+    changes.push([x,y,z,id(patchPalette,state),now?id(patchPalette,now):-1])
     if(now)tracked.push([x,y,z,target,id(palette,external?now:(prev?.original??now)),id(palette,now),source])
     else if(flat!==undefined){
      const before=y>flat?AIR:y===flat?'minecraft:grass_block[snowy=false]':y===-64?'minecraft:bedrock':y>=flat-3?'minecraft:dirt':'minecraft:stone'
@@ -124,7 +145,7 @@ export async function compile({op,items,zones,world,old,name,area,catalog,single
  if(conflicts&&inspect)return {conflicts:{count:conflicts,rows}}
  if(conflicts)throw Error('发现 '+conflicts+' 处外部修改、方块实体或不完整的门，首处位于 '+first+'。已停止导出，请保护这些位置或修改设计')
  if(!changes.length)throw Error('目标范围已与设计一致，无需重复施工')
- const data={format:'mc-map-patch-1',dimension:world?.dimension||'minecraft:overworld',dataVersion:3465,palette:[...palette.keys()],changes}
+ const data={format:'mc-map-patch-1',dimension:world?.dimension||'minecraft:overworld',dataVersion:3465,palette:[...patchPalette.keys()],changes}
  const registry=new Map((catalog?.length?catalog:baseBlocks).map(b=>[b.id,b]))
  const invalid=data.palette.map(s=>{
   const id=s.split('[')[0],entry=registry.get(id)
@@ -139,7 +160,7 @@ export async function compile({op,items,zones,world,old,name,area,catalog,single
  }
  const text=JSON.stringify(data)
  if(text.length>64*1024*1024)throw Error('施工包超过 64 MiB，请分区导出')
- return {text,count:changes.length,problems:[...problems.values()],air,skipped,replace,restored,chunks:ids.length,history:[...keep,{ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:data.palette}]}
+ return {text,count:changes.length,problems:[...problems.values()],air,skipped,replace,restored,chunks:ids.length,history:[...keep,{ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:[...palette.keys()]}]}
 }
 if(typeof self!=='undefined')self.onmessage=async({data})=>{
  if(data.reply){answer(data.reply);return}

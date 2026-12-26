@@ -32,6 +32,10 @@ description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、管理区�
 
 `save_project` 首次指定 .mcs 路径，后续更新原工程可省略路径。导出前用 `export_design` 加 dryRun 检查冲突，再指定新路径。平地用 world，投影用 schem，已有世界用 patch 生成 Forge 施工包。游戏端施工后用 refresh 重读世界，再以 verify 核对记录。返回 saveRequired 时再次保存工程。报告实际修改、输出路径和未解决冲突。
 
+## 按需编辑方块选区
+
+独立 MCP 用 `edit_selection` 的 inspect 查询 XYZ 范围、未收录状态、方块实体和保护区。copy、move 的 target 是绝对最小角，默认跳过空气。fill、clear、replace 适合局部覆盖。检查预览的 changed、cleared、overwritten 和 warnings 后，传最新 revision 和 dryRun=false 提交到草稿。移动要完整导出两端。目录未收录无法证明实际缺少模组，保留已有状态，避免自动替换。见[选区工具](../../docs/MCP.md#地图选区)。
+
 ## 按需管理区块
 
 仅独立 MCP 支持。先核对工程、维度和保护区。调用 `inspect_chunks`，用 chunks 传 `[cx,cz]` 列表或用 rect 传 minCx、maxCx、minCz、maxCz。区块坐标为方块 X、Z 除以 16 后向下取整。只查索引时省略 mode。

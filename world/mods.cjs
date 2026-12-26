@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {openRead, fail} = require('./read.cjs');
 const {centralDir, readJson} = require('./jar.cjs');
+const {propertyPair} = require('./state-properties.cjs');
 const {selectNameResource, displayName, extraKeywords, inferYuushya} = require('./mod-names.cjs');
 
 const MAX_FILES = 2048;
@@ -36,10 +37,10 @@ function suggestedState(id, resource) {
     const seen = new Set();
     let penalty = 0;
     for (const pair of properties) {
-      const match = /^([a-z0-9_]+)=([a-z0-9_.-]+)$/.exec(pair);
-      if (!match || seen.has(match[1])) { penalty = Infinity; break; }
-      seen.add(match[1]);
-      if (!['false','0','north','y','bottom','none','straight','lower'].includes(match[2])) ++penalty;
+      const match = propertyPair(pair);
+      if (!match || seen.has(match[0])) { penalty = Infinity; break; }
+      seen.add(match[0]);
+      if (!['false','0','north','y','bottom','none','straight','lower'].includes(match[1])) ++penalty;
     }
     if (penalty < best) {
       best = penalty;

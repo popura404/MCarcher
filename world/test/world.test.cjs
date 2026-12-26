@@ -64,6 +64,34 @@ test('negative coordinates, low Y, palette, top and entity locations', async t =
   await assert.rejects(w.getChunk(-33,-1), {code:'CLOSED'});
 });
 
+test('mixed worlds retain complete mod states and entity positions without a mod registry',async t=>{
+  const f=await fixture(t);
+  const panel='orphan:panel[facing=east,material=paint:steel/blue+2]';
+  const raw=chunk(-1,0,[section(4,[air,stone,
+    {name:'orphan:panel',props:{material:'paint:steel/blue+2',facing:'east'}},
+    {name:'machines:press',props:{setting:'+1.5'}}],i=>i<3?i+1:0)],
+    {entities:[[-14,64,0,'machines:press']]});
+  const file=await region(f.folder,-1,0,[{cx:-1,cz:0,raw}]);
+  const before=await fs.readFile(file),w=await f.open();
+  const preview=await w.getChunk(-1,0);
+  assert.equal(preview.palette[preview.top[1]],panel);
+  assert.equal(preview.colors[1],colorForBlock(panel));
+  assert.notEqual(preview.colors[1],0);
+  const c=await w.getChunk(-1,0,true);
+  assert.equal(blockAt(c,-16,64,0),stone);
+  assert.equal(blockAt(c,-15,64,0),panel);
+  assert.equal(blockAt(c,-14,64,0),'machines:press[setting=+1.5]');
+  assert.deepEqual(c.blockEntities,[{x:-14,y:64,z:0,id:'machines:press'}]);
+  assert.deepEqual(await fs.readFile(file),before);
+});
+
+test('malformed mod values cannot inject properties or NBT into a palette entry',()=>{
+  for(const value of ['','north,east=true','north]','x=y','x{tag:1}','x\n','a b','x|y']){
+    const bad=chunk(0,0,[section(0,[{name:'demo:panel',props:{skin:value}}])]);
+    assert.throws(()=>decodeChunk(bad,0,0,0,-64,true),{code:'BLOCK_STATE'});
+  }
+});
+
 test('all 4–12 bit packed widths, including non-aligned long words', () => {
   for (const count of [2,16,17,33,65,129,257,513,1025,2049,4096]) {
     const palette = Array.from({length:count},(_,i)=>i?'test:block_'+i:air);

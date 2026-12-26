@@ -38,7 +38,7 @@ npm --prefix desktop ci
 npm run desktop
 ```
 
-在编辑器左下角打开 **MCP 连接**，选择 **开启当前工程**，将面板生成的设置交给 Codex 等客户端。桌面协作入口 `mcp/editor.cjs` 提供 15 个工具，Agent 可以读图和提交方案，人在地图上预览、逐项接受或撤销。独立入口 `mcp/stdio.cjs` 提供 22 个工具，可以直接修改和保存草稿、管理存档区块。两种方式能接续编辑同一份 `.mcs`，只有桌面协作入口连接正在编辑的内存草稿。
+在编辑器左下角打开 **MCP 连接**，选择 **开启当前工程**，将面板生成的设置交给 Codex 等客户端。桌面协作入口 `mcp/editor.cjs` 提供 15 个工具，Agent 可以读图和提交方案，人在地图上预览、逐项接受或撤销。独立入口 `mcp/stdio.cjs` 提供 23 个工具，可以直接修改和保存草稿、管理存档区块。两种方式能接续编辑同一份 `.mcs`，只有桌面协作入口连接正在编辑的内存草稿。
 
 [![方域桌面编辑器，三维仓储区和建筑属性](docs/images/editor.png)](docs/桌面编辑器.md)
 
@@ -48,6 +48,7 @@ npm run desktop
 | --- | --- |
 | 确认世界和设计范围 | `studio_status` → `read_map`。远处地块直接给世界坐标，无需移动相机 |
 | 核对真实地形 | `read_surface` 粗采样 → `read_blocks` 查精确位置。需要俯视图或楼层剖切时再调用 `capture_view` |
+| [编辑地图选区](docs/MCP.md#地图选区) | `edit_selection` 检查模组方块与保护范围，预览复制、移动、填充、替换或清空，再按版本提交到草稿 |
 | [管理区块](docs/区块管理.md) | `inspect_chunks` 查区块索引，指定 `mode` 预览删除范围和磁盘用量。确认后用 `delete_chunks` 处理，默认保留原存档 |
 | 规划道路和建筑 | 按需读取 `design_schema`。使用 `road.add`、`building.add`、`structure.add` 或 `prefab.add`，用 `edit` 微调 |
 | 检查方案 | `inspect_road` 查坡度、挖填和路基，`inspect_building` 查楼梯、门、通道及单层平面 |

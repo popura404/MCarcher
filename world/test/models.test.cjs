@@ -59,6 +59,23 @@ async function fixture(t,entries) {
   return {dir,file,bytes};
 }
 
+test('JAR hints and model selection agree on mod resource values with plus signs',async t=>{
+  const {file}=await fixture(t,[
+    ['assets/city/blockstates/panel.json',{variants:{
+      'material=city:paint/blue+1':{model:'city:block/panel',y:90},
+      'material=city:paint/red+2':{model:'city:block/panel',y:180}
+    }}],
+    model('panel',cube('city:block/panel')),image('block/panel')
+  ]);
+  const {blocks}=await scanMods(file);
+  assert.equal(blocks[0].defaultState,'city:panel[material=city:paint/blue+1]');
+  const repo=new ModelRepository();
+  await repo.add(file);
+  const result=await repo.get('city:panel[material=city:paint/red+2]');
+  assert.deepEqual(result.warnings,[]);
+  assert.equal(result.parts[0].y,180);
+});
+
 test('selects by actual properties and resolves nested child overrides before applying UV and rotations',async t=>{
   const rotation = {origin:[8,9,10],axis:'x',angle:-22.5,rescale:true};
   const leaf = {from:[-4,0,3],to:[24,16,15],rotation,faces:{

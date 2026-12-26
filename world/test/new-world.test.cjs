@@ -351,6 +351,25 @@ test('mod export fills defaults, avoids modded spawn columns and defers only aff
   }finally{await w.close();}
 });
 
+test('resource-valued properties round trip through Anvil only when declared by the target registry',async t=>{
+  const {args,patch}=await fixture(t);
+  const block={id:'demo:panel',defaultState:'demo:panel[material=city:paint/oak+2]',
+    properties:{material:['city:paint/oak+2','city:steel/blue+1']},blockEntity:false};
+  const write=(state,record=block)=>createFlatWorld({...args,modBlocks:[record],patch:{...patch,palette:[state]}});
+  await assert.rejects(write('demo:panel[material=city:steel/blue+3]'),/无效的方块属性/);
+  for(const bad of ['x=y','x,open=true','x{data:1}','x|y','a b','x]','+1\n']){
+    await assert.rejects(write(block.id,{...block,properties:{material:[...block.properties.material,bad]}}),/属性目录无效/);
+  }
+  const state='demo:panel[material=city:steel/blue+1]';
+  const out=await write(state);
+  const raw=await readRawChunk(out.path,0,0);
+  const section=raw.sections.find(s=>s.Y===4);
+  assert.equal(section.block_states.palette.find(p=>p.Name===block.id).Properties.material,'city:steel/blue+1');
+  const w=await openWorld(out.path);
+  try{assert.equal(blockAt(await w.getChunk(0,0,true),0,64,0),state);}
+  finally{await w.close();}
+});
+
 test('static candidates, invalid registries, commands, NBT and spoofed vanilla entries cannot authorize writes',async t=>{
   const {args,patch,folder}=await fixture(t);
   const b=sampleBlock;
