@@ -2,7 +2,7 @@ import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} 
 import {isAbsolute,join,relative} from 'node:path'
 import {parseSkill,type SkillDoc} from '../src/skills'
 import {listSkills,readSkill} from '../src/skill-access'
-import {skillSources} from '../src/skill-sources'
+import {defaultSkillSources,skillSources} from '../src/skill-sources'
 
 const perFile=128*1024,totalBytes=4*1024*1024
 const validName=/^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -44,7 +44,7 @@ export function createSkills(root:string,enabled?:string[]){
  if(!isAbsolute(root)||/^[\\/]{2}/.test(root))throw Error('技能工作区需要本机绝对路径')
  if(enabled!==undefined&&(!Array.isArray(enabled)||enabled.some(n=>
   typeof n!=='string'||n.length>64||!validName.test(n)||device.test(n))))throw Error('无效的技能名称')
- const names=new Set(enabled??skillSources.keys())
+ const names=new Set(enabled??defaultSkillSources.keys())
  if([...names].filter(n=>!skillSources.has(n)).length>64)throw Error('最多启用 64 份自定义技能')
  const loaded=new Map<string,SkillDoc>()
  let remaining=totalBytes
@@ -72,11 +72,10 @@ export function createSkills(root:string,enabled?:string[]){
  function read(a:Record<string,any>){
   const part=a.part??'guide'
   if(!['guide','outline','template','full'].includes(part))throw Error('未知技能内容类型')
+  if(a.variant!==undefined&&part!=='template')throw Error('仅 part=template 可指定 variant')
   const doc=get(a.name)
   if(part==='template'&&!doc.example)throw Error('该技能只有设计规范，没有模板')
-  // All bundled templates fit a single default page and remain valid JSON.
-  const {exercise,...page}=readSkill(doc,{...a,part:part==='template'?'exercise':part,
-   limit:a.limit??(part==='template'?12000:undefined)})
+  const {exercise,...page}=readSkill(doc,{...a,part:part==='template'?'exercise':part})
   return {...page,part,template:exercise}
  }
  return {get,list,read}

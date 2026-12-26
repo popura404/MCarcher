@@ -12,9 +12,16 @@ import roads from '../skills/yuushya-roads/SKILL.md'
 import stop from '../skills/bus-stop/SKILL.md'
 import terrain from '../skills/terrain-site/SKILL.md'
 import projection from '../skills/projection-reuse/SKILL.md'
+import depth from '../skills/facade-depth/SKILL.md'
+import millennium from '../skills/china-millennium/SKILL.md'
 
-export const skillSources:ReadonlyMap<string,string>=new Map([
+// Preserve the standalone server's default selection. The desktop shelf
+// also shows the opt-in presets, with sharing controlled per user.
+export const defaultSkillSources:ReadonlyMap<string,string>=new Map([
  ['building-design',building],['facade-design',facade],['floor-design',floor],['interior-design',interior],
  ['yuushya-facades',bookshop],['doomsday-interiors',workshop],['corner-shop',shop],['harbor-workshop',harbor],
  ['street-layout',layout],['yuushya-roads',roads],['bus-stop',stop],['terrain-site',terrain],['projection-reuse',projection]
+])
+export const skillSources:ReadonlyMap<string,string>=new Map([
+ ...defaultSkillSources,['facade-depth',depth],['china-millennium',millennium]
 ])

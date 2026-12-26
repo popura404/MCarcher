@@ -419,7 +419,9 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
   }
   await loc('[data-field=skillFilter]').selectOption('preset')
   const snapshot=await page.locator('.skList h4,.skList [data-doc]').evaluateAll(els=>els.map(el=>[el.dataset.doc,el.innerText]))
-  assert.equal(snapshot.filter(([id])=>id).length,13)
+  assert.equal(snapshot.filter(([id])=>id).length,15)
+  for(const name of ['facade-depth','china-millennium'])
+   assert.match(snapshot.find(([id])=>id===name)[1],/通用[\s\S]*未启用/)
   assert.match(snapshot.find(([id])=>id==='building-design')[1],/通用[\s\S]*MCP/)
   assert.match(snapshot.find(([id])=>id==='yuushya-roads')[1],/方块小镇[\s\S]*未启用/)
   assert.match(snapshot.find(([id])=>id==='doomsday-interiors')[1],/末日装饰[\s\S]*未启用/)
@@ -507,7 +509,7 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
  await action('close')
  assert.deepEqual(await skillState(),beforeSkills)
  await action('skills');await loc('[data-skill=clear]').click();await action('close')
- console.log('13 preset labels and sharing choices unchanged through JARs, registry import, save and reopen')
+ console.log('15 preset labels and sharing choices unchanged through JARs, registry import, save and reopen')
  assert.deepEqual(errors,[]);console.log('Real JAR desktop import passed.')
 }
 async function street({page,loc,shot,settle,choose,action,set,errors,force}){
@@ -683,7 +685,23 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
  assert.match(await loc('#skillCheck').innerText(),/未分类.*未标注/)
  await sk('back')
  await loc('[data-field=skillFilter]').selectOption('preset')
- assert.equal(await page.locator('[data-doc]').count(),13)
+ assert.equal(await page.locator('[data-doc]').count(),15)
+ for(const name of ['facade-depth','china-millennium']){
+  await loc('[data-doc='+name+']').click()
+  for(const key of ['skillMCP','skillActive'])assert.equal(await loc('[data-field='+key+']').isChecked(),false)
+  const picker=page.locator('[data-field=skillVariant]')
+  if(name==='facade-depth')assert.equal(await picker.count(),0)
+  else{
+   assert.equal(await picker.inputValue(),'')
+   for(const id of ['landmark','hall','']){
+    await picker.selectOption(id)
+    const json=page.locator('#skillArticle article details pre')
+    assert.equal(await json.count(),1)
+    const first=JSON.parse(await json.textContent()).operations[0]
+    assert.equal(first.floors,id==='landmark'?11:id==='hall'?4:6)
+   }
+  }
+ }
  await loc('[data-field=skillCategory]').selectOption('interior')
  assert.equal(await page.locator('[data-doc]').count(),2)
  await loc('[data-field=skillMod]').selectOption('doomsday_decoration')

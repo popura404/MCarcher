@@ -26,8 +26,9 @@ export function planText(args:Args,skills:SkillDoc[],shareHint=cliHint){
  if(args.exercise!==undefined){
   const doc=sharedSkill(skills,args.exercise,shareHint)
   if(!args.origin)throw Error('模板需要 origin，含 x、y、z 世界坐标')
-  return exercise(doc,args.origin)
+  return exercise(doc,args.origin,args.variant)
  }
+ if(args.variant!==undefined)throw Error('仅 exercise 可指定 variant')
  if(args.origin!==undefined)throw Error('只有模板使用 origin。operations 中请使用绝对世界坐标。')
  return JSON.stringify({operations:args.operations})
 }

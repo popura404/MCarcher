@@ -954,10 +954,10 @@ function review(text:string,lesson?:SkillDoc){
   if(lesson?.name==='yuushya-roads')toast('已应用练习。可在“技能与教程”中检查路面、箭头和护栏。',false,6000)
  },lesson?'复核练习 · '+lesson.title:undefined)
 }
-async function practice(doc:SkillDoc){
+async function practice(doc:SkillDoc,variant?:string){
  if(!sampleScene(doc)){
   const next=fresh(doc.title.split(' · ')[0]+'练习')
-  const lesson=exercise(doc,pt(0,next.ground,0))
+  const lesson=exercise(doc,pt(0,next.ground,0),variant)
   return ensureSaved(()=>{
    reset(next,undefined,{...initialView(),zoom:14,angle:.43,pitch:.50})
    review(lesson,doc)
@@ -969,14 +969,14 @@ async function practice(doc:SkillDoc){
  if(!sample.catalog?.names?.['yuushya:asphalt'])throw Error('示例中没有方块小镇材料，请在素材中导入')
  const enabled=await invoke<boolean>('resources',{files:sample.catalog.sources||[]})
  const next={...fresh(doc.name==='yuushya-roads'?'方块小镇道路练习':doc.title.split(' · ')[0]+'练习'),catalog:sample.catalog}
- const lesson=exercise(doc,pt(0,next.ground,0))
+ const lesson=exercise(doc,pt(0,next.ground,0),variant)
  await ensureSaved(()=>{
   reset(next,undefined,{...initialView(),zoom:14,angle:.25,pitch:.76},undefined,enabled)
   review(lesson,doc)
  })
 }
 function skillLibrary(){
- return showSkills({project:p,selected,hasExample:hasStreet,practice,preview:d=>review(exercise(d,area?center(area):centerPoint()),d),assistant:assist})
+ return showSkills({project:p,selected,hasExample:hasStreet,practice,preview:(d,variant)=>review(exercise(d,area?center(area):centerPoint(),variant),d),assistant:assist})
 }
 function aiContext(){
  const center=centerPoint(),prompt=val('prompt')

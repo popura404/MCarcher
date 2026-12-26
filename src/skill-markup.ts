@@ -5,12 +5,16 @@ const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function inline(text:string){
  return text.split('\x60').map((s,i)=>i%2?'<code>'+esc(s)+'</code>':esc(s).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')).join('')
 }
-export function lessonMarkup(body:string){
+export function lessonMarkup(body:string,variant?:string){
  let code:string[]|undefined,fence='',label='',out='',list=false
  const end=()=>{if(list)out+='</ul>';list=false}
  const block=()=>{
-  const str=esc((code??[]).join('\n'))
-  out+=label==='mapstudio'?'<details><summary>查看练习 JSON</summary><pre>'+str+'</pre></details>':'<pre>'+str+'</pre>'
+  const match=/^mapstudio(?:\s+([a-z0-9-]+))?$/.exec(label)
+  const id=match?.[1]??''
+  if(!match||variant===undefined||variant===id){
+   const pre='<pre>'+esc((code??[]).join('\n'))+'</pre>'
+   out+=match?'<details><summary>查看练习 JSON'+(id?' · '+esc(id):'')+'</summary>'+pre+'</details>':pre
+  }
   code=undefined
  }
  for(const raw of body.split('\n')){

@@ -104,9 +104,36 @@
 
 ## 技能与材料
 
+独立服务默认开放原有的 13 份技能。两份建筑预设随项目提供，默认关闭。用 `--skills facade-depth,china-millennium` 可单独开放这两份。此参数会替换默认名单，如还需要其他技能，请把它们的名称一并列出。
+
+| 预设 | 分类 | 适用场景 |
+|---|---|---|
+| [facade-depth](../skills/facade-depth/SKILL.md) | 外墙与屋顶 | 针对平直墙面设计退窗、跨层边框、入口雨棚和转角折檐，附三层阅览室 |
+| [china-millennium](../skills/china-millennium/SKILL.md) | 整栋建筑 | 按用途设计家属院、商住楼、学校、百货、宾馆和办公大厦，可独立放置三种样例 |
+
+两份都归在通用范围，用 `mod: "vanilla"` 筛选。模板只依赖原版，指南列出方块小镇与末日装饰的可选替换。模板原点在入口地板，外挑件是独立结构，调整主体时需同步移动或重排。改造已有建筑时可只读指南，避免重复放入整栋楼。
+
 `list_skills` 仅列启用项，支持作者标记的 category、mod，以及 query、offset、limit、verbose。mod 可为模组 ID，或 vanilla、modded、unmarked。导入模组不会启用技能。用 `read_skill` 指定 name 和 part。outline 先取目录，guide 可加 section，template 读取设计 JSON，full 才含完整内容。
 
-有模板的技能可直接送入试算或应用，例如 `{"revision":"<revision>","template":"corner-shop","origin":{"x":40,"y":64,"z":0}}`。原点为模板锚点。自定义技能放在工作区的 `skills/<name>/SKILL.md`，通过启动名单显式开放。名称用小写英文、数字和短横线，必须和目录相同。格式见[道路规范](../skills/yuushya-roads/SKILL.md)。单文件上限 128 KiB，最多 64 个自定义项，共 4 MiB。更改后重启服务。
+有模板的技能可直接送入试算或应用，例如 `{"revision":"<revision>","template":"corner-shop","origin":{"x":40,"y":64,"z":0}}`。原点为模板锚点。
+
+### 同一技能的多个模板
+
+`list_skills` 和 `read_skill` 在有可选模板时返回 `variants`，仅列额外的编号。`china-millennium` 的原点在主楼南门地板，表中坐标相对原点，包含两端和外挑件。
+
+| `variant` | 单独放置的内容 | X | Y | Z |
+|---|---|---|---|---|
+| 省略 | 六层家属院单元楼、封阳台与外机 | −12…13 | 0…32 | −12…3 |
+| `landmark` | 十一层电信大厦、两座两层营业厅、弧幕与装饰塔冠 | −23…23 | 0…84 | −18…8 |
+| `hall` | 四层百货、带钟面和舷窗的柱廊、侧檐 | −25…25 | 0…25 | −24…8 |
+
+直接试算大厦时，将 `{"revision":"<revision>","template":"china-millennium","variant":"landmark","origin":{"x":40,"y":64,"z":0}}` 传给 `validate_design`，无需先取方块 JSON。确认后只用 `revision` 和返回的 `planId` 应用。需要修改时，通过 `read_skill` 传 `{"name":"china-millennium","part":"template","variant":"hall"}` 单独取出商场，按 `nextOffset` 续读。编号不存在会报错。
+
+地标的弧形幕墙、圆盘与塔尖参考了[《三联生活周刊》的千禧年建筑摄影报道](https://www.lifeweek.com.cn/h5/article/detail.do?artId=234684)。样例按方块尺度重新设计，普通住宅、商场和大厦各用自己的构件。
+
+### 自定义技能
+
+自定义技能放在工作区的 `skills/<name>/SKILL.md`，通过启动名单显式开放。名称用小写英文、数字和短横线，必须和目录相同。格式见[道路规范](../skills/yuushya-roads/SKILL.md)。一个 `mapstudio` 代码块定义默认模板，附加模板用 `mapstudio landmark` 这样的代码块标签。编号遵循技能名的格式，禁止重复或使用 `default`。每个模板独立包含 `anchor` 与 `operations`，均从指南中移除。单文件上限 128 KiB，最多 64 个自定义项，共 4 MiB。更改后重启服务。
 
 `import_asset` 统一使用 revision、kind 和 path。
 

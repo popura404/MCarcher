@@ -2,7 +2,7 @@ import type {Point} from './model'
 
 export const categories={building:'整栋建筑',facade:'外墙与屋顶',floor:'楼层设计',interior:'室内陈设',road:'道路规划',street:'街道设施',terrain:'地形与选址',projection:'投影复用',other:'未分类'}
 export const categoryLabel=(c:string)=>Object.hasOwn(categories,c)?categories[c as keyof typeof categories]:c
-export type SkillDoc={name:string,title:string,description:string,text:string,body:string,guide:string,example?:string,ids:string[],category:string,mods:string[],scope:'unmarked'|'general'|'modded'}
+export type SkillDoc={name:string,title:string,description:string,text:string,body:string,guide:string,example?:string,variants?:Record<string,string>,ids:string[],category:string,mods:string[],scope:'unmarked'|'general'|'modded'}
 export const modNames:Record<string,string>={yuushya:'方块小镇',doomsday_decoration:'末日装饰'}
 export const modTitle=(id:string)=>Object.hasOwn(modNames,id)?modNames[id]:id
 export const modLabel=(d:SkillDoc)=>d.scope==='unmarked'?'未标注':d.mods.length?d.mods.map(modTitle).join(' + '):'通用'
@@ -153,7 +153,8 @@ export function parseSkill(source:string):SkillDoc{
  const bodyLines=lines.slice(end+1),body=markdownText(bodyLines)
  if(!body)throw Error('请在描述后添加 Skill 正文')
  let title=''
- let example:string|undefined,fence='',writing=false
+ let example:string|undefined,fence='',writing=false,variant=''
+ const variants:Record<string,string>={}
  const code:string[]=[],guideRows:string[]=[]
  for(const line of bodyLines){
   const inExercise=writing
@@ -161,10 +162,22 @@ export function parseSkill(source:string):SkillDoc{
   const m=/^\s*([\x60]{3,}|~{3,})(.*)$/s.exec(line)
   if(!fence&&m){
    fence=m[1]
-   writing=m[2].trim().toLowerCase()==='mapstudio'
-   if(writing&&example!==undefined)throw Error('一份 Skill 只支持一个 mapstudio 模板块')
+   const template=/^mapstudio(?:\s+(.+))?$/is.exec(m[2].trim())
+   writing=!!template
+   if(template){
+    variant=template[1]??''
+    if(!variant&&example!==undefined)throw Error('一份 Skill 只支持一个 mapstudio 默认模板块')
+    if(variant&&(variant==='default'||variant.length>64||!idFormat.test(variant)))
+     throw Error('模板变体 variant 需为 1–64 位小写字母、数字，单词间可用短横线，不能命名为 default')
+    if(Object.hasOwn(variants,variant))throw Error('模板变体 variant 重复 '+variant)
+    code.length=0
+   }
   }else if(m&&m[1].startsWith(fence)&&!m[2].trim()){
-   if(writing)example=code.join('\n').trim()
+   if(writing){
+    const json=code.join('\n').trim()
+    if(variant)variants[variant]=json
+    else example=json
+   }
    fence='';writing=false
   }else if(writing)code.push(line)
   if(!writing&&!inExercise)guideRows.push(line)
@@ -174,9 +187,26 @@ export function parseSkill(source:string):SkillDoc{
  const mods=declared??[]
  const scope:SkillDoc['scope']=!declared?'unmarked':declared.length?'modded':'general'
  const guide=markdownText(guideRows)
- const doc={name,description,title:title||name,text,body,example,ids,category,mods,scope,guide}
- if(example!==undefined)exercise(doc,{x:0,y:0,z:0})
+ const doc:SkillDoc={name,description,title:title||name,text,body,example,ids,category,mods,scope,guide}
+ const names=Object.keys(variants)
+ if(names.length){
+  if(example===undefined)throw Error('提供模板变体时还需一个不带名称的 mapstudio 默认模板块')
+  doc.variants=variants
+ }
+ const origin={x:0,y:0,z:0}
+ if(example!==undefined)exercise(doc,origin)
+ for(const id of names)exercise(doc,origin,id)
  return doc
+}
+
+export function templateText(doc:SkillDoc,variant?:string):string{
+ if(variant!==undefined){
+  if(typeof variant!=='string'||!doc.variants||!Object.hasOwn(doc.variants,variant))
+   throw Error('未找到模板变体 variant，请从 variants 中选择，或省略以使用默认模板')
+  return doc.variants[variant]
+ }
+ if(doc.example===undefined)throw Error('这份 Skill 没有模板方案')
+ return doc.example
 }
 
 function offset(n:unknown,base:number){
@@ -185,11 +215,11 @@ function offset(n:unknown,base:number){
 }
 // Exercises only insert objects around an explicit local origin. The normal
 // planner validates every remaining field, budget, protection and material.
-export function exercise(doc:SkillDoc,at:Point){
+export function exercise(doc:SkillDoc,at:Point,variant?:string){
  if(!at||![at.x,at.y,at.z].every(Number.isSafeInteger))throw Error('模板原点 origin 的 x、y、z 必须为整数')
- if(doc.example===undefined)throw Error('这份 Skill 没有模板方案')
+ const json=templateText(doc,variant)
  let data
- try{data=JSON.parse(doc.example)}catch{throw Error('mapstudio 模板块需要有效的 JSON')}
+ try{data=JSON.parse(json)}catch{throw Error('mapstudio 模板块需要有效的 JSON')}
  if(data?.anchor!=='center'||!Array.isArray(data.operations)||!data.operations.length||data.operations.length>32||
     Object.keys(data).some(k=>k!=='anchor'&&k!=='operations'))throw Error('请设置 anchor 为 center，并提供 1–32 项 operations')
  for(const op of data.operations){

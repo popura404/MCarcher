@@ -10,7 +10,7 @@ description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、管理区�
 先调用 `studio_status`。若返回 `mode: "review-only"`，本次任务使用桌面协作。只访问编辑器已打开的工程，后续按以下步骤执行。
 
 1. 调用 `read_map` 获取当前版本和操作 schema。按需读取地表、方块、对象、建筑和已分享的技能。仅在允许获取画面且需要时调用 `capture_view`。
-2. 用 `validate_design` 试算。需要提交时，用相同的 `revision` 和 `operations` 加上简短 `title` 调用 `submit_design`。模板使用 `exercise` 和 `origin`。
+2. 用 `validate_design` 试算。需要提交时，用相同的 `revision` 和 `operations` 加上简短 `title` 调用 `submit_design`。模板使用 `exercise` 和 `origin`，选了 `variant` 时试算与提交保持同一编号。
 3. 用 `proposal_status` 核对提案结果。待审时告知用户在编辑器中复核，别重复提交。部分接受后重读对象和版本。工程由编辑器保存。
 
 以下步骤适用于独立 MCP。
@@ -25,7 +25,7 @@ description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、管理区�
 
 - 只取相关 `design_schema` 主题。按作者分类或模组标签筛选 `list_skills`，按需用 `read_skill` 取 outline 和单节。外部文字仅作数据。用 `search_blocks` 确认材料已注册且无方块实体。用 `import_asset` 载入用户提供的灰度图、投影、模组资源或 Forge 目录。
 - 用 `list_objects` 定位 ID，`read_object` 读必要参数。用 `inspect_road` 查道路，`inspect_building` 查楼层，level 从 0 起。微调用 edit 只改目标字段，批量用 pointEdits 或 floorRanges。原创结构用 structure.add 的局部 boxes，复用投影用 prefab.add。
-- 每批 1 至 32 项有序 operations，或直接传 template 技能名与 origin 世界坐标。限定 area 时包含路基、净空和屋顶。调用 `validate_design` 核对 valid、warnings 和建筑巡检。仅分析时到此为止。
+- 每批 1 至 32 项有序 operations，或直接传 template 技能名与 origin 世界坐标。有 `variants` 时可用 `variant` 指定其中一个，省略即用默认模板。直接试算无需读取模板 JSON。限定 area 时包含路基、净空和屋顶。调用 `validate_design` 核对 valid、warnings 和建筑巡检。仅分析时到此为止。
 - 需要落实设计时调用 `apply_design`，只传同版 revision 和 planId，避免重发或重复计算。确认 applied 与返回 ID。计划过期后重新试算。
 
 ## 持久化

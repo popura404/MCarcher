@@ -123,8 +123,9 @@ export async function createSession(opts:Options){
  function prepare(a:Args):Prepared{
   if(!!a.template===!!a.operations)throw Error('Supply operations OR template with origin')
   if(!!a.template!==!!a.origin)throw Error('Only template requires origin={x,y,z}')
+  if(a.variant!==undefined&&!a.template)throw Error('variant requires template')
   if(a.area)checkBox(a.area)
-  const text=a.template?exercise(skills.get(a.template),a.origin):JSON.stringify({operations:a.operations})
+  const text=a.template?exercise(skills.get(a.template),a.origin,a.variant):JSON.stringify({operations:a.operations})
   const plan=proposal(text,project,a.area,labels())
   const report=reviewPlan(plan,project,false,box=>sceneIndex(project).query(box))
   const lo=world?.info.minY??-64,hi=world?.info.maxY??319
@@ -144,7 +145,7 @@ export async function createSession(opts:Options){
   return {objects:plan.objects,report,ids,planId:randomUUID()}
  }
  function designCall(a:Args,apply:boolean){
-  if(a.planId&&(a.template||a.origin||a.operations||a.area))throw Error('planId must be used alone with revision')
+  if(a.planId&&(a.template||a.variant!==undefined||a.origin||a.operations||a.area))throw Error('planId must be used alone with revision')
   const batch=a.planId?plans.get(a.planId):prepare(a)
   if(!batch)throw Error('Plan expired. Validate again or supply operations directly.')
   const {report,ids,planId,objects}=batch

@@ -49,7 +49,16 @@ export function ensureSkills(){
 function button(action:string,label:string,ic='',cls=''){
  return '<button type="button" data-skill="'+action+'" class="'+cls+'">'+(ic?icon(ic):'')+esc(label)+'</button>'
 }
-type Actions={project:Project,selected:string,hasExample:boolean,practice:(d:SkillDoc)=>Promise<void>,preview:(d:SkillDoc)=>void,assistant:()=>void}
+type Actions={project:Project,selected:string,hasExample:boolean,practice:(d:SkillDoc,variant?:string)=>Promise<void>,preview:(d:SkillDoc,variant?:string)=>void,assistant:()=>void}
+function templatePicker(doc:SkillDoc){
+ if(!doc.variants||!doc.example)return ''
+ const entries=Object.entries({'':doc.example,...doc.variants}).map(([id,text])=>{
+  const name=JSON.parse(text).operations[0].name
+  const key=id||'默认'
+  return [id,typeof name==='string'&&name.trim()?name.trim().slice(0,24)+' · '+key:key]
+ })
+ return field('模板',select('skillVariant','',Object.fromEntries(entries)))
+}
 function setActive(doc:SkillDoc,state:boolean){
  if(!state){enabled.delete(doc.name);return}
  const next=new Set(enabled).add(doc.name)
@@ -80,11 +89,11 @@ export async function showSkills(actions:Actions){
    '<div class="row">'+button('export','导出','FileOutput')+(base?button('clone','创建副本','Copy'):button('edit','编辑','PenLine')+button('remove','移除','','danger'))+'</div></div>'+
    '<div class="skFacts"><span>'+icon('Library')+esc(categoryLabel(doc.category))+'</span><span>'+icon('Boxes')+esc(modLabel(doc))+'</span><span title="仅统计说明和指南。启用 MCP 分享后，客户端也可以单独读取练习 JSON。">'+icon('BookOpen')+'指南 '+refSize(doc).toLocaleString('zh-CN')+' 字</span></div>'+
    (road?streetPlan():'')+
-   '<div id="skillAudit" aria-live="polite"></div><article>'+lessonMarkup(doc.body)+'</article></div>'
+   '<div id="skillAudit" aria-live="polite"></div><article>'+lessonMarkup(doc.body,'')+'</article></div>'
   const tools='<div class="skAccess"><div><label>'+check('skillMCP',isShared(doc))+'启用 MCP 分享</label><small>'+(base?'本机记住选择，跨工程生效':'关闭连接或切换工程后停用')+'</small></div>'+
    '<div><label>'+check('skillActive',active)+'内置助手引用</label><small>仅附说明与指南</small></div>'+
    '<div class="skCount"><strong id="skillCount"></strong>'+button('clear','全部停用')+'</div></div>'+
-   '<div class="skBar">'+button('assistant','带入 AI 助手','Sparkles')+
+   '<div class="skBar">'+button('assistant','带入 AI 助手','Sparkles')+templatePicker(doc)+
    (canCheck?button('audit',road?'检查练习':'检查建筑','ShieldCheck','bordered'):'')+
    (sample?button('preview','放入当前工程','','bordered'):'')+
    (practice?button('practice','进入练习场',road?'Route':'Building2','primary'):'')+'</div>'
@@ -126,6 +135,10 @@ export async function showSkills(actions:Actions){
   pick('skillCategory').onchange=()=>{category=pick('skillCategory').value;list()}
   pick('skillMod').onchange=()=>{mod=pick('skillMod').value;list()}
   pick('skillFilter').onchange=()=>{filter=pick('skillFilter').value;list()}
+  const variant=shelf.querySelector<HTMLSelectElement>('[data-field=skillVariant]')
+  if(variant)variant.onchange=()=>{
+   shelf.querySelector('#skillArticle article')!.innerHTML=lessonMarkup(doc.body,variant.value)
+  }
   toggle.onchange=()=>{
    try{setActive(doc,toggle.checked);list();$('dialogError').textContent=''}
    catch(e){toggle.checked=!toggle.checked;fail(e)}
@@ -143,8 +156,8 @@ export async function showSkills(actions:Actions){
    }
    if(action==='clone'){editor(asCopy(doc,new Set(docs.map(d=>d.name))).text,'预设副本');return}
    if(action==='assistant'){setActive(doc,true);actions.assistant();return}
-   if(action==='preview'){actions.preview(doc);return}
-   if(action==='practice'){await actions.practice(doc);return}
+   if(action==='preview'){actions.preview(doc,variant?.value||undefined);return}
+   if(action==='practice'){await actions.practice(doc,variant?.value||undefined);return}
    if(action==='audit'){
     const building=actions.project.objects.find(o=>o.id===actions.selected&&!o.hidden)
     if(!road&&building?.kind!=='building')throw Error('请先在地图选择一栋可编辑的建筑'+(practice?'，或进入本课练习场':''))

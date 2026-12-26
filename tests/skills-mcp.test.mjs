@@ -50,6 +50,29 @@ test('default discovery exposes compact metadata, only requested sections and te
  assert.equal(createSkills(root,[]).list().total,0)
 })
 
+test('exterior and millennium guides are packaged but require explicit opt-in',t=>{
+ const {root}=fixture(t)
+ const defaults=createSkills(root)
+ for(const [name,category] of [['facade-depth','facade'],['china-millennium','building']]){
+  assert.throws(()=>defaults.read({name}),/未启用/)
+  const shelf=createSkills(root,[name])
+  const [row]=shelf.list({mod:'vanilla',category}).skills
+  assert.equal(row.name,name)
+  assert.ok(row.builtIn&&row.template)
+  const guide=shelf.read({name}).markdown
+  assert.ok(guide.length<1200)
+  assert.doesNotMatch(guide,/"operations"/)
+  assert.ok(shelf.read({name,part:'outline'}).sections.length>=4)
+  const variants=name==='china-millennium'?['landmark','hall']:[]
+  assert.deepEqual(row.variants??[],variants)
+  for(const variant of [undefined,...variants]){
+   const page=shelf.read({name,part:'template',variant})
+   assert.equal(page.nextOffset,undefined)
+   assert.deepEqual(JSON.parse(page.markdown).operations,JSON.parse(exercise(shelf.get(name),{x:0,y:0,z:0},variant)).operations)
+  }
+ }
+})
+
 test('explicit names are lazy, author-classified and stable for one session',t=>{
  const {root,put}=fixture(t)
  const shelf=createSkills(root,['mine','mine','yuushya-roads'])

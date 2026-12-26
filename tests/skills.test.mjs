@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bundle} from './bundle.mjs'
 
-const {parseSkill,exercise,referencedSkills,skillReferences,MAX_ACTIVE,MAX_CONTEXT,SPOTLIGHT,blankSkill,lessonMarkup}=bundle(
- "export * from './src/skills'; export {lessonMarkup} from './src/skill-markup'")
+const {parseSkill,exercise,templateText,readSkill,listSkills,referencedSkills,skillReferences,MAX_ACTIVE,MAX_CONTEXT,SPOTLIGHT,blankSkill,lessonMarkup}=bundle(
+ "export * from './src/skills'; export {lessonMarkup} from './src/skill-markup'; export {listSkills,readSkill} from './src/skill-access'")
 const source=(id='demo',body='正文',desc='模板')=>'---\nname: '+id+'\ndescription: '+desc+'\n---\n'+body
 const code=doc=>'~~~mapstudio\n'+JSON.stringify(doc)+'\n~~~'
 const lesson=ops=>parseSkill(source('demo',code({anchor:'center',operations:ops})))
@@ -92,6 +92,57 @@ test('nested fences are inert, duplicate, invalid and unterminated exercises fai
  assert.throws(()=>parseSkill(source('invalid',inner)),/有效的 JSON/)
  const escaped=lesson([{...road,name:'</pre><img src=x>'}])
  assert.doesNotMatch(lessonMarkup(escaped.body),/<img/)
+})
+
+test('named templates resolve independently, move once and stay out of guides and summaries',()=>{
+ const tower={type:'building.add',name:'TOWER_ONLY',x:3,y:1,z:-9}
+ const primary=code({anchor:'center',operations:[road]})
+ const json=JSON.stringify({anchor:'center',operations:[tower]})
+ const named='~~~MapStudio landmark\n'+json+'\n~~~'
+ const other=primary.replace('mapstudio','mapstudio west-2')
+ const d=parseSkill(source('demo',['# 城区',primary,'## 地标',named,'说明',other].join('\n')))
+ assert.equal(templateText(d),d.example)
+ assert.equal(templateText(d,'landmark'),json)
+ assert.equal(templateText(d,'west-2'),d.example)
+ assert.doesNotMatch(lessonMarkup(d.body,''),/TOWER_ONLY/)
+ const html=lessonMarkup(d.body,'landmark')
+ assert.match(html,/TOWER_ONLY/)
+ assert.doesNotMatch(html,/road\.add/)
+ assert.equal(html.match(/<details>/g).length,1)
+ assert.deepEqual(JSON.parse(exercise(d,origin,'landmark')).operations,[{...tower,x:-129,y:65,z:2039}])
+ assert.equal(JSON.parse(exercise(d,origin)).operations[0].type,'road.add')
+ assert.equal(readSkill(d,{part:'exercise',variant:'landmark',offset:5,limit:30}).markdown,json.slice(5,35))
+ assert.equal(readSkill(d,{part:'exercise'}).markdown,d.example)
+ assert.equal(readSkill(d,{part:'guide',section:1}).markdown,'## 地标\n说明')
+ assert.equal(readSkill(d,{part:'full'}).markdown,d.body)
+ const plain=lesson([road]),[row,single]=listSkills([d,plain],()=>true).skills
+ for(const item of [row,readSkill(d),readSkill(d,{part:'outline'})]){
+  assert.deepEqual(item.variants,['landmark','west-2'])
+  assert.doesNotMatch(JSON.stringify(item),/TOWER_ONLY|anchor|mapstudio/i)
+ }
+ assert.doesNotMatch(JSON.stringify(skillReferences([d])),/TOWER_ONLY|anchor|mapstudio/i)
+ for(const item of [plain,single,readSkill(plain)])assert.ok(!Object.hasOwn(item,'variants'))
+ for(const variant of ['','Landmark','default','constructor','__proto__',null,['landmark']]){
+  assert.throws(()=>exercise(d,origin,variant),/variant/)
+  assert.throws(()=>readSkill(d,{part:'exercise',variant}),/variant/)
+ }
+ for(const part of ['guide','full','outline'])assert.throws(()=>readSkill(d,{part,variant:'landmark'}),/variant/)
+})
+
+test('every named template must have a unique valid id, a primary template and insert-only JSON',()=>{
+ const primary=code({anchor:'center',operations:[road]})
+ const named=primary.replace('mapstudio','mapstudio tower')
+ const parse=extra=>parseSkill(source('demo',primary+'\n'+extra))
+ assert.throws(()=>parseSkill(source('demo',named)),/默认模板/)
+ assert.throws(()=>parse(named+'\n'+named),/重复/)
+ assert.throws(()=>parse(named.slice(0,-3)),/结尾/)
+ assert.throws(()=>parse(named.replace('road.add','edit')),/新增/)
+ assert.throws(()=>parse(named.replace('{','!')),/有效的 JSON/)
+ for(const id of ['default','Upper','a--b','a.b','two words','_','a'.repeat(65)])
+  assert.throws(()=>parse(named.replace('tower',id)),/variant/)
+ const nested='~~~~markdown\n'+named+'\n~~~~'
+ assert.equal(parse(nested).variants,undefined)
+ assert.equal(parse(nested).guide,nested)
 })
 
 test('center translation affects world anchors once, never local boxes, dimensions or subsequent calls',()=>{
