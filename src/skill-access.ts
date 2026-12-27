@@ -71,7 +71,7 @@ export function readSkill(d:SkillDoc,a:ReadOptions={}){
   const rows=sections(d),limit=a.limit===undefined?40:Math.min(a.limit,100)
   return {...base,sections:rows.slice(offset,offset+limit).map((s,i)=>({index:offset+i,title:s.title})),total:rows.length,hasMore:offset+limit<rows.length}
  }
- // Each built-in template fits on one page so clients can parse the JSON directly.
+ // Large neighbourhoods span several pages. Concatenate before parsing.
  const limit=Math.min(12000,a.limit??(part==='exercise'?12000:4096))
  const guide=a.section===undefined?d.guide:sections(d)[a.section]?.body.join('\n').trimEnd()
  if(guide===undefined)throw Error('没有该章节，请先读取 outline')

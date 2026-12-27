@@ -1,4 +1,5 @@
 import type {Point} from './model'
+import {districtTemplate} from './districts'
 
 export const categories={building:'整栋建筑',facade:'外墙与屋顶',floor:'楼层设计',interior:'室内陈设',road:'道路规划',street:'街道设施',terrain:'地形与选址',projection:'投影复用',other:'未分类'}
 export const categoryLabel=(c:string)=>Object.hasOwn(categories,c)?categories[c as keyof typeof categories]:c
@@ -155,6 +156,7 @@ export function parseSkill(source:string):SkillDoc{
  let title=''
  let example:string|undefined,fence='',writing=false,variant=''
  const variants:Record<string,string>={}
+ const districts=new Set<string>()
  const code:string[]=[],guideRows:string[]=[]
  for(const line of bodyLines){
   const inExercise=writing
@@ -174,7 +176,15 @@ export function parseSkill(source:string):SkillDoc{
    }
   }else if(m&&m[1].startsWith(fence)&&!m[2].trim()){
    if(writing){
-    const json=code.join('\n').trim()
+    let json=code.join('\n').trim()
+    let data
+    try{data=JSON.parse(json)}catch{throw Error('mapstudio 模板块需要有效的 JSON')}
+    if(data&&Object.hasOwn(data,'district')){
+     if(data.anchor!=='center'||Object.keys(data).length!==2)throw Error('街区模板仅接受 anchor 为 center 和 district')
+     if(districts.has(data.district))throw Error('同一街区模板不可重复引用')
+     districts.add(data.district)
+     json=districtTemplate(data.district)
+    }
     if(variant)variants[variant]=json
     else example=json
    }

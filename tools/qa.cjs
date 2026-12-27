@@ -419,8 +419,8 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
   }
   await loc('[data-field=skillFilter]').selectOption('preset')
   const snapshot=await page.locator('.skList h4,.skList [data-doc]').evaluateAll(els=>els.map(el=>[el.dataset.doc,el.innerText]))
-  assert.equal(snapshot.filter(([id])=>id).length,15)
-  for(const name of ['facade-depth','china-millennium'])
+  assert.equal(snapshot.filter(([id])=>id).length,16)
+  for(const name of ['facade-depth','china-millennium','china-districts'])
    assert.match(snapshot.find(([id])=>id===name)[1],/通用[\s\S]*未启用/)
   assert.match(snapshot.find(([id])=>id==='building-design')[1],/通用[\s\S]*MCP/)
   assert.match(snapshot.find(([id])=>id==='yuushya-roads')[1],/方块小镇[\s\S]*未启用/)
@@ -509,7 +509,7 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
  await action('close')
  assert.deepEqual(await skillState(),beforeSkills)
  await action('skills');await loc('[data-skill=clear]').click();await action('close')
- console.log('15 preset labels and sharing choices unchanged through JARs, registry import, save and reopen')
+ console.log('16 preset labels and sharing choices unchanged through JARs, registry import, save and reopen')
  assert.deepEqual(errors,[]);console.log('Real JAR desktop import passed.')
 }
 async function street({page,loc,shot,settle,choose,action,set,errors,force}){
@@ -685,7 +685,7 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
  assert.match(await loc('#skillCheck').innerText(),/未分类.*未标注/)
  await sk('back')
  await loc('[data-field=skillFilter]').selectOption('preset')
- assert.equal(await page.locator('[data-doc]').count(),15)
+ assert.equal(await page.locator('[data-doc]').count(),16)
  for(const name of ['facade-depth','china-millennium']){
   await loc('[data-doc='+name+']').click()
   for(const key of ['skillMCP','skillActive'])assert.equal(await loc('[data-field='+key+']').isChecked(),false)
