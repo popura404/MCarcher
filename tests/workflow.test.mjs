@@ -69,6 +69,8 @@ test('single assembly patches restore originals across sections and respect late
  const manual=makePrefab('manual',-6,91,2,{width:1,height:1,depth:1,palette:['minecraft:gold_block'],
   name:'覆盖',blocks:[0,0],warnings:[]},{manual:true})
  const skip=await patch(short,verified.patches,{single:true,scene:[{...manual,manual:true},...short]})
+ assert.equal(skip.deferred,1)
+ assert.equal(skip.skipped,0)
  assert.ok(!JSON.parse(skip.text).changes.some(r=>r.slice(0,3).join()===pos))
  assert.ok(skip.history.some(h=>h.changes.some(r=>r.slice(0,3).join()===pos)))
  const zone={minX:-6,maxX:-6,minY:91,maxY:91,minZ:2,maxZ:2}

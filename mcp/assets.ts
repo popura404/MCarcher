@@ -232,8 +232,9 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   return {result:{format,dryRun,valid:false,conflicts:count,examples:rows.slice(0,8),warnings}}
  }
  if(!('text' in report)||!report.text||!report.history)throw Error('未生成有效施工包')
- const {text,count,skipped,replace,air,restored,chunks,problems,history}=report
- const result={format,dryRun,count,skipped,replace,air,restored,chunks,valid:!problems.length,warnings}
+ const {text,count,skipped,deferred,replace,air,restored,chunks,problems,history}=report
+ if(deferred)warnings.push(deferred+' 格由其他设计接管，本包不修改。请通过对应对象或整个工程导出。')
+ const result={format,dryRun,count,skipped,deferred,replace,air,restored,chunks,valid:!problems.length,warnings}
  if(problems.length)return {result:{...result,issues:problems.slice(0,12),issueCount:problems.length}}
  if(format==='world'){
   const target=dryRun?undefined:await ctx.output(a.path)

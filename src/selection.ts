@@ -1,4 +1,4 @@
-import {AIR,canonicalState,makePrefab,validateTemplate} from '../engine/index.ts'
+import {AIR,canonicalState,makePrefab,validateTemplate,type Emit} from '../engine/index.ts'
 import {isAir} from '../engine/states.ts'
 import {templateVolume} from '../engine/prefabs.ts'
 import {roadBudget,type SamplingContext} from './agent-sample'
@@ -25,7 +25,7 @@ export type SelectionResult={
  }
 }
 
-const EDGE=29_999_983,LIMIT=500_000,PROTECTED=1,ENTITY=2
+const EDGE=29_999_983,LIMIT=500_000,PROTECTED=1,ENTITY=2,LINKED=4
 const labels={copy:'复制选区',move:'移动选区',fill:'填充选区',replace:'替换选区',clear:'清空选区',paste:'粘贴选区',clipboard:'选区快照',inspect:'检查选区'}
 function validateBox(b:Bounds,vp:SamplingContext){
  if(!b||![b.minX,b.minY,b.minZ,b.maxX,b.maxY,b.maxZ].every(Number.isSafeInteger)||
@@ -158,14 +158,21 @@ export async function editSelection(vp:SamplingContext,req:SelectionRequest,sign
    const items=vp.index.query(clip)
    if(!items.length)continue
    charge(items,clip)
-   design(items,(x,y,z,s)=>{
+   const linked=new Set(items.filter(o=>o.kind==='building'&&o.assembly||o.kind==='prefab'&&o.binding).map(o=>o.id))
+   let member=false
+   const emit:Emit=(x,y,z,s)=>{
     if(++emitted>6_000_000)throw Error('选区内设计过密，请分段处理')
     const index=offset(b,x,y,z)
     if(flags[index]&PROTECTED)return
+    // Warn only if a changed cell's final writer belongs to an assembly.
+    if(member)flags[index]|=LINKED
+    else flags[index]&=~LINKED
     let code=seen.get(s)
     if(code===undefined){code=intern(resolve(s));seen.set(s,code)}
     cells[index]=code
-   },clip)
+   }
+   if(linked.size)emit.source=id=>{member=linked.has(id)}
+   design(items,emit,clip)
    await yieldIfBusy()
   }
   for(let i=0;i<volume;i++)if(entities.has(cells[i]))flags[i]|=ENTITY
@@ -238,10 +245,12 @@ export async function editSelection(vp:SamplingContext,req:SelectionRequest,sign
  if(entities.has(fill))throw Error('不支持在选区中创建需要附加数据的方块实体')
  const empty=palette.map(isAir)
  const place=(i:number)=>req.includeAir||!empty[source.cells[i]]
+ let linkedChanges=0
  function write(g:Grid,i:number,next:number){
   const prev=g.cells[i]
   if(prev===next||empty[prev]&&empty[next])return
   guard(g,i)
+  if(g.flags[i]&LINKED)linkedChanges++
   if(palette[next]==='minecraft:structure_void')failAt(g,i,'结构空位在投影中会被跳过，请改用其他方块')
   if(++summary.changed>LIMIT)throw Error('单次修改超过 50 万格，请分段操作')
   if(empty[next])summary.cleared++
@@ -266,6 +275,7 @@ export async function editSelection(vp:SamplingContext,req:SelectionRequest,sign
   if(place(i))write(dest,i,code)
  }
  if(!summary.changed)throw Error('没有需要更改的方块，请检查选区、目标或匹配条件')
+ if(linkedChanges)summary.warnings.push('手工投影将覆盖联动建筑的 '+linkedChanges+' 格。调整楼层或移动整组后，手工修改仍留在原位置。')
  const template:Template={name:labels[action],width,height,depth,blocks:[],palette:[],warnings:[]}
  const remap=new Map<number,number>()
  for(let i=0;i<result.length;i++){

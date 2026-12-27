@@ -3,7 +3,7 @@ import type {HistoryPatch,World,Point} from './model'
 import {dialog,btn,close,modal} from './ui'
 type Problem=Point&{state:string,count:number}
 export type Report={
- text:string;count:number;chunks:number;history:HistoryPatch[];air:number;replace:number;restored:number;skipped:number;problems:Problem[]
+ text:string;count:number;chunks:number;history:HistoryPatch[];air:number;replace:number;restored:number;skipped:number;deferred:number;problems:Problem[]
 }
 const count=(n:number)=>n.toLocaleString('zh-CN')
 export function showReview(report:Report,world:World|undefined,scope:string,save:()=>Promise<boolean>,focus:(q:Point)=>void){
@@ -19,6 +19,7 @@ export function showReview(report:Report,world:World|undefined,scope:string,save
  const msg='<div class="reviewScope"><strong>'+esc(world?.name||'平地工程')+'</strong><small>'+esc(world?.dimension||'minecraft:overworld')+'</small></div>'+
   '<p>'+esc(scope)+' · '+count(r.chunks)+' 个区块 · '+count(r.count)+' 处变更</p>'+
   '<div class="quantities">'+statsRow+'</div>'+
+  (r.deferred?'<p class="warn">另有 '+count(r.deferred)+' 格由其他设计接管，本包不修改。请通过对应对象或整个工程导出。</p>':'')+
   (r.restored?'<p class="warn">其中 '+count(r.restored)+' 格将恢复到首次施工前的状态。请检查缩窄、移动或删除的对象。</p>':'')+
   (world?'<p>已核对存档原值，游戏内将再次检查。':'<p class="warn">没有关联存档，无法核实已有方块。请仅在空白测试世界使用，检查地面高度和清空范围。')+
   (r.skipped?' 保护区内跳过 '+count(r.skipped)+' 次写入。':'')+'</p>'+

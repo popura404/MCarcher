@@ -91,7 +91,8 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   }))
  }
  const claimed=single&&scene?otherOwners(scene,coords,owners,old,area):undefined
- if(claimed)for(const pos of claimed)if(coords.delete(pos))skipped++
+ if(claimed)for(const pos of claimed)coords.delete(pos)
+ const deferred=claimed?.size??0
  const {prior:previous,keep}=mergeBaseline(old,coords,owners,{area,single,zones,hidden,claimed},s=>id(states,s))
  const byChunk=new Map<string,number[][]>()
  for(const r of coords.values()){
@@ -99,7 +100,7 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   if(!byChunk.has(k))byChunk.set(k,[])
   byChunk.get(k)!.push(r)
  }
- if(!byChunk.size)throw Error('没有可施工方块，请检查选区和保护范围')
+ if(!byChunk.size)throw Error(deferred?'目标已由其他设计接管，请复核整个工程后导出':'没有可施工方块，请检查选区和保护范围')
  // Forge resolves every palette entry before it reads the changed cells.
  // Keep untouched and historical states out of the exported patch.
  const palette:Palette=new Map(),patchPalette:Palette=new Map(),changes:number[][]=[],tracked:number[][]=[]
@@ -164,7 +165,7 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
  }
  const text=JSON.stringify(data)
  if(text.length>64*1024*1024)throw Error('施工包超过 64 MiB，请分区导出')
- return {text,count:changes.length,problems:[...problems.values()],air,skipped,replace,restored,chunks:ids.length,history:[...keep,{ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:[...palette.keys()]}]}
+ return {text,count:changes.length,problems:[...problems.values()],air,skipped,deferred,replace,restored,chunks:ids.length,history:[...keep,{ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:[...palette.keys()]}]}
 }
 if(typeof self!=='undefined')self.onmessage=async({data})=>{
  if(data.reply){answer(data.reply);return}

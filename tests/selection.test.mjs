@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
 
-const {editSelection,fresh,serialize,parseProject,initialView,SceneIndex,readAgentBlocks}=bundle(`
+const {editSelection,fresh,serialize,parseProject,initialView,SceneIndex,readAgentBlocks,proposal}=bundle(`
+export {proposal} from './src/planner'
 export * from './src/selection.ts'
 export * from './src/model.ts'
 export * from './src/spatial.ts'
@@ -26,6 +27,24 @@ function context(){
  const states=async(...xs)=>(await readAgentBlocks(vp,{points:xs.map(x=>[x,80,0])})).blocks.map(b=>b.state)
  return {vp,draft,apply,use,states}
 }
+
+test('selection warns on actual assembly writes and keeps the manual layer through regeneration',async()=>{
+ const {vp,apply,use,draft}=context()
+ const plan=op=>use({...vp.project,objects:proposal(JSON.stringify({operations:[op]}),vp.project).objects})
+ plan({type:'building.add',x:-12,y:64,z:-12,width:25,depth:13,floors:6,style:'residential',
+  assembly:{recipe:'cn-residence',version:1}})
+ const id=vp.project.objects[0].id
+ const area={...row(-6,-6,91),minZ:2,maxZ:2}
+ const change=await apply({action:'fill',area,state:stone})
+ assert.match(change.warnings.join(),/联动建筑的 1 格/)
+ for(const floors of [3,6]){
+  plan({type:'edit',id,set:{floors}})
+  const {blocks}=await readAgentBlocks(vp,{points:[[-6,91,2]]})
+  assert.equal(blocks[0].state,stone)
+  assert.equal(blocks[0].objectId,vp.project.objects.at(-1).id)
+  assert.deepEqual((await draft({action:'clear',area})).summary.warnings,[])
+ }
+})
 
 test('a clipboard outlives changes to the source and keeps unregistered attributes through save and reopen',async()=>{
  const {vp,draft,apply,use,states}=context()
