@@ -131,12 +131,13 @@ function archive(entries, comment = '') {
   let offset = 0;
   for (const [name, raw, method = 8, corrupt = false] of entries) {
     const pathname = Buffer.from(name);
-    const data = Buffer.from(typeof raw === 'string' ? raw : JSON.stringify(raw));
+    const data = Buffer.isBuffer(raw) ? raw : Buffer.from(typeof raw === 'string' ? raw : JSON.stringify(raw));
     const compressed = method === 8 ? zlib.deflateRawSync(data) : data;
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(method, 8);
+    local.writeUInt16LE(33, 12); // 1980-01-01, the first valid DOS date
     local.writeUInt32LE(corrupt ? 0 : crc32(data), 14);
     local.writeUInt32LE(compressed.length, 18);
     local.writeUInt32LE(data.length, 22);

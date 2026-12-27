@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {open} from 'node:fs/promises'
+import {open,writeFile} from 'node:fs/promises'
+import path from 'node:path'
 import {gunzipSync,inflateSync} from 'node:zlib'
 import {centralDir,readRaw} from '../world/jar.cjs'
 import nbt from '../world/nbt.cjs'
 import {maskFromHeader} from '../world/region.cjs'
 import {decodeChunk,blockAt} from '../world/chunk.cjs'
+import {temporary} from '../world/test/fixtures.cjs'
+import {buildDistrictWorld} from '../tools/district-world.mjs'
 import {bundle} from './bundle.mjs'
 
 const {districtProject,design,stateResolver}=bundle(`
@@ -17,9 +20,7 @@ const {districtProject,design,stateResolver}=bundle(`
 // Compare the distributed save with one unsliced rendering. Chunk boundaries
 // split several roads and junctions, so checking the eight lots in isolation
 // would miss disappearing stripes or two batches claiming the same chunk.
-test('the downloadable vanilla world matches every designed cell in the joined city',async t=>{
- const file=await open(new URL('../docs/examples/MCarcher-Districts-1.20.1.zip',import.meta.url))
- t.after(()=>file.close())
+async function verify(file){
  const {selected,at}=await centralDir(file,(await file.stat()).size,()=>true)
  assert.equal(selected.length,7)
  const expected=new Map(),resolve=stateResolver()
@@ -69,4 +70,20 @@ test('the downloadable vanilla world matches every designed cell in the joined c
  assert.deepEqual([level.SpawnX,level.SpawnY,level.SpawnZ],[215,65,-185])
  assert.equal(expected.size,0)
  assert.equal(checked,2284338)
+}
+
+test('the downloadable vanilla world matches every designed cell in the joined city',async t=>{
+ const file=await open(new URL('../docs/examples/MCarcher-Districts-1.20.1.zip',import.meta.url))
+ t.after(()=>file.close())
+ await verify(file)
+})
+
+test('the sample can be rebuilt from eight bounded exports with no missing road seams',async()=>{
+ const tmp=await temporary()
+ try{
+  const file=path.join(tmp.dir,'rebuilt.zip')
+  await writeFile(file,await buildDistrictWorld(),{flag:'wx'})
+  const handle=await open(file)
+  try{await verify(handle)}finally{await handle.close()}
+ }finally{await tmp.cleanup()}
 })
