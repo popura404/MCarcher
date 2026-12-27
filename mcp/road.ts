@@ -1,13 +1,12 @@
 import type {World} from '../world/index.cjs'
-import {hit,key,terrainHeight,type Project,type Road} from '../src/model'
-import {within} from '../src/baseline'
+import {hit,type Project,type Road} from '../src/model'
+import {sampleSurfaces} from '../src/agent-sample'
 import {analyzeRoad,type ProfileSample} from '../src/profile'
 import {limitInt} from '../engine/model.ts'
 import {sampling} from './map'
 
 type Context={project:Project,world?:World,signal:AbortSignal}
 type Position={x:number,z:number}
-type Bucket={cx:number,cz:number,indices:number[]}
 const CHUNK_LIMIT=128
 const rounded=(v:number)=>Math.round(v*1000)/1000
 const ratio=(v:number)=>Math.round(v*1000000)/1000000
@@ -16,65 +15,12 @@ const ratio=(v:number)=>Math.round(v*1000000)/1000000
 // back. Terrain can be measured without loading any game data. For a very
 // long route distribute the disk budget evenly, preserving both endpoints.
 function groundReader(ctx:Context){
- const {project,signal}=ctx
  const source=sampling(ctx)
  const counts={readChunks:0,skippedChunks:0,chunkLimit:CHUNK_LIMIT,terrainSites:0}
  async function sample(sites:Position[]){
-  signal.throwIfAborted()
-  const values=Array<number|null>(sites.length).fill(null)
-  const groups=new Map<string,Bucket>()
-  sites.forEach(({x,z},i)=>{
-   const cx=x>>4,cz=z>>4,k=key(cx,cz)
-   let bucket=groups.get(k)
-   if(!bucket){bucket={cx,cz,indices:[]};groups.set(k,bucket)}
-   bucket.indices.push(i)
-  })
-  const pending:Bucket[]=[]
-  const hasTerrain=project.objects.some(o=>o.kind==='terrain'&&!o.hidden)
-  let budget=0
-  for(const bucket of groups.values()){
-   const {cx,cz,indices}=bucket
-   if(hasTerrain){
-    const minX=cx*16,minZ=cz*16
-    const terrain=source.index.query({minX,minZ,maxX:minX+15,maxZ:minZ+15}).filter(o=>o.kind==='terrain'&&!o.hidden)
-    if((budget+=terrain.length*indices.length)>500000)throw Error('沿线地形重叠过多，请拆分道路')
-    for(const i of indices){
-     const {x,z}=sites[i]
-     for(let j=terrain.length-1;j>=0;j--){
-      const t=terrain[j]
-      if(t.kind!=='terrain'||x<t.x||x>=t.x+t.width||z<t.z||z>=t.z+t.depth)continue
-      const y=terrainHeight(t,x,z)
-      if(project.zones.some(zone=>within(zone,x,y,z)))continue
-      values[i]=y;counts.terrainSites++;break
-     }
-    }
-   }
-   if(source.world){
-    if(indices.some(i=>values[i]===null))pending.push(bucket)
-   }else if(!project.world){
-    for(const i of indices)values[i]??=project.ground
-   }
-  }
-  const selected=pending.length<=CHUNK_LIMIT?pending:Array.from({length:CHUNK_LIMIT},
-    (_,i)=>pending[Math.round(i*(pending.length-1)/(CHUNK_LIMIT-1))])
-  counts.skippedChunks=pending.length-selected.length
-  for(let i=0;i<selected.length;i+=16){
-   signal.throwIfAborted()
-   const batch=selected.slice(i,i+16)
-   const chunks=await source.readChunks(batch.map(({cx,cz})=>[cx,cz]),false)
-   signal.throwIfAborted()
-   counts.readChunks+=batch.length
-   batch.forEach(({cx,cz,indices},j)=>{
-    const c=chunks[j]
-    if(!source.world||!c||'error' in c||c.partial||c.cx!==cx||c.cz!==cz)return
-    for(const k of indices){
-     if(values[k]!==null)continue
-     const {x,z}=sites[k],y=c.heights[(z&15)*16+(x&15)]
-     if(y>=source.world.minY&&y<=source.world.maxY)values[k]=y
-    }
-   })
-  }
-  return values
+  const result=await sampleSurfaces(source,sites,'terrain',ctx.signal,true)
+  Object.assign(counts,result.counts)
+  return Array.from(result.values,value=>value?.y??null)
  }
  return {counts,sample}
 }

@@ -1,8 +1,29 @@
 import vanilla from '../data/blocks-1.20.1.json'
-import {indexBlocks} from './catalog-data'
+import vanillaBiomes from '../data/biomes-1.20.1.json'
+import {indexBlocks,validateBiomes} from './catalog-data'
 import {canonicalState} from '../engine/index.ts'
-export type BlockInfo={id:string,defaultState:string,blockEntity:boolean,properties:Record<string,string[]>,name?:string}
+/** Physics belongs to one exact state, not the block's default state. */
+export type BlockPhysics={support:boolean,replaceable:boolean,walkThrough:boolean,gravity:boolean,
+ fluid:boolean,attached:boolean,blockEntity:boolean,paintable:boolean}
+export type BlockInfo={id:string,defaultState:string,blockEntity:boolean,properties:Record<string,string[]>,name?:string,
+ physics?:Record<string,BlockPhysics>}
 export const baseBlocks=vanilla.blocks as unknown as BlockInfo[]
+export const baseBiomes=vanillaBiomes as string[]
+const biomeIndexes=new WeakMap<string[],Set<string>>()
+export function biomeIndex(extra?:string[]):Set<string>{
+ const list=extra??baseBiomes
+ let ids=biomeIndexes.get(list)
+ if(!ids||ids.size!==list.length){ids=new Set(list);biomeIndexes.set(list,ids)}
+ return ids
+}
+/** Old catalog files have no biome registry. Never synthesize mod entries. */
+export function loadBiomeCatalog(data:unknown):string[]|undefined{
+ const c=data as {format?:string,dataVersion?:number,biomes?:unknown}
+ if(c?.format!=='mc-map-catalog-1'||c.dataVersion!==3465)throw Error('请选择 Java 1.20.1 的 MCarcher 方块目录')
+ if(c.biomes===undefined)return
+ validateBiomes(c.biomes)
+ return [...c.biomes]
+}
 // Catalog arrays belong to immutable project snapshots. Cache the lookup,
 // not arbitrary agent-provided states, so repeated calls have bounded memory.
 const indexed=new WeakMap<BlockInfo[],Map<string,BlockInfo>>()
@@ -18,6 +39,7 @@ export function blockIndex(extra?:BlockInfo[]){
 export function loadCatalog(data:unknown):Map<string,BlockInfo>{
  const c=data as any
  if(c?.format!=='mc-map-catalog-1'||!Array.isArray(c.blocks)||!c.blocks.length||c.dataVersion!==3465)throw Error('请选择 Java 1.20.1 的 MCarcher 方块目录')
+ if(c.biomes!==undefined)validateBiomes(c.biomes)
  return indexBlocks(c.blocks)
 }
 function properties(state:string){

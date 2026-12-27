@@ -2,7 +2,8 @@ import {AIR,clipBounds,inBounds,type Emit,type RoadSurface} from '../engine/inde
 import {roadBudget,type SamplingContext} from './agent-sample'
 import {groundBlock} from './eyedropper'
 import {bounds,design,dims,key,touches,type Bounds,type Chunk} from './model'
-import {blockIndex,stateResolver} from './registry'
+import type {BlockInfo} from './registry'
+import {materialResolver} from './terrain/properties'
 
 export interface DistrictCell {
  state:string|null
@@ -25,7 +26,7 @@ export class DistrictGrid {
  incomplete=false
  private width:number
  private depth:number
- constructor(readonly box:Bounds){
+ constructor(readonly box:Bounds,readonly blocks?:BlockInfo[]){
   const [w,h,d]=dims(box)
   this.width=w;this.depth=d
   this.cells=new Array(w*h*d).fill(missing)
@@ -46,8 +47,7 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
  const {project,world}=vp,serial=world?.serial
  const {objects,ground,zones,patches,catalog,world:link}=project
  const stats:Stats={chunks:0,missingChunks:0,samples:0,visited:0,writes:0,candidates:0}
- const charge=roadBudget(),resolve=stateResolver(catalog?.blocks)
- const registry=blockIndex(catalog?.blocks),base=blockIndex()
+ const charge=roadBudget(),resolve=materialResolver(catalog?.blocks)
  let slice=performance.now()
  function check(){
   signal?.throwIfAborted()
@@ -121,12 +121,12 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
      local.push(existing??{cx,cz,grids:[]})
     }
     if(chunks.size+added>128)return
-    const grid=new DistrictGrid(b)
+    const grid=new DistrictGrid(b,catalog?.blocks)
     for(const c of local){c.grids.push(grid);chunks.set(key(c.cx,c.cz),c)}
     stats.samples+=grid.cells.length
     return grid
    }
-   const grid=new DistrictGrid(b)
+   const grid=new DistrictGrid(b,catalog?.blocks)
    for(let y=b.minY,i=0;y<=b.maxY;y++,i+=w*d)
     grid.cells.fill({state:groundBlock(ground,y),source:'flat'},i,i+w*d)
    stats.samples+=grid.cells.length
@@ -177,9 +177,9 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    if(old.protected)return
    let cell=states.get(raw)
    if(!cell||cell.objectId!==owner){
-    const state=resolve(raw),id=state.split('[',1)[0]
+    const {state,blockEntity}=resolve(raw)
     cell={source:'design',objectId:owner,state}
-    if(registry.get(id)?.blockEntity||base.get(id)?.blockEntity)cell.blockEntity=true
+    if(blockEntity)cell.blockEntity=true
     states.set(raw,cell)
    }
    if(old.source==='unknown'||old.baseUnknown)cell={...cell,baseUnknown:true}

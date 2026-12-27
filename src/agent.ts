@@ -1,6 +1,6 @@
 import {invoke,escapeHtml as esc,$} from './api'
 import {modal,materials,dialog,btn,check,get,icon,select,toast,fail} from './ui'
-import {pt,center,type Project,type Bounds} from './model'
+import {bounds,pt,center,type Project,type Bounds} from './model'
 import {changedItems} from './assembly'
 import {cleanName,proposal} from './planner'
 import {auditDistrict} from './district-audit'
@@ -10,6 +10,11 @@ import {SPOTLIGHT} from './skills'
 import {isPreset} from './skill-presets'
 import {availableSkills,resetSharedSkills,sharingCounts} from './skill-ui'
 import {reviewProposal} from './proposal-ui'
+import {showNature} from './terrain-ui/panel'
+import {natureRequest,toolNames,type NatureRequest} from './terrain/plan'
+import {describeTerrain} from './terrain/report'
+import {biomeIndex} from './registry'
+import {inspectInWorker} from './planning/client'
 import {showPlanning} from './planning/panel'
 import {interpretDistrict} from './urban/intent'
 import {districtSpec} from './urban/spec'
@@ -25,7 +30,7 @@ interface State {p:Project;selected:string;version:number;area?:Bounds;busy:bool
 type TicketReport=Report&{districtAudit?:Awaited<ReturnType<typeof entryReview>>}
 type Ticket={proposalId:string,title:string,revision:string,status:'pending'|'accepted'|'partial'|'declined'|'stale',
  text:string,acceptedIds?:string[],candidate?:ReturnType<typeof proposal>}&(
- {type:'design',report:TicketReport}|{type:'district',spec:DistrictSpec,summary:string})
+ {type:'terrain',spec:NatureRequest,summary:string}|{type:'design',report:TicketReport}|{type:'district',spec:DistrictSpec,summary:string})
 const contained=(a:Bounds,b:Bounds)=>a.minX>=b.minX&&a.maxX<=b.maxX&&a.minZ>=b.minZ&&a.maxZ<=b.maxZ&&a.minY>=b.minY&&a.maxY<=b.maxY
 const formats={command:'Codex · PowerShell',config:'Codex · TOML',json:'其他客户端 · JSON'}
 type Settings=Record<keyof typeof formats,string>
@@ -86,7 +91,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
  async function handle(name:string,a:Args,sid:string,signal:AbortSignal){
   const {p,area,selected,busy}=state(),v=camera(),rev=revision()
   const inspecting=isPreviewing()
-  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','inspect_district','validate_design','submit_design','interpret_district','submit_district'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
+  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','inspect_district','validate_design','submit_design','interpret_district','submit_district','submit_terrain','inspect_terrain'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
   const checkCurrent=()=>{signal.throwIfAborted();if(sid!==session||rev!==revision())throw Error(stale)}
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
@@ -133,6 +138,39 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    const docs=await availableSkills()
    checkCurrent()
    return skillInfo(name,a,docs,isPreset,shareHint)
+  }
+  if(name==='inspect_terrain'||name==='submit_terrain'){
+   if(a.revision!==rev||sid!==session||p!==vp.project)throw Error(stale)
+   if(busy||submitting||vp.original||p.world&&!world)throw Error('请先返回可编辑的工程并检查存档连接')
+   const box=a.area??area
+   if(name==='inspect_terrain'&&a.inspect?.kind==='biomes'){
+    const ids=[...biomeIndex(p.catalog?.biomes)],start=a.offset??0
+    return {ids:ids.slice(start,start+(a.limit??128)),total:ids.length}
+   }
+   if(!box||area&&!contained(box,area))throw Error('自然范围超出编辑器当前选区或未提供范围')
+   if(name==='inspect_terrain'){
+    if(a.inspect?.kind==='section'&&(box.maxY-box.minY+1)*Math.max(box.maxX-box.minX+1,box.maxZ-box.minZ+1)>262144)
+     throw Error('请缩小剖面高度或水平范围')
+    const r=await inspectInWorker(vp,box,a.inspect??{kind:'map'},{signal})
+    checkCurrent()
+    return describeTerrain(r,a)
+   }
+   const {revision:_,title:raw,...args}=a
+   const spec=natureRequest(p,args)
+   if(spec.independent)throw Error('独立副本须在桌面另存')
+   if(area&&('bounds' in spec.spec&&!contained(spec.spec.bounds,area)||
+     spec.replaceId&&!contained(bounds(p.objects.find(o=>o.id===spec.replaceId)!),area)))throw Error('读取或替换范围超出当前选区')
+   const title=cleanName(raw.trim())
+   if(!title)throw Error('请填写自然环境提案名称')
+   const text=JSON.stringify(spec,(_,v)=>v instanceof Uint16Array?[...v]:v)
+   if(text.length>1024*1024)throw Error('自然提案过大，请在编辑器内导入图片')
+   const waiting=current(),prev=waiting.find(t=>t.type==='terrain'&&t.text===text)
+   if(prev)return receipt(prev)
+   if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
+   const summary='自然环境 · '+toolNames[spec.spec.kind]+' · '+[box.maxX-box.minX+1,box.maxZ-box.minZ+1].join(' × ')+' 格'
+   const ticket:Ticket={type:'terrain',proposalId:crypto.randomUUID(),revision:rev,status:'pending',title,text,spec,summary}
+   checkCurrent();queueTicket(ticket)
+   return receipt(ticket)
   }
   if(name==='interpret_district'||name==='submit_district'){
    if(a.revision!==rev||sid!==session||p!==vp.project)throw Error(stale)
@@ -229,6 +267,16 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
  function review(ticket:Ticket){
   if(!current().includes(ticket))throw Error(stale)
   const {p,area}=state()
+  if(ticket.type==='terrain'){
+   const live=()=>current().includes(ticket)&&state().p===p&&!state().busy
+   showNature(vp,area,center(ticket.spec.area),live,(next,item)=>{
+    if(!live())throw Error(stale)
+    if(area&&!contained(bounds(item),area))throw Error('图层超出编辑器选区')
+    submit(next,item.id,'MCP 自然环境 · '+ticket.title)
+    ticket.status='accepted';ticket.acceptedIds=[item.id];indicator()
+   },{request:ticket.spec,summary:ticket.summary,reviewOnly:true})
+   return
+  }
   if(ticket.type==='district'){
    const live=()=>current().includes(ticket)&&state().p===p&&!state().busy
    showPlanning(vp,area,center(ticket.spec.area),live,(next,id,extent)=>{
@@ -264,7 +312,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   if(!queue)return
   const entries=current()
   queue.innerHTML=entries.length?'<h3>待复核　'+entries.length+' / 3</h3>'+entries.map(t=>
-   '<div class="agentItem"><div><strong>'+esc(t.title)+'</strong><small>'+(t.type==='district'?esc(t.summary):
+   '<div class="agentItem"><div><strong>'+esc(t.title)+'</strong><small>'+(t.type!=='design'?esc(t.summary):
    t.report.operations.length+' 项设计 · 预计写入 '+t.report.generatedWrites.toLocaleString('zh-CN')+' 次'+
    (t.report.warnings.length?' · 有交叠需检查':'')+(t.report.districtAudit?.errors?' · '+t.report.districtAudit.errors+' 处入口异常':''))+
    '</small></div>'+button('decline-'+t.proposalId,'拒绝')+button('review-'+t.proposalId,'查看提案','primary','Eye')+'</div>'

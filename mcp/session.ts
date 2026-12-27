@@ -15,6 +15,7 @@ import {auditDistrict} from '../src/district-audit'
 import {entryReview} from '../src/district-plan'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
+import {TerrainReviews} from './terrain'
 import {DistrictReviews} from './district'
 import {changePreset,stylePage,StyleReviews} from './styles'
 
@@ -41,7 +42,8 @@ export async function createSession(opts:Options){
  let counter=0
  const revision=()=>prefix+'-'+counter
  let project=fresh('MCarcher'),world:World|undefined,file:SavedFile|undefined
- let saved=project
+ let saved=project,fileFormat=project.format
+ const terrain=new TerrainReviews()
  const undo:Project[]=[],redo:Project[]=[]
  const plans=new Map<string,Prepared>()
  const districts=new DistrictReviews()
@@ -59,6 +61,7 @@ export async function createSession(opts:Options){
   counter++
   plans.clear()
   districts.clear()
+  terrain.clear()
   styleReviews.clear()
   patchPreviews=new PatchPreviews()
  }
@@ -75,7 +78,7 @@ export async function createSession(opts:Options){
  }
  function status(){
   const info=world?.info
-  return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,format:projectFormat(project.objects),
+  return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,format:projectFormat(project.objects,project.patches),
    chunkEdits:opts.chunkEdits??'copy',
    ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
    pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
@@ -112,6 +115,7 @@ export async function createSession(opts:Options){
   }catch(e){await linked?.close();throw e}
   const prior=world,dirty=project!==saved
   world=linked;project=next;file=nextFile
+  if(a.mode!=='refresh')fileFormat=next.format
   if(a.mode!=='refresh'||!dirty)saved=next
   if(a.mode==='open'&&a.worldPath)saved=fresh()
   undo.length=0;redo.length=0;advance()
@@ -288,10 +292,22 @@ export async function createSession(opts:Options){
   switch(name){
    case 'open_project':return open(a,signal)
    case 'save_project':{
+    if(a.terrainId!==undefined){
+     if(!a.path)throw Error('请提供独立地形的 .mcs 新路径')
+     const {next}=await terrain.accept(ctx,a,checkRevision,true)
+     const copy=await disk.save(next,a.path,undefined,signal)
+     terrain.cancel(a.terrainId)
+     return {path:copy.file.relative,bytes:copy.bytes,format:projectFormat(next.objects),independent:true,dirty:saved!==project}
+    }
+    if(a.confirm!==undefined)throw Error('仅另存独立自然图层时需要 confirm')
+    const format=projectFormat(project.objects,project.patches)
+    if(file&&fileFormat!=='mc-map-studio-3'&&format==='mc-map-studio-3'&&(!a.path||a.path===file.relative))
+     throw Error('首次升级 mc-map-studio-3 需指定新文件名，旧文件将保留')
     const savedFile=await disk.save(project,a.path??file?.relative,file,signal)
+    fileFormat=format
     saved=project;file=savedFile.file
     advance()
-    return {path:file.relative,bytes:savedFile.bytes,format:projectFormat(project.objects),dirty:false}
+    return {path:file.relative,bytes:savedFile.bytes,format,dirty:false}
    }
    case 'manage_design':return manage(a)
    case 'edit_style':{
@@ -309,6 +325,16 @@ export async function createSession(opts:Options){
     return result
    }
    case 'delete_chunks':return chunks(a,true,signal)
+   case 'preview_terrain':return terrain.preview(ctx,a,checkRevision)
+   case 'inspect_terrain':return terrain.inspect(ctx,a,checkRevision)
+   case 'cancel_terrain':return terrain.cancel(a.terrainId)
+   case 'apply_terrain':{
+    const {next,result}=await terrain.accept(ctx,a,checkRevision)
+    checkRevision()
+    terrain.get(a.terrainId)
+    commit(next)
+    return result
+   }
    case 'interpret_district':return districts.interpret(ctx,a.prompt,a.base,a.districtId,a.reply)
    case 'replan_district':return districts.revise(ctx,a.districtId,a.edit,checkRevision)
    case 'plan_district':{

@@ -22,6 +22,14 @@ export interface ChunkSection {
   blocks: Uint16Array
 }
 
+export interface BiomeSection {
+  /** Absolute section coordinate, i.e. floor(worldY / 16). */
+  y: number
+  palette: string[]
+  /** One 4x4x4 cell. Index = localQuartY * 16 + localQuartZ * 4 + localQuartX. */
+  cells: Uint8Array
+}
+
 export interface Chunk {
   cx: number
   cz: number
@@ -43,6 +51,8 @@ export interface Chunk {
   blockEntities: {x: number; y: number; z: number; id: string}[]
   /** Populated on detail requests. Absent sections represent air, not missing chunks. */
   sections?: ChunkSection[]
+  /** Included with detail, even for air sections. A missing biome section is unknown. */
+  biomes?: BiomeSection[]
 }
 
 export type Coord = readonly [number, number]
@@ -108,4 +118,6 @@ export interface World {
 export function openWorld(absPath: string, dimension?: string, options?: WorldOptions): Promise<World>
 export function colorForBlock(state: string): number
 export function blockAt(chunk: Chunk, x: number, y: number, z: number): string
+/** Uses block coordinates. Reads the stored quart cell, without the client's biome blending. */
+export function biomeAt(chunk: Chunk, x: number, y: number, z: number): string | undefined
 export class WorldReadError extends Error { code: string }

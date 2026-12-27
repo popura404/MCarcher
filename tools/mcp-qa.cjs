@@ -29,10 +29,11 @@ function client(program,profile){
   assert.equal(result.protocolVersion,'2025-11-25')
   proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
   const {tools}=await rpc('tools/list',{})
-  assert.equal(tools.length,18)
+  assert.equal(tools.length,20)
+  assert(tools.some(t=>t.name==='inspect_terrain'&&t.annotations.readOnlyHint))
   assert(tools.some(t=>t.name==='inspect_district'&&t.annotations.readOnlyHint))
   assert(tools.some(t=>t.name==='inspect_building'&&t.annotations.readOnlyHint))
-  assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['submit_design','submit_district'])
+  assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['submit_design','submit_district','submit_terrain'])
   return tools.map(t=>t.name)
  }
  async function call(name,args={},fail){
@@ -406,6 +407,76 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   // Continue with an isolated flat project, so missing Anvil chunks cannot
   // mask an actual blocker or turn into fabricated evidence of a clear path.
   await action('agent');await launch();await action('close');await closed()
+  // Only an explicit click in the desktop may commit the offered layer.
+  const baseTerrain=await snapshot()
+  const sampleArea={minX:-1,maxX:0,minZ:-1,maxZ:0,minY:60,maxY:70}
+  const inspectGround=revision=>call('inspect_terrain',{revision,area:sampleArea,inspect:{kind:'column',at:{x:-1,z:-1}}})
+  const beforeTerrain=await inspectGround(baseTerrain.revision)
+  assert.equal(beforeTerrain.column.ground,64)
+  const registry=await call('inspect_terrain',{revision:baseTerrain.revision,inspect:{kind:'biomes'}})
+  assert.equal(registry.total,64)
+  assert.ok(registry.ids.includes('minecraft:river'))
+  const offerTerrain={title:'山脊取样',revision:baseTerrain.revision,area:sampleArea,spec:{kind:'heightmap',
+   baseY:60,field:{x:-1,z:-1,width:2,depth:2,min:64,max:68,invert:false,heights:[65535,0,0,0]}}}
+  const reviewTerrain=async ticket=>{
+   await action('agent');await bridge('review')
+   await loc('#ntApply:enabled').waitFor()
+   assert.equal(await loc('#ntForm').evaluate(el=>el.inert),true)
+   await check(ticket.proposalId,'pending')
+   const state=await snapshot()
+   assert.equal(state.revision,baseTerrain.revision)
+   assert.equal(state.visibleObjects,0)
+  }
+  // Cancelling a 3D comparison and closing its local review must not change
+  // the draft. Only an explicit decline removes the pending ticket.
+  const {valleyField,valleyArea}=await import('../tests/fixtures/terrain-sources.mjs')
+  const valley=valleyField()
+  // MCP transports plain JSON arrays, including the independent wet mask.
+  valley.field.heights=[...valley.field.heights]
+  valley.wet.heights=[...valley.wet.heights]
+  const cancelled=await call('submit_terrain',{revision:baseTerrain.revision,title:'河谷地貌复核',area:valleyArea,spec:valley})
+  await reviewTerrain(cancelled)
+  await shot('mcp-terrain-valley')
+  await loc('#viewProposal').click()
+  await loc('#mapPreview').waitFor();await settle()
+  assert.equal((await snapshot()).previewing,true)
+  await call('inspect_terrain',{revision:baseTerrain.revision,area:sampleArea},/未应用|复核/)
+  await call('submit_terrain',offerTerrain,/未应用|复核/)
+  await shot('mcp-terrain-preview')
+  await preview('return');await loc('#ntApply:enabled').waitFor()
+  await loc('.nt-actions [data-do=close]').click();await closed()
+  await check(cancelled.proposalId,'pending')
+  assert.deepEqual((await inspectGround(baseTerrain.revision)).column,beforeTerrain.column)
+  await action('agent');await bridge('decline')
+  await check(cancelled.proposalId,'declined')
+  await action('close');await closed()
+  assert.deepEqual((await snapshot()).pending,[])
+  assert.deepEqual((await inspectGround(baseTerrain.revision)).column,beforeTerrain.column)
+  const nature=await call('submit_terrain',offerTerrain)
+  assert.equal(nature.status,'pending')
+  assert.notEqual(nature.proposalId,cancelled.proposalId)
+  assert.equal((await call('submit_terrain',offerTerrain)).proposalId,nature.proposalId)
+  assert.equal((await snapshot()).visibleObjects,0)
+  await reviewTerrain(nature)
+  await shot('mcp-terrain')
+  await loc('#ntApply').click();await closed()
+  const terrainReceipt=await check(nature.proposalId,'accepted')
+  assert.equal(terrainReceipt.acceptedIds.length,1)
+  const activeTerrain=await snapshot()
+  assert.equal(activeTerrain.visibleObjects,1)
+  assert.notEqual(activeTerrain.revision,baseTerrain.revision)
+  assert.deepEqual((await call('list_objects',{kind:'terrain'})).entries.map(o=>o.id),terrainReceipt.acceptedIds)
+  await call('submit_terrain',offerTerrain,/变化|重新/)
+  const resultTerrain=await inspectGround(activeTerrain.revision)
+  assert.equal(resultTerrain.column.ground,68)
+  const terrainMap=await call('inspect_terrain',{revision:activeTerrain.revision,area:sampleArea,inspect:{kind:'map'}})
+  assert.deepEqual(terrainMap.columns.map(c=>c.ground),[68,64,64,64])
+  await page.keyboard.press('Control+z')
+  const reverted=await snapshot()
+  assert.equal(reverted.visibleObjects,0)
+  assert.notEqual(reverted.revision,activeTerrain.revision)
+  assert.deepEqual((await inspectGround(reverted.revision)).column,beforeTerrain.column)
+  console.log('Terrain inspection, isolated 3D preview, cancel, decline, approval, stale revision and undo OK')
   // Tickets carry bounded planning inputs only. Only the human-facing
   // planner can turn those inputs into an accepted scene.
   const initial=await snapshot(),base={area:{minX:-112,maxX:111,minZ:-96,maxZ:95,minY:-64,maxY:319}}

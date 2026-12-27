@@ -1,4 +1,6 @@
 import {bounds,design,hit,touches,type Chunk,type Item,type Zone} from './model'
+import {emitBiomes,overlapsCell,readBiome} from './terrain/store'
+import {biomeColor} from './terrain/tint'
 import {geometry,native,rects,volume} from './mesh'
 import {colorForBlock} from '../world/colors.cjs'
 import {applyDelta,SceneIndex} from './spatial'
@@ -15,7 +17,7 @@ const MODEL=0x01000000
 // are classified conservatively after decoding their textures and geometry.
 const terrain=/^minecraft:(?:stone|dirt|grass_block|bedrock|coarse_dirt|rooted_dirt|podzol|mycelium|deepslate|andesite|diorite|granite|gravel|sand|red_sand|sandstone|cobblestone|netherrack|end_stone|tuff|calcite|clay|snow_block|bricks|stone_bricks|iron_block|[a-z_]+_(?:concrete|planks|ore|wool))$/
 const glass=/^minecraft:(?:glass|tinted_glass|[a-z_]+_stained_glass)$/
-type ModelCells={state:string,tint:number,solid:boolean,join?:string,fluid?:string,points:number[],masks:number[]}
+type ModelCells={state:string,biome?:string,tint:number,solid:boolean,join?:string,fluid?:string,points:number[],masks:number[]}
 function fluidJoin(fluid:string,state:string){
  const level=Number(/\blevel=(\d+)/.exec(state)?.[1]??0)
  return fluid+':'+(state.includes('covered=true')?9:level>=8?8:8-level)
@@ -43,6 +45,16 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
  const clip={minX:x0-1,maxX:x0+16,minZ:z0-1,maxZ:z0+16,minY:-4096,maxY:cut??4095}
  const objects=original?[]:scene.query(clip).filter(o=>!o.hidden&&touches(bounds(o),clip))
  const locks=zones.filter(z=>touches(z,clip))
+ const quarts=new Map<number,string>()
+ const quartKey=(x:number,y:number,z:number)=>(y>>2)*16+(z>>2&3)*4+(x>>2&3)
+ emitBiomes(objects,(x,y,z,id)=>{
+  if(!locks.some(b=>overlapsCell(b,x,y,z)))quarts.set(quartKey(x,y,z),id)
+ },{...clip,minY:-4096,maxY:4095})
+ const tinted=!!(quarts.size||c?.biomes?.length)
+ function sample(x:number,y:number,z:number){
+  const id=quarts.get(quartKey(x,y,z))??(c&&readBiome(c,x,y,z))
+  return id&&id!=='minecraft:plains'?id:undefined
+ }
  const heights=c?c.heights.slice():new Int16Array(256).fill(empty?-4096:ground)
  const rgb=c?c.colors.slice():new Uint32Array(256).fill(empty?0:flatSurface)
  const top=heights.slice()
@@ -56,26 +68,34 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
  const paletteIDs=new Map<string,number>()
  const imports:ModelCells[]=[]
  const decorated=decorate&&mesh
- const paint=decorated?(state:string)=>{
-  const c=color(state)
+ function paint(state:string,biome?:string){
+  // Waterlogged is a block-state property on leaves, including dry leaves.
+  // Match the actual ID before looking up the biome tint.
+  const block=biome?state.split('[',1)[0]:''
+  const c=biome?biomeColor(biome,block==='minecraft:water'||block==='minecraft:bubble_column'?'water':
+    block.endsWith('_leaves')||block==='minecraft:vine'?'foliage':'grass'):color(state)
+  if(!decorated)return c
   if(!c)return 0
-  let index=paletteIDs.get(state)
+  const key=biome?state+'\n'+biome:state
+  let index=paletteIDs.get(key)
   if(index===undefined){
-   const id=state.split('[',1)[0]
+   const id=block||state.split('[',1)[0]
    if(id.startsWith('minecraft:')&&!vanilla.has(id))return c
    const fluid=id==='minecraft:lava'?'lava':id==='minecraft:water'||id==='minecraft:bubble_column'?'water':undefined
    const join=fluid?fluidJoin(fluid,state):glass.test(id)?id:undefined
    index=imports.length
-   imports.push({state,tint:c,solid:terrain.test(id),join,fluid,points:[],masks:[]})
-   paletteIDs.set(state,index)
+   imports.push({state,biome,tint:c,solid:terrain.test(id),join,fluid,points:[],masks:[]})
+   paletteIDs.set(key,index)
   }
   return MODEL|index
- }:color
+ }
+ const dependent=/^minecraft:(?:grass_block|grass|tall_grass|fern|large_fern|sugar_cane|water|bubble_column|(?:oak|dark_oak|jungle|acacia|mangrove)_leaves|vine)(?:\[|$)/
  const out={cx,cz,version,empty,heights,rgb,top,partial:c?.partial||false,detail:mesh,native}
  if(!mesh&&!objects.length&&cut===null)return out
  const full=mesh||!!c?.sections||!c
  if(c?.sections){
-  const palette=Uint32Array.from(c.palette,paint)
+  const palette=Uint32Array.from(c.palette,s=>paint(s))
+  const biomeTint=tinted?c.palette.map(s=>dependent.test(s)):undefined
   let highest=-4096,lowest=4095
   for(const y of heights)if(y> -4096){highest=Math.max(highest,y);lowest=Math.min(lowest,y)}
   for(const o of objects)lowest=Math.min(lowest,bounds(o).minY)
@@ -85,13 +105,20 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
    const s=get(sec.y)
    for(let y=0;y<16&&y+y0<=clip.maxY;y++)for(let z=0;z<16;z++){
     const idx=y*324+(z+1)*18+1,offset=y*256+z*16
-    for(let x=0;x<16;x++)s[idx+x]=palette[sec.blocks[offset+x]]
+    for(let x=0;x<16;x++){
+     const n=sec.blocks[offset+x]
+     s[idx+x]=biomeTint?.[n]?paint(c.palette[n],sample(x+x0,y+y0,z+z0)):palette[n]
+    }
    }
   }
  }else if(!c&&!empty){
   for(let y=ground-3;y<=Math.min(ground,clip.maxY);y++){
    const s=get(Math.floor(y/16)),start=(y&15)*324
    s.fill(y===ground?flatSurface:0x8e755f,start,start+324)
+   if(y===ground&&quarts.size)for(let z=0;z<16;z++)for(let x=0;x<16;x++){
+    const id=sample(x+x0,y,z+z0)
+    if(id)s[start+(z+1)*18+1+x]=biomeColor(id,'grass')
+   }
   }
  }
  // Parametric component tags are the fallback for buildings without client
@@ -100,7 +127,7 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
  const write:Emit=(x,y,z,state)=>{
   if(locks.some(l=>hit(l,x,z)&&y>=l.minY&&y<=l.maxY))return
   const s=get(Math.floor(y/16))
-  const tint=paint(state)
+  const tint=paint(state,tinted&&x>=x0&&x<x0+16&&z>=z0&&z<z0+16&&dependent.test(state)?sample(x,y,z):undefined)
   s[(y&15)*324+(z-z0+1)*18+(x-x0+1)]=building&&tint&&tint<MODEL&&state.startsWith('minecraft:')?tint|(partId(state)<<24):tint
  }
  const buildings=mesh?objects.filter(o=>o.kind==='building'):undefined
@@ -140,7 +167,7 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
        y<15?s[k+324]:sectionMap.get(sy+1)?.[k-4860],s[k-18],s[k+18]]
       if(layer.fluid&&modelAt(candidates[3])?.fluid===layer.fluid){
        const fluid='minecraft:'+layer.fluid
-       if(vanilla.has(fluid))layer=imports[paint(fluid+'[covered=true,level=0]')&0xffffff]
+       if(vanilla.has(fluid))layer=imports[paint(fluid+'[covered=true,level=0]',layer.biome)&0xffffff]
       }
       let mask=0
       for(let face=0;face<6;face++){
@@ -199,7 +226,7 @@ function render({cx,cz,chunk:c,mesh,version,empty}:Request){
   if(data.length)batches.push({y:sy*16,data:data.slice()})
  }
  return mesh?{...out,...geometry(batches),
-  mods:imports.filter(m=>m.points.length).map(({state,tint,points,masks,join})=>({state,tint,join,points:Int16Array.from(points),masks:Uint8Array.from(masks)})),
+  mods:imports.filter(m=>m.points.length).map(({state,biome,tint,points,masks,join})=>({state,...(biome?{biome}:{}),tint,join,points:Int16Array.from(points),masks:Uint8Array.from(masks)})),
   layers:[...layers].map(([id,a])=>({id,points:Int16Array.from(a)}))}:out
 }
 self.onmessage=({data})=>{

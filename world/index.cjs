@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const {WorldReadError, fail, readLimited, unpack, identity} = require('./read.cjs');
 const {parseLevel} = require('./nbt.cjs');
-const {decodeChunk, copyChunk, blockAt} = require('./chunk.cjs');
+const {decodeChunk, copyChunk, blockAt, biomeAt} = require('./chunk.cjs');
 const {colorForBlock} = require('./colors.cjs');
 const {RegionPool, ReadPool} = require('./region.cjs');
 
@@ -153,6 +153,10 @@ function weight(chunk) {
   let result = 3000 + (chunk.sections?.length || 0) * 8400;
   for (const s of chunk.palette) result += s.length * 2 + 48;
   for (const b of chunk.blockEntities) result += b.id.length * 2 + 96;
+  for (const s of chunk.biomes || []) {
+    result += 224;
+    for (const id of s.palette) result += id.length * 2 + 48;
+  }
   return result;
 }
 
@@ -340,4 +344,4 @@ async function openWorld(absPath, dimension = OVERWORLD, options = {}) {
   };
 }
 
-module.exports = {openWorld, colorForBlock, blockAt, WorldReadError};
+module.exports = {openWorld, colorForBlock, blockAt, biomeAt, WorldReadError};

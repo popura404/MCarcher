@@ -1,11 +1,15 @@
 import type {Coord} from '../../world/index.cjs'
-import type {Project} from '../model'
+import type {NatureRequest,NaturePreview} from '../terrain/plan'
+import type {Inspection,InspectionResult,TerrainRaster} from '../terrain/inspect'
+import type {Project,Bounds} from '../model'
 import type {SamplingContext} from '../agent-sample'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec} from '../urban/types'
 import type {StylePreview,StyleRequest} from '../styles/types'
 
 export type Batch=Awaited<ReturnType<SamplingContext['readChunks']>>
 export type Operation=
+ | {kind:'nature',request:NatureRequest,y?:number,before?:Bounds}
+ | {kind:'terrain-inspect',area:Bounds,inspect:Inspection,candidate?:NaturePreview}
  | {kind:'plan',spec:DistrictSpec}
  | {kind:'revise',previous:DistrictCandidate,edit:DistrictRevision}
  | {kind:'style',request:StyleRequest}
@@ -13,6 +17,8 @@ export type Operation=
 export type Start={kind:'start',project:Project,world:SamplingContext['world'],op:Operation}
 export type Request=Start|{kind:'chunks',id:number,chunks:Batch}
 export type Completion=
+ | {kind:'nature',preview:NaturePreview,before?:TerrainRaster,after?:TerrainRaster}
+ | {kind:'terrain-inspect',view:InspectionResult}
  | {kind:'result',candidate:DistrictCandidate}
  | {kind:'style',preview:StylePreview}
  | {kind:'verified'}

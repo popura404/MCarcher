@@ -47,7 +47,7 @@ function rpc(op,input){
 }
 const filter={
  project:['方域工程','mcs'],patch:['MCarcher 施工包','json'],schem:['Sponge 建筑投影','schem'],
- template:['建筑投影','schem','nbt','litematic'],plan:['设计提案','json'],catalog:['Forge 方块目录','json'],
+ template:['建筑投影','schem','nbt','litematic'],plan:['设计提案','json'],recipe:['地层配方','json'],catalog:['Forge 方块目录','json'],
  skill:['Skill 教程','md','skill','zip'],skillDoc:['Skill 教程','md'],
  height:['灰度高度图','png'],jar:['Minecraft 客户端或模组 JAR','jar'],summary:['AI 工程摘要','json']
 }
@@ -183,10 +183,10 @@ const api={
   if(answer.response===0)local.forEach(f=>sources.add(f))
   return answer.response===0
  },
- async newWorld({name,ground,spawn,spawnRadius,patch,modBlocks}){
+ async newWorld({name,ground,spawn,spawnRadius,patch,modBlocks,modBiomes}){
   const res=await dialog.showOpenDialog(win,{title:'选择 saves 或其他父目录，将新建独立的存档文件夹',properties:['openDirectory','createDirectory']})
   if(res.canceled||!res.filePaths[0])return null
-  const result=await rpc('createFlat',{parent:res.filePaths[0],name,ground,spawn,spawnRadius,patch,modBlocks})
+  const result=await rpc('createFlat',{parent:res.filePaths[0],name,ground,spawn,spawnRadius,patch,modBlocks,modBiomes})
   worlds.add(result.path);activeWorld=result.path
   return result
  },
@@ -227,39 +227,48 @@ const api={
   }
   return {name:path.basename(file),bytes:new Uint8Array(buf)}
  },
- async project({bytes,name,as,auto}){
+ async project({bytes,name,as,auto,copy,preserveOriginal}){
   if(!(bytes instanceof Uint8Array)||bytes.byteLength>maxSize||bytes[0]!==31||bytes[1]!==139)throw Error('工程过大，请分段保存')
   const prior=projectFile
-  const dst=auto?recovery:(!as&&prior?.file)||await saveTarget('project',name+'.mcs')
+  const dst=auto?recovery:(!as&&!copy&&!preserveOriginal&&prior?.file)||await saveTarget('project',name+'.mcs')
   if(!dst)return null
   if(auto)return write(dst,bytes)
+  if((copy||preserveOriginal)&&prior&&!path.relative(prior.file,dst))throw Error('请使用新文件名，保留原工程')
   const expected=prior&&!path.relative(prior.file,dst)?prior:await diskRef(dst)
   await write(dst,bytes,expected)
-  if(projectFile===prior)projectFile=projectRef(dst,bytes)
+  if(!copy&&projectFile===prior)projectFile=projectRef(dst,bytes)
   return dst
  },
  // Choose the destination before the final world read. Never allow renderer
  // input to replace the chosen path. The ticket is valid for a single write.
- async choosePatch(){
+ async choosePatch({bundle=false}={}){
   patchTarget=undefined
+  if(bundle){
+   const r=await dialog.showOpenDialog(win,{title:'选择父目录，将创建新的施工包文件夹',properties:['openDirectory','createDirectory']})
+   if(r.canceled||!r.filePaths[0])return null
+   patchTarget={dst:path.join(r.filePaths[0],'MCarcher-'+randomUUID().slice(0,8)),bundle:true,token:randomUUID()}
+   return patchTarget.token
+  }
   const dst=await saveTarget('patch','build.json')
   if(!dst)return null
   patchTarget={dst,token:randomUUID()}
   return patchTarget.token
  },
- async finishPatch({token,text}){
+ async finishPatch({token,text,parts,instructions}){
   if(!patchTarget||patchTarget.token!==token){
-   if(text===undefined)return
+   if(text===undefined&&parts===undefined)return
    throw Error('施工包保存位置已失效，请重新导出')
   }
-  const {dst}=patchTarget
+  const {dst,bundle}=patchTarget
   patchTarget=undefined
+  if(bundle&&parts!==undefined)return require('../world/patch-bundle.cjs').publishBundle(dst,{parts,instructions})
+  if(parts!==undefined||bundle&&text!==undefined)throw Error('施工包类型与预检不一致')
   if(text===undefined)return
   if(typeof text!=='string'||Buffer.byteLength(text)>64*1024*1024)throw Error('施工包无效或超过 64 MiB')
   return write(dst,Buffer.from(text,'utf8'))
  },
  async export({kind,name,bytes}){
-  if(!['schem','summary','plan'].includes(kind))throw Error('不支持的格式')
+  if(!['schem','summary','plan','recipe'].includes(kind))throw Error('不支持的格式')
   const dst=await saveTarget(kind,name)
   if(!dst)return null
   return write(dst,typeof bytes==='string'?Buffer.from(bytes,'utf8'):bytes)

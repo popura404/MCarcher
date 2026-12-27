@@ -1,3 +1,6 @@
+import type {NatureRequest,NaturePreview} from '../terrain/plan'
+import type {Inspection} from '../terrain/inspect'
+import type {Bounds} from '../model'
 import {invoke} from '../api'
 import type {Viewport} from '../viewport'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions} from '../urban/types'
@@ -5,6 +8,22 @@ import type {StyleRequest} from '../styles/types'
 import type {Completion,Operation,Request,Response} from './protocol'
 
 type Options=Pick<PlanOptions,'signal'|'onProgress'>&{onMask?:(mask:Uint8Array)=>void}
+// Only lend a successfully completed worker to local terrain requests. An
+// interrupted request destroys its worker, so late messages cannot be reused.
+let warm:Worker|undefined,expire=0
+function acquire(local:boolean){
+ if(local&&warm){
+  const io=warm;warm=undefined;clearTimeout(expire)
+  return io
+ }
+ return new Worker('planning/worker.js')
+}
+function release(io:Worker){
+ io.onmessage=io.onerror=null
+ warm?.terminate();clearTimeout(expire)
+ warm=io
+ expire=window.setTimeout(()=>{warm?.terminate();warm=undefined},15000)
+}
 async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:Options){
  const {world,project}=vp,serial=world?.serial
  function check(){
@@ -19,17 +38,19 @@ async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:O
   await invoke('refresh',{serial,expected:{name,dimension,dataVersion,minY,maxY}})
   check()
  }
- const io=new Worker('planning/worker.js')
+ const local=!world&&(op.kind==='nature'||op.kind==='terrain-inspect')
+ const io=acquire(local)
+ let success=false
  const send=(request:Request,buffers:Transferable[]=[])=>io.postMessage(request,buffers)
  try{
-  return await new Promise<Completion>((resolve,reject)=>{
+  const done=await new Promise<Completion>((resolve,reject)=>{
    signal?.addEventListener('abort',()=>reject(signal.reason),{once:true})
    io.onerror=e=>{e.preventDefault();reject(Error('复核线程异常，请重新预览。'+e.message))}
    io.onmessage=async({data}:MessageEvent<Response>)=>{
     try{
      check()
      if(data.kind==='error')throw Error(data.message)
-     if(data.kind==='result'||data.kind==='verified'||data.kind==='style')return resolve(data)
+     if(data.kind==='nature'||data.kind==='terrain-inspect'||data.kind==='result'||data.kind==='verified'||data.kind==='style')return resolve(data)
      if(data.kind==='survey'){onMask?.(data.mask);return}
      if(data.kind==='progress'){onProgress?.(data.stage,data.done,data.total);return}
      if(!world||data.coords.length>(data.detail?8:32))throw Error('读取区块的请求无效')
@@ -38,7 +59,7 @@ async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:O
      // IPC returns private copies. Transfer only these, never viewport tiles.
      const buffers=new Set<ArrayBuffer>()
      for(const c of chunks)if(c&&!('error' in c)){
-      for(const a of [c.heights,c.top,c.colors,...(c.sections??[]).map(s=>s.blocks)])
+      for(const a of [c.heights,c.top,c.colors,...(c.biomes??[]).map(s=>s.cells),...(c.sections??[]).map(s=>s.blocks)])
        if(a.buffer instanceof ArrayBuffer)buffers.add(a.buffer)
      }
      send({kind:'chunks',id:data.id,chunks},[...buffers])
@@ -49,9 +70,21 @@ async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:O
    send({kind:'start',op,project:{...snapshot,library:[]},
     world:world&&{minY:world.minY,maxY:world.maxY,serial:world.serial}})
   })
- }finally{io.terminate()}
+  success=true
+  return done
+ }finally{if(success&&local&&!signal?.aborted)release(io);else io.terminate()}
 }
 
+export async function natureInWorker(vp:Viewport,request:NatureRequest,options:Options,y?:number,before?:Bounds){
+ const result=await runInWorker(vp,{kind:'nature',request,y,before},options)
+ if(result.kind!=='nature')throw Error('未收到自然图层，请重新试算')
+ return result
+}
+export async function inspectInWorker(vp:Viewport,area:Bounds,inspect:Inspection,options:Options,candidate?:NaturePreview){
+ const result=await runInWorker(vp,{kind:'terrain-inspect',area,inspect,candidate},options)
+ if(result.kind!=='terrain-inspect')throw Error('未收到地形取样，请重试')
+ return result.view
+}
 export async function planInWorker(vp:Viewport,spec:DistrictSpec,options:Options){
  const result=await runInWorker(vp,{kind:'plan',spec},options)
  if(result.kind!=='result')throw Error('未收到规划结果，请重新规划')

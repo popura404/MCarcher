@@ -1,0 +1,213 @@
+{
+  "format": "mc-terrain-recipe-1",
+  "id": "weathered-ridge",
+  "name": "云脊河湾 · 积雪山顶与砾岸",
+  "revision": 2,
+  "seed": 1997,
+  "layers": [
+    {
+      "id": "river-water",
+      "role": "water",
+      "material": [
+        {
+          "state": "minecraft:water[level=0]",
+          "weight": 1
+        }
+      ],
+      "thickness": "base"
+    },
+    {
+      "id": "river-bed",
+      "role": "bed",
+      "material": {
+        "ref": "shore"
+      },
+      "thickness": 1
+    },
+    {
+      "id": "bank",
+      "role": "bank",
+      "material": {
+        "ref": "shore"
+      },
+      "thickness": 2,
+      "when": {
+        "slope": [
+          0,
+          24
+        ],
+        "distance": [
+          1,
+          6
+        ]
+      }
+    },
+    {
+      "id": "surface",
+      "role": "surface",
+      "material": [
+        {
+          "state": "minecraft:grass_block[snowy=false]",
+          "weight": 1
+        }
+      ],
+      "thickness": 1,
+      "when": {
+        "depth": [
+          0,
+          0
+        ]
+      },
+      "rules": [
+        {
+          "id": "outcrop",
+          "priority": 10,
+          "when": {
+            "slope": [
+              35,
+              90
+            ]
+          },
+          "material": {
+            "ref": "scree"
+          }
+        },
+        {
+          "id": "ridge-snow",
+          "priority": 16,
+          "when": {
+            "elevation": [
+              86,
+              319
+            ],
+            "slope": [
+              0,
+              43
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:snow_block",
+              "weight": 6
+            },
+            {
+              "state": "minecraft:calcite",
+              "weight": 1
+            }
+          ]
+        },
+        {
+          "id": "weathered-crest",
+          "priority": 15,
+          "when": {
+            "elevation": [
+              81,
+              319
+            ],
+            "slope": [
+              25,
+              90
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:stone",
+              "weight": 4
+            },
+            {
+              "state": "minecraft:andesite",
+              "weight": 2
+            },
+            {
+              "state": "minecraft:diorite",
+              "weight": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "soil",
+      "role": "soil",
+      "material": [
+        {
+          "state": "minecraft:rooted_dirt",
+          "weight": 1
+        },
+        {
+          "state": "minecraft:dirt",
+          "weight": 3
+        }
+      ],
+      "thickness": [
+        2,
+        4
+      ],
+      "when": {
+        "slope": [
+          0,
+          34.999999
+        ]
+      }
+    },
+    {
+      "id": "rock",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:stone",
+          "weight": 1
+        }
+      ],
+      "thickness": 5
+    },
+    {
+      "id": "deep",
+      "role": "deep",
+      "material": [
+        {
+          "state": "minecraft:deepslate[axis=y]",
+          "weight": 1
+        }
+      ],
+      "thickness": "base"
+    }
+  ],
+  "groups": {
+    "scree": [
+      {
+        "state": "minecraft:granite",
+        "weight": 2
+      },
+      {
+        "state": "minecraft:andesite",
+        "weight": 3
+      }
+    ],
+    "shore": [
+      {
+        "state": "minecraft:gravel",
+        "weight": 2
+      },
+      {
+        "state": "minecraft:clay",
+        "weight": 1
+      }
+    ]
+  },
+  "dependencies": [
+    "minecraft:andesite",
+    "minecraft:calcite",
+    "minecraft:clay",
+    "minecraft:deepslate",
+    "minecraft:diorite",
+    "minecraft:dirt",
+    "minecraft:granite",
+    "minecraft:grass_block",
+    "minecraft:gravel",
+    "minecraft:rooted_dirt",
+    "minecraft:snow_block",
+    "minecraft:stone",
+    "minecraft:water"
+  ]
+}

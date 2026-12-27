@@ -1,10 +1,16 @@
 # 方域 MCarcher
 
-**v0.6.0** · [沿河工业区入门](docs/智能街区规划.md) · [规划前](docs/examples/v0.6-site.mcs) · [自动布局](docs/examples/v0.6-river.mcs) · [疏化住宅](docs/examples/v0.6-sparse.mcs) · [Java 1.20.1 存档](docs/examples/v0.6-river.zip) · [发布与验收记录](docs/开发进度.md)
+**v0.7.0** · [自然环境入门](docs/自然环境.md) · [双来源对照](docs/examples/v0.7-comparison.mcs) · [云脊河湾工程](docs/examples/v0.7-mixed.mcs) · [完整世界](docs/examples/v0.7-mixed.zip) · [验收报告](docs/verification/v0.7.md)
+
+[沿河工业区入门](docs/智能街区规划.md) · [规划前](docs/examples/v0.6-site.mcs) · [自动布局](docs/examples/v0.6-river.mcs) · [疏化住宅](docs/examples/v0.6-sparse.mcs) · [Java 1.20.1 存档](docs/examples/v0.6-river.zip) · [发布与验收记录](docs/开发进度.md)
 
 方域 MCarcher 是面向 **Minecraft Java 版 1.20.1** 的地图设计项目，提供独立 MCP 服务和桌面编辑器。独立服务通过本地 stdio 接入 Codex 等 AI 客户端，支持读取大型存档、规划道路、生成建筑和编辑选区。桌面编辑器提供俯视、三维和漫游视图，支持模型预览、局部调整和设计提案复核。
 
-[MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [街区图册](docs/大陆街区图册.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md) · [v0.3 至 v0.6 开发计划](docs/开发计划.md)
+[MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [街区图册](docs/大陆街区图册.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md) · [v0.3 至 v0.9 开发计划](docs/开发计划.md)
+
+[![云脊河湾，地形、河湖、沙岸与林地的三维预览](docs/images/v0.7-mixed-3d.png)](docs/自然环境.md)
+
+打开 **自然环境**，可从存档选区复制三维原貌，或用灰度高度图和地层配方生成地貌。设置河道控制点、铺设缓岸、种植林地、调整三维群系。确认前可查看剖面、差异和冲突坐标。示例使用固定参数及种子 1997 生成，无需联网。
 
 [![东港一厂，自动规划后补充厂区设施、职工球场和河岸林带](docs/images/v0.6-eastbank.png)](docs/智能街区规划.md)
 
@@ -17,7 +23,7 @@
 | 模块 | 功能 |
 | --- | --- |
 | 存档与工程 | 按世界坐标定位地块，按需加载区块。在已有存档上叠加设计，保存为可续编的 `.mcs` 工程 |
-| 地形 | 采样地表高程和方块状态。导入 8 位或 16 位灰度 PNG，设置高程范围、采样方式、地表材料和水位 |
+| [自然环境](docs/自然环境.md) | 存档原貌提取、8 位或 16 位 PNG、分层材料配方、地形笔刷、河湖海岸、植被和群系。保留旧版高度图工具 |
 | 道路 | 编辑路线节点、标高、车道、人行道、标线和路灯，检查纵坡、路基、挖填量与净空 |
 | [规划街区](docs/桌面编辑器.md#规划街区) | 结合规划要求、地形和道路接点生成主支路，切分地块并分配用途与风格。可分层预览、锁定局部、重算和整片撤销 |
 | 建筑 | 按楼层配置用途、立面、分区和室内陈设，生成门窗、楼梯与屋顶，检查楼层通行情况 |
@@ -31,7 +37,7 @@
 | 项目 | 独立服务 | 桌面协作 |
 | --- | --- | --- |
 | 入口 | [`mcp/stdio.cjs`](mcp/stdio.cjs) | [`mcp/editor.cjs`](mcp/editor.cjs) |
-| 工具 | [34 个](mcp/tools.cjs) | [18 个](mcp/editor-tools.cjs) |
+| 工具 | [38 个](mcp/tools.cjs) | [20 个](mcp/editor-tools.cjs) |
 | 工程状态 | 每个进程独立维护一份工程 | 连接桌面编辑器当前打开的工程 |
 | 方案提交 | `apply_design` 校验并写入草稿，`apply_district` 确认整片街区 | `submit_design` 和 `submit_district` 提交待审提案，由作者在桌面复核确认 |
 | 地图预览 | 根据方块数据生成俯视图或指定高度的切片 | 开启画面共享后读取当前视图 |
@@ -86,6 +92,7 @@ npm run desktop
 
 | 阶段 | 工具与结果 |
 | --- | --- |
+| 地形 | `inspect_terrain` 取样，`preview_terrain` 试算，`apply_terrain` 确认，`cancel_terrain` 丢弃候选。桌面 `submit_terrain` 只提请作者复核 |
 | 工程定位 | `studio_status` 返回工程版本和存档状态，`open_project` 加载或切换工程 |
 | 地图查询 | `read_map` 查询区域对象，`read_surface` 采样地表，`read_blocks` 读取指定坐标的方块，`capture_view` 生成 PNG |
 | 资源与设计 | `import_asset` 导入资源，`search_blocks` 查询材料，`design_schema` 返回道路、建筑、结构、投影和编辑操作的参数定义 |
@@ -117,7 +124,7 @@ npm run desktop
 
 [千禧年建筑图册](docs/千禧年建筑.md)收录 17 套模板，涵盖 L 形、H 形、回字形和 U 形建筑，以及校园、住宅小区、商住组团、厂房、体育馆、城市广场和双塔。模板仅依赖原版方块，指南附有方块小镇和末日装饰的可选材料。
 
-默认家属楼的阳台、外机、落水管与檐线随主体改层、移动和旋转。联动工程使用 `mc-map-studio-2`，旧客户端无法打开，请首次引入联动时另存副本。原有静态建筑保持独立，未绑定工程继续使用 v1。
+默认家属楼的阳台、外机、落水管与檐线随主体改层、移动和旋转。联动工程使用 `mc-map-studio-2`，旧客户端无法打开，请首次引入联动时另存副本。原有静态建筑保持独立，无联动、无新图层的工程可继续使用 v1。自然图层或群系历史使用 v3，首次升级时另存新文件。
 
 | 校园组团 | 体育馆与广场 |
 | --- | --- |

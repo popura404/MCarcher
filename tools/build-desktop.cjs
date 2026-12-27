@@ -34,7 +34,9 @@ buildSync({
  bundle:true,loader:{'.md':'text'},outdir:'dist',platform:'browser',format:'iife',target:'chrome130',
  define:{WASM_BYTES:JSON.stringify(wasm)},logLevel:'info',minify:true,legalComments:'eof'
 })
-for(const name of ['index.html','app.css','planning.css','styles.css'])fs.copyFileSync('src/'+name,'dist/'+name)
+for(const name of ['index.html','app.css','planning.css','styles.css','nature.css'])fs.copyFileSync('src/'+name,'dist/'+name)
+fs.mkdirSync('dist/terrain-ui',{recursive:true})
+if(fs.existsSync('src/terrain-ui/recipe.css'))fs.copyFileSync('src/terrain-ui/recipe.css','dist/terrain-ui/recipe.css')
 fs.mkdirSync('dist/districts',{recursive:true})
 for(const name of fs.readdirSync('docs/images/districts')){
  if(/^[a-z]+(-near|-street)?\.jpg$/.test(name))fs.copyFileSync('docs/images/districts/'+name,'dist/districts/'+name)

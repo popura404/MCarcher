@@ -2,7 +2,12 @@ import {
   makeRoad, makeBuilding, makePrefab, canonicalState,
   BUILD_LIMIT, MAX_FLOORS, type Template, type Building, type FloorPlan, type DetailBox
 } from '../engine/index.ts'
-import { terrainHeight as sampleTerrain, validatePlans, bounds, touches, uid, type Point, type Bounds, type Item, type Project, type Road } from './model'
+import {validatePlans, bounds, touches, uid, type Point, type Bounds, type Item, type Project, type Road, type Terrain} from './model'
+import {createGrid} from './terrain/grid'
+import {surfaceAt} from './terrain/surface'
+import {materialResolver} from './terrain/properties'
+import {inspectFoundation} from './terrain/foundation'
+import {maxEarthwork,supportLayers} from './urban/roads-site'
 
 import {assertRoot,checkedEdit} from './assembly'
 import {newAssembly} from './assembly-data'
@@ -142,13 +147,20 @@ function block(value:unknown,materials:Record<string,string>,allowAir=false){
 }
 function terrainHeight(p:Project){
   // Avoid scanning unrelated buildings for each road control point.
-  const surfaces=p.objects.filter(o=>o.kind==='terrain').reverse()
+  const surfaces=p.objects.filter((o):o is Terrain=>o.kind==='terrain'&&!o.hidden)
+  let grid:ReturnType<typeof createGrid>|undefined
+  const resolve=materialResolver(p.catalog?.blocks)
   return (x:number,z:number)=>{
-   for(const o of surfaces){
-    if(o.hidden||x<o.x||x>=o.x+o.width||z<o.z||z>=o.z+o.depth)continue
-    return sampleTerrain(o,x,z)
-   }
-   return p.ground
+   const surface=surfaceAt(p,surfaces,x,z)
+   if(surface!=='layered')return surface?.y??p.ground
+   // Synchronous proposals have no access to a live Anvil reader. Never
+   // invent a linked foundation from a cached summary after an excavation.
+   if(p.world)throw Error('关联地形需先精读存档，请核对地层后明确指定 Y')
+   grid??=createGrid({...p,objects:surfaces},bounds(surfaces[0]))
+   const ground=inspectFoundation(grid,x,z,{y:p.ground,water:false,buffer:false},
+    resolve,2*maxEarthwork+supportLayers,supportLayers)
+   if(ground.y===null||ground.blocked)throw Error((ground.blocked??'地形高度未知')+' ('+x+', '+z+')')
+   return ground.y
   }
 }
 function connectionY(o:Road,q:Point){
@@ -317,6 +329,7 @@ function candidate(o:Data,kind:string,p:Project,materials:Record<string,string>,
     return {...design,rotation,mirror:flag('mirror',false)}
   }
   if(kind==='terrain'&&prev?.kind==='terrain'){
+    if(prev.nature)throw Error('自然图层请使用自然环境工具重新试算')
     keys(o,position+'min max sea water invert material')
     return {...prev,...label,x,y,z,min:n('min',-2048,2047,prev.min),max:n('max',-2048,2047,prev.max),
       sea:n('sea',-2048,2047,prev.sea),water:flag('water',prev.water),invert:flag('invert',prev.invert),material:mat('material',prev.material)}

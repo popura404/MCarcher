@@ -60,7 +60,7 @@ function levelData({name,spawn,layers,now}) {
 }
 
 // Pack each value wholly within a single 64-bit word. Use the same routine
-// for 4–12-bit block IDs and 9-bit heights relative to the world's minimum Y.
+// for 4–12-bit block IDs, 1–6-bit biome IDs and 9-bit relative heights.
 function packed(values,bits){
   const per=Math.floor(64/bits), count=Math.ceil(values.length/per);
   const b=Buffer.alloc(4+8*count);
@@ -87,7 +87,23 @@ function blockTag(name,props){
   if(props.size)data.Properties=obj(Object.fromEntries([...props].map(([k,v])=>[k,string(v)])));
   return compound(data);
 }
-const biome=obj({palette:list(8,[str('minecraft:plains')])});
+const plains='minecraft:plains',defaultBiome=obj({palette:list(8,[str(plains)])});
+
+function biomeTag(section){
+  if(!section)return defaultBiome;
+  const entries=[],indices=new Map(),cells=new Uint8Array(64);
+  for(let i=0;i<64;i++){
+    const id=section[i]??plains;
+    if(!indices.has(id)){
+      indices.set(id,entries.length);
+      entries.push(str(id));
+    }
+    cells[i]=indices.get(id);
+  }
+  const tag={palette:list(8,entries)};
+  if(entries.length>1)tag.data=packed(cells,Math.ceil(Math.log2(entries.length)));
+  return obj(tag);
+}
 const extraTags={
   DataVersion:int(VERSION),yPos:int(-4),Status:string('minecraft:full'),
   LastUpdate:long(6000),InhabitedTime:long(0),isLightOn:byte(0),
@@ -96,7 +112,7 @@ const extraTags={
   structures:obj({starts:obj({}),References:obj({})})
 };
 
-function encodeSection(s,blocks,palette){
+function encodeSection(s,blocks,palette,biomes){
   const indices=new Map(),entries=[];
   for(let i=0;i<blocks.length;i++){
     const type=blocks[i];
@@ -110,7 +126,7 @@ function encodeSection(s,blocks,palette){
   }
   const states={palette:list(10,entries)};
   if(entries.length>1)states.data=packed(blocks,Math.max(4,Math.ceil(Math.log2(entries.length))));
-  return compound({Y:byte(s-4),block_states:obj(states),biomes:biome});
+  return compound({Y:byte(s-4),block_states:obj(states),biomes:biomeTag(biomes)});
 }
 
 function heightmaps(chunk,columns,base,palette,ground){
@@ -158,8 +174,9 @@ function chunkEncoder({base,palette,ground}){
       dirty.get(s)[k&4095]=id;
       if(columns)columns[k&255]=Math.max(columns[k&255],(k>>>8)+1);
     }
+    for(const s of chunk.biomes?.keys()??[])if(!dirty.has(s))dirty.set(s,sectionBlocks(s));
     const sections=templates.slice();
-    for(const [s,blocks] of dirty)sections[s]=encodeSection(s,blocks,palette);
+    for(const [s,blocks] of dirty)sections[s]=encodeSection(s,blocks,palette,chunk.biomes?.get(s));
     const tags={...extraTags,xPos:int(chunk.cx),zPos:int(chunk.cz),sections:list(10,sections)};
     if(columns)tags.Heightmaps=heightmaps(chunk,columns,base,palette,ground);
     const raw=root(tags);

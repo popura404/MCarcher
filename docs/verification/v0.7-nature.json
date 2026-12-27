@@ -1,0 +1,304 @@
+{
+  "version": "0.7.0",
+  "command": "node tools/nature-example.mjs .qa/new-valley",
+  "algorithm": 1,
+  "seed": 1997,
+  "area": {
+    "minX": -32,
+    "maxX": 31,
+    "minZ": -24,
+    "maxZ": 23,
+    "minY": 52,
+    "maxY": 79
+  },
+  "source": {
+    "prefix": "MCarcher-Valley",
+    "zipBytes": 16544,
+    "verified": {
+      "dataVersion": 3465,
+      "spawn": {
+        "x": 0,
+        "y": 68,
+        "z": 16
+      },
+      "chunks": 16,
+      "cells": 86016,
+      "air": 39631,
+      "caveAir": 35,
+      "sources": 1152,
+      "quarts": 1344,
+      "river": 35,
+      "blockDifferences": 0,
+      "biomeDifferences": 0
+    },
+    "unchanged": true
+  },
+  "siteBytes": 285,
+  "comparison": {
+    "projectBytes": 53737,
+    "area": {
+      "minX": -72,
+      "maxX": 71,
+      "minZ": -24,
+      "maxZ": 23,
+      "minY": 52,
+      "maxY": 79
+    },
+    "leftOffset": -40,
+    "rightOffset": 40,
+    "world": {
+      "batches": 1,
+      "chunks": 40,
+      "regions": 4,
+      "writes": 134358,
+      "biomeWrites": 1344,
+      "prefix": "MCarcher-Comparison",
+      "zipBytes": 37277,
+      "verified": {
+        "dataVersion": 3465,
+        "spawn": {
+          "x": 0,
+          "y": 65,
+          "z": 16
+        },
+        "chunks": 40,
+        "cells": 193536,
+        "air": 90745,
+        "caveAir": 35,
+        "sources": 2304,
+        "quarts": 3024,
+        "river": 35,
+        "blockDifferences": 0,
+        "biomeDifferences": 0
+      }
+    }
+  },
+  "snapshot": {
+    "projectBytes": 23711,
+    "evidenceChunks": 16,
+    "stats": {
+      "columns": 3072,
+      "changed": 28000,
+      "biomes": 1344,
+      "cut": 681,
+      "filled": 7095,
+      "replaced": 20224,
+      "chunks": 16,
+      "skipped": 0,
+      "batches": [
+        {
+          "writes": 87360,
+          "chunks": 16,
+          "estimated": 87360
+        }
+      ],
+      "problems": [],
+      "rules": {
+        "snapshot": 86016
+      },
+      "materials": {
+        "minecraft:stone": 17444,
+        "minecraft:granite": 12272,
+        "minecraft:andesite": 6144,
+        "minecraft:dirt": 6144,
+        "minecraft:grass_block[snowy=false]": 2496,
+        "minecraft:air": 39631,
+        "minecraft:snow[layers=1]": 18,
+        "minecraft:clay": 576,
+        "minecraft:water[level=0]": 1152,
+        "minecraft:cave_air": 35,
+        "minecraft:bricks": 24,
+        "minecraft:oak_leaves[distance=2,persistent=true,waterlogged=false]": 73,
+        "minecraft:oak_log[axis=y]": 7
+      }
+    },
+    "comparison": {
+      "width": 64,
+      "depth": 48,
+      "cells": 86016,
+      "changed": 0,
+      "unknown": 0,
+      "elevation": 0,
+      "material": 0,
+      "missing": 0,
+      "maxError": 0,
+      "columns": 3072
+    },
+    "world": {
+      "batches": 1,
+      "chunks": 16,
+      "regions": 4,
+      "writes": 87360,
+      "biomeWrites": 1344,
+      "prefix": "MCarcher-Snapshot",
+      "zipBytes": 16592,
+      "verified": {
+        "dataVersion": 3465,
+        "spawn": {
+          "x": 0,
+          "y": 68,
+          "z": 16
+        },
+        "chunks": 16,
+        "cells": 86016,
+        "air": 39631,
+        "caveAir": 35,
+        "sources": 1152,
+        "quarts": 1344,
+        "river": 35,
+        "blockDifferences": 0,
+        "biomeDifferences": 0
+      }
+    }
+  },
+  "heightmap": {
+    "projectBytes": 29149,
+    "input": {
+      "bits": [
+        8,
+        16
+      ],
+      "min": 0,
+      "max": 255,
+      "wetMaskBits": 8,
+      "waterY": 63,
+      "baseY": 52
+    },
+    "recipe": {
+      "id": "valley-strata",
+      "revision": 2,
+      "layers": 11,
+      "dependencies": [
+        "minecraft:andesite",
+        "minecraft:clay",
+        "minecraft:dirt",
+        "minecraft:granite",
+        "minecraft:grass_block",
+        "minecraft:stone",
+        "minecraft:water"
+      ]
+    },
+    "stats": {
+      "columns": 3072,
+      "changed": 28115,
+      "biomes": 0,
+      "cut": 576,
+      "filled": 7062,
+      "replaced": 20477,
+      "chunks": 16,
+      "skipped": 0,
+      "batches": [
+        {
+          "writes": 46998,
+          "chunks": 16,
+          "estimated": 46998
+        }
+      ],
+      "problems": [],
+      "rules": {
+        "sample-10-group-1": 14190,
+        "sample-9-group-1": 2466,
+        "sample-8-group-1": 2466,
+        "sample-7-group-1": 2466,
+        "sample-6-group-1": 2466,
+        "sample-5-group-1": 2466,
+        "sample-4-group-1": 2466,
+        "sample-3-group-1": 2466,
+        "sample-1-group-1": 4932,
+        "sample-0-group-1": 2466,
+        "sample-10-group-2": 360,
+        "sample-9-group-2": 30,
+        "sample-8-group-2": 30,
+        "sample-7-group-2": 30,
+        "sample-6-group-2": 30,
+        "sample-5-group-2": 30,
+        "sample-4-group-2": 30,
+        "sample-3-group-2": 30,
+        "sample-1-group-2": 60,
+        "sample-0-group-2": 30,
+        "sample-10-group-0": 256,
+        "sample-9-group-0": 384,
+        "sample-8-group-0": 512,
+        "sample-7-group-0": 576,
+        "sample-6-group-0": 576,
+        "sample-5-group-0": 576,
+        "sample-4-group-0": 576,
+        "sample-3-group-0": 576,
+        "sample-1-group-0": 1152,
+        "sample-0-group-0": 576,
+        "water": 1152,
+        "excavate": 576
+      },
+      "materials": {
+        "minecraft:stone": 17296,
+        "minecraft:granite": 12617,
+        "minecraft:andesite": 6142,
+        "minecraft:dirt": 6150,
+        "minecraft:grass_block[snowy=false]": 2489,
+        "minecraft:clay": 576,
+        "minecraft:water[level=0]": 1152,
+        "minecraft:air": 576
+      }
+    },
+    "surface": {
+      "width": 64,
+      "depth": 48,
+      "unknown": 0,
+      "elevation": 0,
+      "material": 0,
+      "missing": 3072,
+      "maxError": 0,
+      "columns": 3072
+    },
+    "wrongWater": 0,
+    "volume": {
+      "width": 64,
+      "depth": 48,
+      "cells": 86016,
+      "changed": 618,
+      "unknown": 0,
+      "elevation": 0,
+      "material": 132,
+      "missing": 0,
+      "first": {
+        "point": {
+          "x": 20,
+          "y": 52,
+          "z": -20
+        },
+        "expected": "minecraft:stone",
+        "actual": "minecraft:granite"
+      },
+      "maxError": 0,
+      "columns": 3072
+    },
+    "missingBiomes": 35,
+    "world": {
+      "batches": 1,
+      "chunks": 16,
+      "regions": 4,
+      "writes": 46998,
+      "biomeWrites": 0,
+      "prefix": "MCarcher-Heightmap",
+      "zipBytes": 16146,
+      "verified": {
+        "dataVersion": 3465,
+        "spawn": {
+          "x": 0,
+          "y": 68,
+          "z": 16
+        },
+        "chunks": 16,
+        "cells": 86016,
+        "air": 39594,
+        "caveAir": 0,
+        "sources": 1152,
+        "quarts": 1344,
+        "river": 0,
+        "blockDifferences": 0,
+        "biomeDifferences": 0
+      }
+    },
+    "note": "高度图只提供裸地高程。水体由独立遮罩与水位决定，地下按样本分层生成。洞穴、悬挑、树木、屋顶、积雪与群系未由灰度图还原。volume 统计相对来源的差异，world.verified 统计导出相对工程的差异。"
+  }
+}

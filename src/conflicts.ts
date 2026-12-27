@@ -1,5 +1,5 @@
 import {span,uid,type Point,type Zone} from './model'
-export type Clash=Point&{actual:string;previous?:string;next:string;kind:'entity'|'changed'|'door'}
+export type Clash=Point&{actual:string;previous?:string;next:string;kind:'entity'|'changed'|'door';biome?:boolean}
 export type Clashes={count:number;rows:Clash[]}
 export type Confirmed=Record<string,string>
 
@@ -18,6 +18,7 @@ export function breaksDoor(current:string,next:string,adjacent:(dy:number)=>stri
  return false
 }
 export function keepZone(row:Clash):Zone{
+ if(row.biome)return {...span(row,{x:row.x+3,y:row.y+3,z:row.z+3}),id:uid(),name:'保留群系 '+[row.x,row.y,row.z].join(', ')}
  const sides=[0,half(row.actual),half(row.next)]
  const b=span({x:row.x,y:row.y+Math.min(...sides),z:row.z},{x:row.x,y:row.y+Math.max(...sides),z:row.z})
  return {...b,id:uid(),name:'保留存档 '+[row.x,row.y,row.z].join(', ')}

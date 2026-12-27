@@ -3,6 +3,9 @@ import {validateHeightfield,sampleHeight,type Heightfield} from './heightfield'
 import {validateArchitecture,validatePlans,validateFitout} from './architecture'
 export {validatePlans} from './architecture'
 import {validateCatalogData} from './catalog-data'
+import {validateLayer,encodeLayer,decodeLayer} from './terrain/archive'
+import {emitNature,natureColumn} from './terrain/store'
+import type {NatureLayer} from './terrain/types'
 import {readStylePresets} from './styles/data'
 import type {StylePreset} from './styles/types'
 import {validateTemplate} from '../engine/prefabs.ts'
@@ -13,16 +16,16 @@ import type {WorldInfo,Chunk} from '../world/index.cjs'
 export type {Point,Bounds,Chunk,Template,Road}
 export type Building=EngineBuilding&{assembly?:Assembly}
 export type World= WorldInfo & {regions:[number,number][],serial:number,path:string}
-export type Terrain=Point & Heightfield & {kind:'terrain',id:string,name:string,sea:number,water:boolean,material:string}
+export type Terrain=Point & Heightfield & {kind:'terrain',id:string,name:string,sea:number,water:boolean,material:string,nature?:NatureLayer}
 export type Item=(Road|Building|Prefab&{binding?:Binding;selectionMove?:boolean}|Terrain)&{locked?:boolean;hidden?:boolean;manual?:boolean}
 export type Zone=Bounds&{name:string;id:string}
 export type ChangeSet={palette:string[],changes:number[][]}
-export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied'}
-export type CatalogData={blocks:import('./registry').BlockInfo[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
+export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied',biomes?:ChangeSet}
+export type CatalogData={blocks:import('./registry').BlockInfo[],biomes?:string[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
 export interface Project{
  catalog?:CatalogData
  stylePresets?:StylePreset[]
- format:'mc-map-studio-1'|'mc-map-studio-2';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number,projectFolder?:string};
+ format:'mc-map-studio-1'|'mc-map-studio-2'|'mc-map-studio-3';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number,projectFolder?:string};
  objects:Item[];zones:Zone[];library:Template[];marks:(Point&{name:string})[];patches:HistoryPatch[]
 }
 export type View={selected?:string;node?:number;models?:boolean;x:number,y:number,z:number,zoom:number,angle:number,pitch:number,mode:'3d'|'map'|'walk',cut:number|null}
@@ -42,6 +45,7 @@ export const center=(b:Bounds)=>pt((b.minX+b.maxX+1)/2,b.minY,(b.minZ+b.maxZ+1)/
 export const dims=(b:Bounds)=>[b.maxX-b.minX+1,b.maxY-b.minY+1,b.maxZ-b.minZ+1]
 export const lengthOf=(o:Road)=>Math.round(o.points.slice(1).reduce((n,p,i)=>n+Math.hypot(p.x-o.points[i].x,p.z-o.points[i].z),0))
 export function shift(o:Item,x:number,y:number,z:number):Item{
+ if(o.kind==='terrain'&&o.nature)throw Error('自然图层按世界坐标取样，请在自然环境中调整落点再预览')
  const add=(p:Point)=>pt(p.x+x,p.y+y,p.z+z)
  if(o.kind==='road')return {...o,points:o.points.map(add)}
  if(o.kind==='terrain')return {...o,...add(o),min:o.min+y,max:o.max+y,sea:o.sea+y}
@@ -76,17 +80,21 @@ export function valid(o:Item):Item{
    ;[o.wall,o.floor,o.roof,o.glass].forEach(canonicalState)
   }else if(o.kind==='terrain'){
    validateHeightfield(o)
+   if(o.nature!==undefined)validateLayer(o)
    if(!Number.isInteger(o.sea)||o.sea< -2048||o.sea>2047)throw Error('水位超出范围')
    canonicalState(o.material)
   }else throw Error('不支持的对象')
  }
  return o
 }
-export const terrainHeight=sampleHeight
+export function terrainHeight(o:Terrain,x:number,z:number){
+ return o.nature?natureColumn(o,Math.floor(x),Math.floor(z))?.ground??NaN:sampleHeight(o,x,z)
+}
 export function design(items:Item[],emit:Emit,clip?:Bounds){
  const list=items.filter(o=>!o.hidden&&(!clip||touches(bounds(o),clip)))
  for(const o of list)if(o.kind==='terrain'){
   emit.source?.(o.id)
+  if(o.nature){emitNature(o.nature,emit,clip);continue}
   const b=bounds(o)
   const mat=canonicalState(o.material)
   for(let z=Math.max(o.z,clip?.minZ??o.z);z<=Math.min(b.maxZ,clip?.maxZ??b.maxZ);z++)
@@ -111,7 +119,7 @@ export function readBlock(c:Chunk,x:number,y:number,z:number){
  const s=c.sections.find(s=>s.y===Math.floor(y/16))
  return s?c.palette[s.blocks[(y&15)*256+(z&15)*16+(x&15)]]:AIR
 }
-function encode(a:Uint16Array){
+function encode(a:Uint16Array|Int32Array){
  const bytes=new Uint8Array(a.buffer,a.byteOffset,a.byteLength)
  if((bytes as any).toBase64)return (bytes as any).toBase64() as string
  let str=''
@@ -121,30 +129,57 @@ function encode(a:Uint16Array){
 function decode(str:string){
  if(typeof str!=='string'||str.length>90000000)throw Error('高度图编码超出限制')
  const a:Uint8Array=(Uint8Array as any).fromBase64?.(str)??Uint8Array.from(atob(str),c=>c.charCodeAt(0))
+ if(a.byteLength%2)throw Error('高度图编码损坏')
  return new Uint16Array(a.buffer,a.byteOffset,a.byteLength/2)
 }
 export function serialize(p:Project,view:View){
- const format=projectFormat(p.objects)
- if(format==='mc-map-studio-2')validateAssemblies(p.objects,format)
+ const format=projectFormat(p.objects,p.patches)
+ if(format!=='mc-map-studio-1')validateAssemblies(p.objects,format)
  const styles=p.stylePresets===undefined?{}:{stylePresets:readStylePresets(p.stylePresets)}
  const assets=new Map<Template,number>(),heights=new Map<Uint16Array,number>()
  function ref<T>(map:Map<T,number>,v:T){if(!map.has(v))map.set(v,map.size);return map.get(v)!}
  const library=p.library.map(t=>ref(assets,t))
  const objects=p.objects.map(o=>o.kind==='prefab'?{...o,template:ref(assets,o.template)}:
-  o.kind==='terrain'?{...o,heights:ref(heights,o.heights)}:o)
+  o.kind==='terrain'?{...o,...(o.nature?{nature:encodeLayer(o.nature,encode)}:{}),heights:ref(heights,o.heights)}:o)
  return JSON.stringify({...p,...styles,format,view,library,objects,assets:[...assets.keys()],heightmaps:[...heights.keys()].map(encode)})
 }
 function checkBatch(batch:HistoryPatch){
- if(!batch||!Array.isArray(batch.palette)||batch.palette.length>65536||!Array.isArray(batch.changes)||!Array.isArray(batch.ids)||!['pending','applied'].includes(batch.status))throw Error('工程中的施工记录损坏')
+ // History can outlive a deleted object. Validate its recorded ID, not
+ // membership in the current scene. biomeOnly is a transient index flag.
+ if(!batch||Object.hasOwn(batch,'biomeOnly')||!Array.isArray(batch.palette)||batch.palette.length>65536||
+    !Array.isArray(batch.changes)||!Array.isArray(batch.ids)||batch.ids.some(id=>typeof id!=='string'||!id.trim())||
+    !['pending','applied'].includes(batch.status))throw Error('工程中的施工记录损坏')
  batch.palette.forEach(canonicalState)
+ const positions=new Set<string>()
+ function unique(row:number[]){
+  const key=row[0]+','+row[1]+','+row[2]
+  if(positions.has(key))throw Error('同一施工记录中出现重复坐标 '+key)
+  positions.add(key)
+ }
+ if(batch.biomes!==undefined){
+  const b=batch.biomes
+  // Only the parent owns status and ids. Never let a nested history
+  // table shadow those fields when the preview index is reconstructed.
+  if(!b||Object.keys(b).length!==2||!Array.isArray(b.palette)||b.palette.length>65536||!Array.isArray(b.changes)||
+   b.palette.some(s=>typeof s!=='string'||!/^[-a-z0-9_.]+:[a-z0-9_./-]+$/.test(s)))throw Error('施工群系调色板损坏')
+  for(const r of b.changes){
+   if(!Array.isArray(r)||r.length!==7||!r.every(Number.isSafeInteger)||
+      r[0]%4||r[1]%4||r[2]%4||Math.abs(r[0])>29999983||Math.abs(r[2])>29999983||Math.abs(r[1])>4096||
+      !b.palette[r[3]]||!b.palette[r[4]]||!b.palette[r[5]]||!batch.ids[r[6]])throw Error('施工群系坐标或引用无效')
+   unique(r)
+  }
+  positions.clear() // A block and a biome can legitimately share an origin.
+ }
  for(const r of batch.changes){
   if(!Array.isArray(r)||(r.length!==5&&r.length!==7)||!r.every(Number.isInteger)||Math.abs(r[0])>29999983||Math.abs(r[2])>29999983||Math.abs(r[1])>4096||
     !batch.palette[r[3]]||!batch.palette[r[4]]||!batch.ids[r[6]??0]||r.length===7&&!batch.palette[r[5]])throw Error('施工记录中的方块或坐标无效')
+  unique(r)
  }
 }
 export function parseProject(text:string):Project&{view:View}{
  const p=JSON.parse(text)
- if(!['mc-map-studio-1','mc-map-studio-2'].includes(p?.format)||typeof p.name!=='string'||!Array.isArray(p.objects)||!Array.isArray(p.marks)||!Array.isArray(p.library)||!Array.isArray(p.zones)||!Array.isArray(p.patches)||!Number.isInteger(p.ground)||Math.abs(p.ground)>4096)throw Error('工程格式错误')
+ if(!['mc-map-studio-1','mc-map-studio-2','mc-map-studio-3'].includes(p?.format)||typeof p.name!=='string'||!Array.isArray(p.objects)||!Array.isArray(p.marks)||!Array.isArray(p.library)||!Array.isArray(p.zones)||!Array.isArray(p.patches)||!Number.isInteger(p.ground)||Math.abs(p.ground)>4096)throw Error('工程格式错误')
+ if(p.format!=='mc-map-studio-3'&&p.patches.some((h:HistoryPatch)=>h?.biomes!==undefined))throw Error('群系历史须使用 mc-map-studio-3')
  if(p.world&&(!p.world.path||!p.world.dimension||typeof p.world.path!=='string'||typeof p.world.dimension!=='string'||!Number.isInteger(p.world.dataVersion)))throw Error('关联存档信息无效')
  if(p.catalog!==undefined)validateCatalogData(p.catalog)
  if(p.stylePresets!==undefined)p.stylePresets=readStylePresets(p.stylePresets)
@@ -157,6 +192,7 @@ export function parseProject(text:string):Project&{view:View}{
  for(const o of p.objects){
   if(o?.kind==='prefab')o.template=unpack(o.template)
   if(o?.kind==='terrain'){
+   if(o.nature!==undefined)o.nature=decodeLayer(o.nature,decode,p.catalog)
    o.heights=typeof o.heights==='number'?heightmaps[o.heights]:decode(o.heights.u16)
    o.sourceWidth??=o.width;o.sourceDepth??=o.depth
   }

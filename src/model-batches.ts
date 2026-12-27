@@ -140,7 +140,7 @@ function allocate(quads:number,color:boolean){
 
 // Convert two non-indexed triangles to four vertices once, sharing the
 // result between all instanced copies. Preserve the original face winding.
-function makePart(mat:Material,sources:Source[],state:string,height:number){
+function makePart(mat:Material,sources:Source[],state:string,height:number,biome?:string){
  const count=sources.reduce((n,s)=>n+s.batch.pos.length/18,0)
  const data=allocate(count,mat.vertexColors),sides=height?new Uint8Array(count):undefined
  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3()
@@ -154,7 +154,7 @@ function makePart(mat:Material,sources:Source[],state:string,height:number){
     if(sprite.opaque)covered|=bit
     mask|=bit
    }
-   const rgb=color??(data.rgb?tint.setHex(vanillaTint(state,tints?.[i/18])):undefined)
+   const rgb=color??(data.rgb?tint.setHex(vanillaTint(state,tints?.[i/18],biome)):undefined)
    a.fromArray(pos,i);b.fromArray(pos,i+3);c.fromArray(pos,i+6)
    b.sub(a).cross(c.sub(a)).normalize().multiplyScalar(127).round()
    for(let j=0;j<4;j++){
@@ -296,7 +296,7 @@ export class ModelBatches{
    e.sprite?.dispose()
   }
  }
- async read(state:string,model:Model){
+ async read(state:string,model:Model,biome?:string){
   const version=this.version,groups=[...batches(model.parts)]
   if(!groups.length)throw Error('该模型没有可显示的面')
   const entries=groups.map(([name,batch])=>this.acquire(model,name,batch)),parts:Part[]=[]
@@ -320,7 +320,7 @@ export class ModelBatches{
    }
    const height=fluid?model.parts[0].elements[0].to[1]:cost===12||vanilla&&cost>12?16:0
    for(const [mat,sources] of grouped){
-    const output=makePart(mat,sources,state,height)
+    const output=makePart(mat,sources,state,height,biome)
     covered|=output.covered
     if(!output.aligned)aligned=false
     mask|=output.mask;bytes+=output.bytes

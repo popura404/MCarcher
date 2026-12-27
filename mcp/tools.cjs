@@ -1,4 +1,5 @@
 'use strict'
+const terrain=require('./terrain-schema.cjs')
 const district=require('./district-schema.cjs')
 const int=(minimum,maximum)=>({type:'integer',minimum,maximum})
 const str=maxLength=>({type:'string',minLength:1,maxLength})
@@ -54,7 +55,7 @@ const tools=[
  tool('open_project','Switch to a new flat draft, .mcs project or linked Java world (read-only by default). Refresh rereads the world without dropping edits. Paths are workspace relative. worldPath can relocate a linked .mcs.',{
   revision,mode:one('new','open','world','refresh'),path,worldPath:path,name:str(128),ground:int(-63,316),dimension:str(128),discard:bool
  },['mode','revision'],true,true),
- tool('save_project','Persist the draft as .mcs. First save requires path. Omit path to update only the current unchanged file.',{revision,path},['revision'],true,true),
+ tool('save_project','Persist the draft as .mcs. First save requires path. Omit path to update only the current unchanged file. For a detached terrain preview pass terrainId, confirm=true and a new path to save the reviewed copy only.',{revision,path,terrainId:id,confirm:{...bool,enum:[true]}}, ['revision'],true,true),
  tool('read_map','Compact nearby object bounds, zones and library. Default radius 128. Specify x and z together. Use list_objects for global paging.',{x,z,radius:int(1,4096),limit,offset}),
  tool('edit_selection','Inspect or edit up to 500000 cells across 512 chunks of the combined map. Inspect is read-only. Other actions preview by default. Review missingIds and warnings, then repeat with dryRun=false and the latest revision for one undoable draft edit. No world files are written.',{
   action:one('inspect','copy','move','fill','clear','replace'),area,revision,dryRun:{...bool,default:true},
@@ -74,6 +75,10 @@ const tools=[
  tool('list_objects','Page visible objects by kind or name. IDs are stable across saves.',{query,offset,limit,kind:one('road','building','prefab','terrain')}),
  tool('read_object','Read editable properties. Pages road points, prefab palettes or floor overrides.',{id,offset,limit:int(1,512)},['id']),
  tool('inspect_building','Audit a building. Supply zero-based level for ASCII plan, doors, stairs and furniture.',{id,level:int(0,47)},['id']),
+ tool('inspect_terrain','Read a paged map, column at {x,z}, section from start to end, extract a recipe with options, or list biomes. Supply area or a ready terrainId.',{revision,...terrain.inspect,terrainId:id},['revision']),
+ tool('preview_terrain','Read and preview new terrain or recompute replaceId privately. PNG and recipe paths are workspace-relative. independent is for a detached snapshot/surface. No writes.',{revision,...terrain.parameters,...terrain.files},['revision','area','spec']),
+ tool('apply_terrain','Recheck linked chunks and apply the reviewed layer as one undoable draft change. No file writes.',{revision,terrainId:id,confirm:{...bool,enum:[true]}},['revision','terrainId','confirm'],true),
+ tool('cancel_terrain','Discard a private preview without changing the project.',{revision,terrainId:id},['revision','terrainId'],true),
  tool('interpret_district','Resolve a neighborhood request against base.area or a previous districtId. Optional reply is a model parameter suggestion as JSON text. Review questions, summary and spec/edit with the user before planning. No network call or changes.',{
   revision,...district.intent,districtId:str(64)
  },['revision','prompt']),
@@ -107,8 +112,8 @@ const tools=[
   revision,kind:one('heightmap','template','mods','catalog'),path,paths:array(path,63),name:str(128),
   x,y,z,min:y,max:y,sea:y,water:bool,invert:bool,flipX:bool,flipZ:bool,width:int(1,65536),depth:int(1,65536),sampling:one('nearest','linear'),material:str(256)
  },['revision','kind','path'],true),
- tool('export_design','Create a NEW world (automatically batched), Forge patch .json or .schem. Preview patches with dryRun and keep the same revision, area and object group. Include both ends of moves. On previewStale, preview again and review before writing. verify checks applied patch history after refresh. Save .mcs after patch/verify. Never writes into existing worlds.',{
-  revision,format:one('world','patch','schem','verify'),path,dryRun:bool,area,id,name:str(128),
+ tool('export_design','Create a NEW world (automatically batched), Forge patch .json, bundle directory or .schem. Oversized linked patches are previewed as bundles. Use format=bundle with dryRun:true before exporting to a new directory. Apply in order and undo in reverse. Preview patches with dryRun and keep the same revision, area and object group. Include both ends of moves. On previewStale, preview again and review before writing. verify checks applied patch history after refresh. Save .mcs after patch/verify. Never writes into existing worlds.',{
+  revision,format:one('world','patch','bundle','schem','verify'),path,dryRun:bool,area,id,name:str(128),
   spawn:{...obj({x,z},['x','z']),description:'Optional preferred X/Z in a new flat world only. The exporter checks the landing.'}
  },['revision','format'],true)
 ]

@@ -77,7 +77,8 @@ export function intentSite(project:Project,prompt:string,base?:Partial<DistrictS
  const selected=(o:{id:string,name:string})=>refersTo(o)||applied.some(ref=>ref.id===o.id)
  const choices=styles.filter(s=>publicId(s.id)).sort((a,b)=>Number(selected(b))-Number(selected(a))).slice(0,32)
  const suggestion=incoming(roads,spec)
- const wet=objects.some(o=>o.kind==='terrain'&&o.water&&o.min<o.sea)
+ const wet=objects.some(o=>o.kind==='terrain'&&(o.nature?
+  o.nature.chunks.some(t=>t.palette.some(s=>/^minecraft:water(\[|$)/.test(s))):o.water&&o.min<o.sea))
  const mid=center(area)
  const context={
   selection:{width:area.maxX-area.minX+1,depth:area.maxZ-area.minZ+1,

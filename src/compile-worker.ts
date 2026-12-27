@@ -1,6 +1,8 @@
 import {design,bounds,dims,hit,lengthOf,readBlock,key,type Item,type Zone,type World,type Chunk,type HistoryPatch} from './model'
 import {AIR,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
+import {biomePatch} from './terrain/biome-patch'
+import {estimatedNature} from './terrain/store'
 import {mergeBaseline,within} from './baseline'
 import {otherOwners} from './patch-owners'
 import {itemsBounds} from './assembly'
@@ -10,8 +12,9 @@ import {isAir} from '../engine/states.ts'
 import {breaksDoor,type Clash,type Confirmed} from './conflicts'
 import {groundBlock} from './eyedropper'
 import {gzipText,worldBatches} from './world-batches'
+import {compileBundle} from './patch-bundle'
 const CUTOFF=500000
-type Query={op:string;items:Item[];scene?:Item[];zones:Zone[];world?:Pick<World,'minY'|'maxY'|'dimension'>;old:HistoryPatch[];name:string;area?:Bounds;catalog?:BlockInfo[];single?:boolean;hidden?:string[];flat?:number;inspect?:boolean;confirmed?:Confirmed}
+export type Query={op:string;items:Item[];scene?:Item[];zones:Zone[];world?:Pick<World,'minY'|'maxY'|'dimension'>;old:HistoryPatch[];name:string;area?:Bounds;catalog?:BlockInfo[];biomeCatalog?:string[];single?:boolean;hidden?:string[];flat?:number;inspect?:boolean;confirmed?:Confirmed;allowEmpty?:boolean}
 type Palette=Map<string,number>
 let answer:(arg:(Chunk|null)[])=>void
 const ask=(coords:number[][])=>new Promise<(Chunk|null)[]>(resolve=>{answer=resolve;postMessage({ask:coords})})
@@ -41,9 +44,10 @@ function requireWholeMove(o:Item|undefined,area:Bounds|undefined,verify:Emit){
 function cost(o:Item){
  if(o.kind==='road')return (lengthOf(o)+o.points.length)*(o.width+2*o.sidewalk+4)*(1+(o.clearance||0)+(o.foundation||0))
  if(o.kind==='prefab')return o.template.blocks.length/2
+ if(o.kind==='terrain'&&o.nature)return estimatedNature(o.nature)
  return dims(bounds(o)).reduce((a,b)=>a*b)
 }
-export async function compile({op,items,scene,zones,world,old,name,area,catalog,single,hidden,flat,inspect,confirmed}:Query,read=ask){
+export async function compile({op,items,scene,zones,world,old,name,area,catalog,biomeCatalog,single,hidden,flat,inspect,confirmed,allowEmpty}:Query,read=ask){
  if(op==='verify')return verifyHistory(old,read,catalog)
  const resolve=stateResolver(catalog)
  const equal=(a:string,b:string)=>a===b||resolve(a)===resolve(b)
@@ -114,7 +118,9 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
  }
  const claimed=single&&scene?otherOwners(scene,coords,owners,old,area):undefined
  if(claimed)for(const pos of claimed)coords.delete(pos)
- const deferred=claimed?.size??0
+ const bio=biomePatch(items,scene,old,owners,{area,single,zones,hidden},world,biomeCatalog)
+ const deferred=(claimed?.size??0)+bio.deferred
+ skipped+=bio.skipped
  const {prior:previous,keep}=mergeBaseline(old,coords,owners,{area,single,zones,hidden,claimed},s=>id(states,s))
  const byChunk=new Map<string,number[][]>()
  for(const r of coords.values()){
@@ -122,6 +128,7 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   if(!byChunk.has(k))byChunk.set(k,[])
   byChunk.get(k)!.push(r)
  }
+ for(const k of bio.groups.keys())if(!byChunk.has(k))byChunk.set(k,[])
  if(!byChunk.size)throw Error(deferred?'目标已由其他设计接管，请复核整个工程后导出':'没有可施工方块，请检查选区和保护范围')
  // Forge resolves every palette entry before it reads the changed cells.
  // Keep untouched and historical states out of the exported patch.
@@ -137,6 +144,11 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   group.forEach((k,j)=>{
    const c=chunks[j]
    if(world&&(!c||c.partial||key(c.cx,c.cz)!==k))throw Error('区块 '+k+' 未完整生成。请先到游戏里生成并保存，或缩小选区')
+   bio.visit(k,c,row=>{
+    if(inspect&&rows.length<128)rows.push(row)
+    conflicts++;if(!first)first='群系 '+[row.x,row.y,row.z]
+   })
+   if(changes.length+bio.changes.length>CUTOFF)throw Error('单包超过 50 万处修改，请按选区分批')
    const protect=new Set(c?.blockEntities.map(p=>[p.x,p.y,p.z].join()))
    for(const [x,y,z,n,source] of byChunk.get(k)!){
     const state=resolve(table[n]),pos=[x,y,z].join(),prev=previous.get(pos)
@@ -177,14 +189,14 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
      const before=groundBlock(flat,y)
      if(!equal(state,before))tracked.push([x,y,z,target,id(palette,before),target,source])
     }
-    if(changes.length>CUTOFF)throw Error('单包超过 50 万处修改，请按选区分批')
+    if(changes.length+bio.changes.length>CUTOFF)throw Error('单包超过 50 万处修改，请按选区分批')
    }
   })
  }
  if(conflicts&&inspect)return {conflicts:{count:conflicts,rows}}
  if(conflicts)throw Error('发现 '+conflicts+' 处外部修改、方块实体或不完整的门，首处位于 '+first+'。已停止导出，请保护这些位置或修改设计')
- if(!changes.length)throw Error('目标范围已与设计一致，无需重复施工')
- const data={format:'mc-map-patch-1',dimension:world?.dimension||'minecraft:overworld',dataVersion:3465,palette:[...patchPalette.keys()],changes}
+ if(!changes.length&&!bio.changes.length&&!allowEmpty)throw Error('目标范围已与设计一致，无需重复施工')
+ const data={...bio.data(),format:bio.changes.length?'mc-map-patch-2':'mc-map-patch-1',dimension:world?.dimension||'minecraft:overworld',dataVersion:3465,palette:[...patchPalette.keys()],changes}
  const registry=new Map((catalog?.length?catalog:baseBlocks).map(b=>[b.id,b]))
  const invalid=data.palette.map(s=>{
   const id=s.split('[')[0],entry=registry.get(id)
@@ -197,30 +209,35 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   if(!problems.has(state))problems.set(state,{state,x,y,z,count:0})
   problems.get(state)!.count++
  }
+ for(const [id,issue] of bio.missing){
+  if(op==='worldBatch')throw Error('缺少群系目录依赖 '+id+'，此分区共 '+issue.count+' 处，首处 '+[issue.x,issue.y,issue.z].join(', '))
+  problems.set('biome:'+id,issue)
+ }
  const text=JSON.stringify(data)
- if(text.length>64*1024*1024)throw Error('施工包超过 64 MiB，请分区导出')
- return {text,count:changes.length,problems:[...problems.values()],air,skipped,deferred,replace,restored,chunks:ids.length,history:[...keep,{ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:[...palette.keys()]}]}
+ if(text.length>64*1024*1024/3&&new TextEncoder().encode(text).length>64*1024*1024)throw Error('施工包超过 64 MiB，请分区导出')
+ return {text,count:changes.length+bio.changes.length,biomeCount:bio.changes.length,problems:[...problems.values()],air,skipped,deferred,replace,restored:restored+bio.restored,chunks:ids.length,history:[...keep,...bio.keep,{...bio.record(),ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:[...palette.keys()]}]}
 }
-type WorldInput=Pick<Query,'items'|'zones'|'area'|'catalog'|'name'>&{flat:number}
+type WorldInput=Pick<Query,'items'|'zones'|'area'|'catalog'|'biomeCatalog'|'name'>&{flat:number}
 export type WorldReport=Awaited<ReturnType<typeof compileWorld>>
 export async function compileWorld(input:WorldInput,linkable=false,signal?:AbortSignal){
- const {items,zones,area,catalog,name,flat}=input
+ const {items,zones,area,catalog,biomeCatalog,name,flat}=input
  const plan=worldBatches(items,zones,area,signal)
  const patches:Uint8Array<ArrayBuffer>[]=[],records:Uint8Array<ArrayBuffer>[]=[]
- const modIds=new Set<string>()
+ const modIds=new Set<string>(),modBiomes=new Set<string>()
  const problems=new Map<string,{state:string,x:number,y:number,z:number,count:number}>()
- let count=0,chunks=0,air=0,bytes=0
+ let count=0,chunks=0,air=0,bytes=0,biomeCount=0
  for(const box of plan.boxes){
   signal?.throwIfAborted()
-  const part=await compile({op:'worldBatch',items,zones,area:box,catalog,flat,name,old:[]})
+  const part=await compile({op:'worldBatch',items,zones,area:box,catalog,biomeCatalog,flat,name,old:[]})
   if(!('text' in part)||!part.text||!part.history)throw Error('未生成有效分区施工包')
-  count+=part.count;chunks+=part.chunks;air+=part.air
+  count+=part.count;biomeCount+=part.biomeCount;chunks+=part.chunks;air+=part.air
   for(const issue of part.problems){
    const prev=problems.get(issue.state)
    if(prev)prev.count+=issue.count
    else problems.set(issue.state,issue)
   }
   const batch=part.history[0]
+  for(const s of batch.biomes?.palette??[])if(!s.startsWith('minecraft:'))modBiomes.add(s)
   for(const state of batch.palette)if(!state.startsWith('minecraft:'))modIds.add(state.split('[')[0])
   const packed=await gzipText(part.text)
   bytes+=packed.byteLength
@@ -229,14 +246,14 @@ export async function compileWorld(input:WorldInput,linkable=false,signal?:Abort
   if(linkable)records.push(await gzipText(JSON.stringify(batch)))
  }
  if(chunks!==plan.chunks)throw Error('分区编译区块数与设计不符，已停止生成')
- return {patches,records,modIds:[...modIds],count,chunks,air,skipped:plan.skipped,
+ return {patches,records,modIds:[...modIds],modBiomes:[...modBiomes],biomeCount,count,chunks,air,skipped:plan.skipped,
   deferred:0,replace:0,restored:0,problems:[...problems.values()]}
 }
 if(typeof self!=='undefined')self.onmessage=async({data})=>{
  if(data.reply){answer(data.reply);return}
  try{
   const result=data.op==='import'?await importTemplate(data.bytes,data.name):
-   data.op==='world'?await compileWorld(data,!data.single):await compile(data)
+   data.op==='world'?await compileWorld(data,!data.single):data.op==='bundle'?await compileBundle(data,ask):await compile(data)
   postMessage({result})
  }catch(e){postMessage({error:(e as Error).message})}
 }

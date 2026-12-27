@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="planning.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="nature.css">
 </head>
 <body>
 <header>
@@ -33,6 +34,7 @@
   <div class="scene-search"><i data-i="Search"></i><input type="search" id="layerFilter" placeholder="搜索场景对象" aria-label="搜索场景对象" hidden><kbd>Ctrl+F</kbd></div>
   <div id="layers" class="scroll"></div>
   <div class="integrations">
+  <button data-do="nature" title="复原存档选区、导入高度图与编辑地层"><i data-i="Mountain"></i>自然环境<i data-i="ChevronRight"></i></button>
   <button data-do="planDistrict" title="从接点和地图范围规划可编辑的街区"><i data-i="MapPinned"></i>规划街区<i data-i="ChevronRight"></i></button>
   <button data-do="styleManager" title="管理工程风格，预览并套用到对象或选区"><i data-i="Paintbrush"></i>风格管理<i data-i="ChevronRight"></i></button>
   <button data-do="agent" id="agentLink" title="连接 Codex 等本机 Agent"><i data-i="Blocks"></i><span>MCP 连接</span><small>已关闭</small></button>

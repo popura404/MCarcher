@@ -1,0 +1,588 @@
+{
+  "timeUTC": "2026-12-27T18:52:11.685Z",
+  "scene": {
+    "fixture": "tests/fixtures/landscape.mjs",
+    "area": {
+      "minX": -320,
+      "maxX": 319,
+      "minZ": -256,
+      "maxZ": 255,
+      "minY": 48,
+      "maxY": 111
+    },
+    "seed": 1997,
+    "layers": [
+      {
+        "id": "height",
+        "chunks": 1280,
+        "columns": 327680,
+        "voxels": 10654282,
+        "quarts": 0
+      },
+      {
+        "id": "meadow",
+        "chunks": 1280,
+        "columns": 0,
+        "voxels": 0,
+        "quarts": 25972
+      },
+      {
+        "id": "river",
+        "chunks": 155,
+        "columns": 0,
+        "voxels": 0,
+        "quarts": 1925
+      },
+      {
+        "id": "trees",
+        "chunks": 1074,
+        "columns": 21588,
+        "voxels": 72985,
+        "quarts": 0,
+        "trees": 1028
+      }
+    ],
+    "format": "mc-map-studio-3",
+    "camera": {
+      "mode": "3d",
+      "zoom": 8,
+      "angle": 0.44,
+      "pitch": 0.82,
+      "x": 0,
+      "y": 67,
+      "z": 0,
+      "cut": null,
+      "models": false
+    },
+    "objects": 4,
+    "compressedBytes": 3234410
+  },
+  "protocol": {
+    "cold": 1,
+    "warm": 20,
+    "seconds": 10,
+    "complete": true,
+    "window": "Hidden offscreen compositor at 60 Hz, 1920 × 1080, device scale factor 1",
+    "movement": "3D view reset via bookmark before each trial. Hold D/A/D/A for four equal intervals. Simultaneous middle drag with 144 px yaw and 28 px pitch sinusoidal amplitudes over 1 and 2 cycles.",
+    "timing": "rAF intervals in ms during motion, nearest-rank percentiles. Independently count Viewport.draw status refreshes and their intervals. Require draws ≥ 80% of rAF ticks, changing cursor and compass.",
+    "memory": "Sum Electron process working sets every 250 ms, MiB. Shared pages can count more than once. Excludes the external Node test runner.",
+    "targetP95Ms": 50
+  },
+  "host": {
+    "os": "Windows_NT 10.0.26300 x64",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "logicalCores": 20,
+    "ramMiB": 24202.8,
+    "node": "24.14.0",
+    "hidden": true,
+    "electron": "45.8.2",
+    "chrome": "156.0.8078.159"
+  },
+  "errors": [],
+  "runs": [
+    {
+      "run": "cold",
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 538,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 1443.2,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 18.1,
+        "max": 21.8,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 1,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 539,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 1766.2,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 18.2,
+        "max": 19,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 2,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 540,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 2194.5,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 18,
+        "max": 19.3,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 3,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 542,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 2494.1,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.9,
+        "max": 19.1,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 4,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 541,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 3136.2,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.8,
+        "max": 18.7,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 5,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 541,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 3405.8,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.7,
+        "max": 18.8,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 6,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 542,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 3907.2,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.9,
+        "max": 18.7,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 7,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 540,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 4271.9,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.8,
+        "max": 19.1,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 8,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 541,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 4417.6,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 18,
+        "max": 18.6,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 9,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 539,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 1770.3,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.9,
+        "max": 18.9,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 10,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 540,
+      "memory": "Rust · WASM  7.5 MiB",
+      "peakMiB": 2166.8,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.9,
+        "max": 18.9,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 11,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 544,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 2542,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 17.7,
+        "max": 18.8,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 12,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 545,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 3017.9,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 17.7,
+        "max": 19.3,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 13,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 538,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 3453.4,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.8,
+        "max": 18.4,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 14,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 540,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 3793.2,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.8,
+        "max": 18.6,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 15,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 541,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 4403.7,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.9,
+        "max": 18.5,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 16,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 542,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 4525.4,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 17.8,
+        "max": 18.8,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 17,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 540,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 1688.3,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 17.9,
+        "max": 18.6,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 18,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 543,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 2004.2,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.7,
+        "p95": 18,
+        "max": 19.3,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 19,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 542,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 2512.7,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.7,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 18.1,
+        "max": 19.2,
+        "over50": 0
+      },
+      "fps": 59.9
+    },
+    {
+      "run": 20,
+      "draws": 600,
+      "ms": 10016,
+      "yawRad": 2.02,
+      "cursorPositions": 540,
+      "memory": "Rust · WASM  7.6 MiB",
+      "peakMiB": 2790.9,
+      "frames": 601,
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8,
+      "over50": 0,
+      "drawIntervals": {
+        "frames": 599,
+        "p50": 16.6,
+        "p95": 17.9,
+        "max": 18.9,
+        "over50": 0
+      },
+      "fps": 59.9
+    }
+  ],
+  "openMs": 1471,
+  "viewport": {
+    "width": 1920,
+    "height": 1080,
+    "dpr": 1,
+    "canvas": [
+      1356,
+      946
+    ],
+    "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "memory": {
+    "peakMiB": 4525.4,
+    "samples": 827,
+    "atPeakMiB": {
+      "Browser": 3801.4,
+      "GPU": 303.6,
+      "Utility": 49.4,
+      "Tab": 371.1
+    }
+  },
+  "warm": {
+    "frames": 12020,
+    "p50": 16.7,
+    "p95": 16.7,
+    "max": 16.8,
+    "over50": 0,
+    "drawIntervals": {
+      "frames": 11980,
+      "p50": 16.7,
+      "p95": 17.9,
+      "max": 19.3,
+      "over50": 0
+    },
+    "p95AcrossRuns": {
+      "p50": 16.7,
+      "p95": 16.8,
+      "max": 16.8
+    },
+    "peakMiB": 4525.4
+  },
+  "pass": true
+}

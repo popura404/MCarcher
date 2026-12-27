@@ -1,32 +1,23 @@
 import {inBounds,type Point} from '../engine/index.ts'
 import {isAir} from '../engine/states.ts'
-import {blockIndex} from './registry'
+import {materialResolver,waterloggedProperty,type MaterialResolver} from './terrain/properties'
 import {SearchLimit,type DistrictCell,type DistrictGrid} from './district-sample'
 
 export const normals=[[0,-1],[1,0],[0,1],[-1,0]]
 const axis=(d:number)=>1<<(d&1)
 const facing=(s:string)=>['north','east','south','west'].indexOf(/\bfacing=(\w+)/.exec(s)?.[1]??'')
-// The registry validates names but does not specify collision shapes. Be
-// conservative about unfamiliar geometry (especially mods and partial slabs).
-const cubes=new Set([
- 'stone','smooth_stone','dirt','bedrock','coarse_dirt','rooted_dirt','podzol','mycelium','deepslate','cobbled_deepslate',
- 'gravel','sand','red_sand','netherrack','end_stone','tuff','calcite','clay','bricks','terracotta','glass','tinted_glass',
- 'ice','packed_ice','blue_ice','obsidian','glowstone','sea_lantern','blackstone','basalt','polished_basalt','prismarine',
- 'dark_prismarine','smooth_quartz','bookshelf','barrier','furnace','crafting_table','barrel','polished_deepslate',
- 'quartz_pillar'
-])
-const cubeFamily=/^(?:(?:polished_)?(?:andesite|diorite|granite)|(?:mossy_)?cobblestone|(?:[a-z_]+_)?sandstone|[a-z_]+_(?:concrete|planks|ore|wool|log|wood|bricks|terracotta|stained_glass|block))$/
 type Shape='air'|'solid'|'obstacle'|'door'|'stairs'|'unknown'
-function shape(state:string):Shape{
+function shape(state:string,resolve:MaterialResolver):Shape{
  if(isAir(state))return 'air'
- const id=state.split('[',1)[0]
- if(!blockIndex().has(id))return 'unknown'
- const name=id.slice('minecraft:'.length)
- if(name==='honey_block')return 'unknown'
- if(cubes.has(name)||cubeFamily.test(name)||name.endsWith('_slab')&&state.includes('type=double'))return 'solid'
+ const m=resolve(state)
+ if(!m.registered)return 'unknown'
+ const name=m.id.startsWith('minecraft:')?m.id.slice('minecraft:'.length):''
  if(name.endsWith('_stairs')&&state.includes('half=bottom')&&state.includes('shape=straight')&&
-    facing(state)>=0&&!state.includes('waterlogged=true'))return 'stairs'
+    facing(state)>=0&&!waterloggedProperty.test(state))return 'stairs'
  if(name.endsWith('_door'))return name==='iron_door'&&!state.includes('open=true')?'obstacle':'door'
+ if(m.support)return 'solid'
+ if(m.walkThrough)return 'air'
+ if(m.fluid||m.verified)return 'obstacle'
  if(/^(?:water|lava|bubble_column|iron_bars|[a-z_]+_(?:fence|wall|pane))$/.test(name))return 'obstacle'
  return 'unknown'
 }
@@ -37,10 +28,11 @@ type Node={at:Point,stand:Standing,distance:number,parent?:Node}
 
 export function walkers(g:DistrictGrid){
  const shapes=new Map<string,Shape>()
+ const resolve=materialResolver(g.blocks)
  function classify(cell:DistrictCell){
   const s=cell.state
   if(!s||cell.baseUnknown)return 'unknown'
-  if(!shapes.has(s))shapes.set(s,shape(s))
+  if(!shapes.has(s))shapes.set(s,shape(s,resolve))
   return shapes.get(s)!
  }
  function unknown(at:Point,cell:DistrictCell):Obstruction{

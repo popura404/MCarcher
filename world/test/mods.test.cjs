@@ -157,7 +157,7 @@ for(const [file,total,original,source] of [
   ['doomsday_decoration-1.1.3-forge-1.20.1.jar',1143,1143,'en_us']
 ]){
   test('static Chinese search coverage for '+file+' (when available)',async t=>{
-    const jar=path.resolve(__dirname,'../../.qa/fixtures/models/mods',file);
+    const jar=require('./optional-jars.cjs')(file);
     const before=await fs.stat(jar).catch(()=>null);
     if(!before)return t.skip('local JAR unavailable');
     const {blocks}=await scanMods(jar);

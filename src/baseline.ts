@@ -1,7 +1,8 @@
 import {hit,type Bounds,type HistoryPatch,type Zone} from './model'
+import {containsCell,overlapsCell} from './terrain/store'
 export type Prior={wanted:string,original:string,observed?:string,owner:string}
 export type CellMap=Map<string,number[]>
-export type Scope={single?:boolean,hidden?:string[],area?:Bounds,zones:Zone[],claimed?:Set<string>}
+export type Scope={single?:boolean,hidden?:string[],area?:Bounds,zones:Zone[],claimed?:Set<string>,biome?:boolean}
 export const within=(b:Bounds,x:number,y:number,z:number)=>hit(b,x,z)&&y>=b.minY&&y<=b.maxY
 /** Each position gets one owner and three states. The original predates the
  * first patch, the observed state is from the most recent disk read, and the
@@ -15,7 +16,7 @@ export function mergeBaseline(old:HistoryPatch[],coords:CellMap,owners:Map<strin
    const [x,y,z,goal,base,seen,source]=row
    if(base<0)continue
    const owner=batch.ids[source??0]
-   if(scope.area&&!within(scope.area,x,y,z)||scope.zones.some(zone=>within(zone,x,y,z))){
+   if(scope.area&&!(scope.biome?containsCell:within)(scope.area,x,y,z)||scope.zones.some(zone=>(scope.biome?overlapsCell:within)(zone,x,y,z))){
     remaining.push(row);continue
    }
    const k=x+','+y+','+z
@@ -31,7 +32,7 @@ export function mergeBaseline(old:HistoryPatch[],coords:CellMap,owners:Map<strin
     coords.set(k,[x,y,z,encode(original),owners.get(owner)!])
    }
   }
-  if(remaining.length)keep.push({...batch,changes:remaining})
+  if(remaining.length)keep.push({ids:batch.ids,status:batch.status,palette:batch.palette,changes:remaining})
  }
  return {prior,keep}
 }
@@ -39,10 +40,11 @@ export function mergeBaseline(old:HistoryPatch[],coords:CellMap,owners:Map<strin
 import type {Chunk} from './model'
 import {isAir} from '../engine/states.ts'
 import {colorForBlock} from '../world/colors.cjs'
-export type HistoryIndex=Map<string,Map<HistoryPatch,number[][]>>
+type IndexedPatch=HistoryPatch&{biomeOnly?:boolean}
+export type HistoryIndex=Map<string,Map<IndexedPatch,number[][]>>
 export function indexHistory(batches:HistoryPatch[]):HistoryIndex{
  const index:HistoryIndex=new Map()
- for(const batch of batches)for(const row of batch.changes){
+ for(const h of batches)for(const batch of h.biomes?[h,{...h,...h.biomes,biomeOnly:true}]:[h])for(const row of batch.changes){
   const k=(row[0]>>4)+','+(row[2]>>4)
   let bucket=index.get(k)
   if(!bucket){bucket=new Map();index.set(k,bucket)}
@@ -54,13 +56,27 @@ export function indexHistory(batches:HistoryPatch[]):HistoryIndex{
 }
 /** Only mutate the isolated copy returned by IPC. The game, disk cache,
  * preflight and conflict verifier continue to read the real saved world. */
-export function restorePreview(c:Chunk,rows:Map<HistoryPatch,number[][]>|undefined,hidden:Set<string>,zones:Zone[],minY:number){
+export function restorePreview(c:Chunk,rows:Map<IndexedPatch,number[][]>|undefined,hidden:Set<string>,zones:Zone[],minY:number){
  if(!c.sections||!rows||c.partial)return
  const ids=new Map(c.palette.map((s,i)=>[s,i]))
  const sections=new Map(c.sections.map(s=>[s.y,s]))
  const touched=new Set<number>()
  for(const [batch,group] of rows)for(const [x,y,z,target,original,observed,source] of group){
-  if(original===-1||hidden.has(batch.ids[source??0])||zones.some(zone=>within(zone,x,y,z)))continue
+  if(original===-1||hidden.has(batch.ids[source??0])||zones.some(zone=>(batch.biomeOnly?overlapsCell:within)(zone,x,y,z)))continue
+  if(batch.biomeOnly){
+   const sec=c.biomes?.find(s=>s.y===(y>>4))
+   if(!sec)continue
+   const i=(y>>2&3)*16+(z>>2&3)*4+(x>>2&3)
+   const now=sec.palette[sec.cells[i]],base=batch.palette[original]
+   if(now===base||now!==batch.palette[target]&&(batch.status==='applied'||now!==batch.palette[observed]))continue
+   let ix=sec.palette.indexOf(base)
+   if(ix<0){
+    if(sec.palette.length>=256)throw Error('区段预览群系调色板超出上限')
+    ix=sec.palette.push(base)-1
+   }
+   sec.cells[i]=ix
+   continue
+  }
   const dy=y>>4,column=(z&15)*16+(x&15),i=(y&15)*256+column
   let sec=sections.get(dy)
   const now=c.palette[sec?.blocks[i]??0],base=batch.palette[original]

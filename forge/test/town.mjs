@@ -33,6 +33,20 @@ if (process.argv[2] === 'prepare') {
 } else if (process.argv[2] === 'verify') {
   const packet = JSON.parse(await fs.readFile(file, 'utf-8'))
   const catalog = JSON.parse(await fs.readFile(new URL('catalog.json',dir),'utf-8'))
+  const vanillaBiomes = JSON.parse(await fs.readFile(new URL('../../data/biomes-1.20.1.json',import.meta.url),'utf-8'))
+  assert.deepEqual(catalog.biomes.filter(id=>id.startsWith('minecraft:')),vanillaBiomes)
+  const byId = new Map(catalog.blocks.map(block=>[block.id,block]))
+  const props = state=>byId.get(state.split('[')[0]).physics[state]
+  for(const axis of ['x','y','z'])assert.equal(props('mapstudio:fixture_beam[axis='+axis+']').support,true)
+  assert.equal(props('minecraft:torch').attached,true)
+  assert.equal(props('minecraft:sand').gravity,true)
+  assert.equal(props('minecraft:water[level=0]').fluid,true)
+  assert.equal(props('minecraft:air').walkThrough,true)
+  assert.equal(props('minecraft:stone_slab[type=bottom,waterlogged=false]').support,false)
+  assert.equal(props('minecraft:stone_slab[type=double,waterlogged=false]').support,true)
+  assert.equal(props(byId.get('minecraft:chest').defaultState).paintable,false)
+  console.log('Verified '+catalog.biomes.length+' biomes and '+
+    catalog.blocks.reduce((sum,b)=>sum+Object.keys(b.physics??{}).length,0)+' per-state observations.')
   const defaults = new Map(catalog.blocks.map(block => [block.id,block.defaultState]))
   const states = packet.palette.map(s=>s.includes('[')?canonicalState(s):defaults.get(s))
   const world = await storage.openWorld(fileURLToPath(new URL('world/',work)))

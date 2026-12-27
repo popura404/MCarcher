@@ -11,7 +11,7 @@ export const savedView=(vp:Viewport)=>documentView??vp.view
 
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{nature?:boolean;frame?:Bounds;independent?:Project;building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
  const changes=changed.filter(o=>o.kind!=='prefab'||!o.binding)
@@ -20,14 +20,22 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  const extent=itemsBounds(changed)
  const site=options.site
  const panorama=!!site&&!vp.world&&(site.maxX-site.minX>=300||site.maxZ-site.minZ>=240)
- const frame=panorama?{...site,minY:extent.minY,maxY:extent.maxY}:extent
+ const frame=options.frame??(panorama?{...site,minY:extent.minY,maxY:extent.maxY}:extent)
  const initial={view:vp.view,original:vp.original,overlay:vp.overlay,progress:vp.onProgress,world:vp.world}
- const draft:Project={...p,objects}
+ const draft:Project=options.independent??{...p,objects}
+ const models=vp.decorations.enabled
+ function display(project:Project,full=false){
+  const target=options.independent&&project===draft?undefined:initial.world
+  if(vp.world!==target){
+   vp.setProject(project,target)
+   if(models&&!vp.decorations.enabled)vp.setDecorations(true)
+  }else vp.update(project,full)
+ }
  const previous=options.previous?{...p,objects:options.previous}:undefined
  const shell=document.createElement('section')
  const targets=changes.map((o,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(o.name.slice(0,40))+'</option>').join('')
  shell.id='mapPreview'
- const title=options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
+ const title=options.nature?'自然环境预览':options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
  shell.innerHTML='<div class="previewBar"><b>'+title+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
   '<i class="sep"></i>'+(previous?button('previous','History','上一方案'):'')+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+
@@ -82,7 +90,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   const use3D=!!vp.gpu&&k>=threeMin()
   view.zoom=use3D?Math.min(54,k):limit(Math.min(vp.W/(width+12),(vp.H-145)/(depth+12)),1.5,45)
   mode(use3D?'3d':'map')
-  slice.min=String(b.minY);slice.max=String(b.maxY);slice.value=slice.max
+  slice.min=String(options.nature?extent.minY:b.minY);slice.max=String(options.nature?extent.maxY:b.maxY);slice.value=slice.max
   slice.parentElement!.hidden=b.minY===b.maxY
   if(options.cut!==undefined){
    const y=limit(options.cut,b.minY,b.maxY)
@@ -97,7 +105,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   $('previewHeight').textContent=y===null?'全部高度':'Y ≤ '+y
   if(view.cut===y)return
   view.cut=y
-  vp.update(displayed(),true)
+  display(displayed(),true)
  }
  function compare(){
   control('before').innerHTML=icon(prior?'EyeOff':'Eye')+(prior?(options.style?'试用风格':options.building?'返回草稿':'返回提案'):'查看原设计')
@@ -107,7 +115,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
    control('previous').innerHTML=icon('History')+(comparePrior&&!prior?'返回新方案':'上一方案')
   }
   $('previewState').textContent=(prior?'原设计':comparePrior?'上一方案 · 未应用':'预览中 · 未应用')+(point?'　定位 '+[point.x,point.y,point.z].join(', '):'')
-  vp.update(displayed())
+  display(displayed())
  }
  function restore(){
   if(!showing)return
@@ -118,11 +126,11 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   shell.remove();document.body.classList.remove('preview-mode')
   vp.onProgress=initial.progress
   vp.overlay=initial.overlay
-  if(vp.world===initial.world&&vp.view===view){
+  if((vp.world===initial.world||options.independent&&!vp.world)&&vp.view===view){
    vp.view=initial.view
    vp.original=initial.original
    vp.resize()
-   vp.update(p,initial.original||initial.view.cut!==view.cut)
+   display(p,initial.original||initial.view.cut!==view.cut)
   }
   if(modal.open)$('viewProposal')?.focus({preventScroll:true})
  }
@@ -138,7 +146,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  const focus=()=>fit(footprints[Number(target.value)]||frame)
  try{
   vp.resize()
-  vp.update(draft,initial.original||initial.view.cut!==null)
+  display(draft,initial.original||initial.view.cut!==null)
   focus();compare()
   if(point){
    const {x,y,z}=point

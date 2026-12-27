@@ -69,6 +69,17 @@ function dependencies(text:string,available:Record<string,string>,lesson:boolean
 // 4096-layer Y range round-trip exactly through a 16-bit sample.
 function terrainSlice(o:Terrain,probes:{x:number,z:number}[],clips:Bounds[]){
  const b=boxOf(o)
+ if(o.nature){
+  // Keep only the authored cells the proposal can sample. A cached height
+  // or an isolated top material cannot represent a sparse air override.
+  const wanted=new Set(probes.map(p=>(p.z>>4)*4194304+(p.x>>4)))
+  const chunks=o.nature.chunks.filter(t=>t.columns.length>257&&
+    (wanted.has(t.cz*4194304+t.cx)||clips.some(c=>touches(c,{...b,minX:t.cx*16,minZ:t.cz*16,maxX:t.cx*16+15,maxZ:t.cz*16+15}))))
+   .map(({cx,cz,columns,palette,rules})=>({cx,cz,columns,palette,rules,biomes:new Int32Array(),biomePalette:[]}))
+  if(!chunks.length)return
+  const {kind,recipe}=o.nature.parameters
+  return {...o,nature:{...o.nature,chunks,parameters:{kind,recipe}}}
+ }
  let x=Infinity,z=Infinity,x1=-Infinity,z1=-Infinity
  for(const c of clips)if(touches(b,c)){
   x=Math.min(x,Math.max(b.minX,c.minX));z=Math.min(z,Math.max(b.minZ,c.minZ))
@@ -120,6 +131,10 @@ export async function designSnapshot(text:string,p:Project,available:Record<stri
    }else if(clips.length&&clips.some(c=>touches(boxOf(o),c)))project.objects.push(o)
   }
  }
+ // The checker already transfers and caches the exact block registry. Only
+ // the fact of a linked source is needed here, never its path or metadata.
+ if(p.world&&project.objects.some(o=>o.kind==='terrain'&&o.nature))
+  project.world={path:'',name:'',dimension:'',dataVersion:3465}
  return {project,materials,edits}
 }
 

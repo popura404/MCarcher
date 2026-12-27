@@ -1,5 +1,6 @@
 import type {SamplingContext} from '../agent-sample'
 import {indexHistory,restorePreview} from '../baseline'
+import {previewNature,inspectNature,previewRasters} from '../terrain/plan'
 import {key} from '../model'
 import {SceneIndex} from '../spatial'
 import {verifySite} from '../urban/evidence'
@@ -12,7 +13,7 @@ const send=(message:Response)=>postMessage(message)
 const pending=new Map<number,(entries:Batch)=>void>()
 let seq=0
 
-// A dedicated worker owns one immutable candidate. Reads are routed back to
+// A worker has one active candidate at a time. Reads are routed back to
 // the editor's open world, so this worker cannot open files or edit saves.
 const read:SamplingContext['readChunks']=async(coords,detail)=>{
  const data:Batch=[]
@@ -37,6 +38,16 @@ async function plan({project,world,op}:Start){
   }
  }
  const onProgress=(stage:string,done:number,total:number)=>send({kind:'progress',stage,done,total})
+ if(op.kind==='nature'){
+  const preview=await previewNature(ctx,op.request,{onProgress})
+  const {before,after}=await previewRasters(ctx,op.request,preview,{onProgress},op.y,op.before)
+  send({kind:'nature',preview,before,after})
+  return
+ }
+ if(op.kind==='terrain-inspect'){
+  send({kind:'terrain-inspect',view:await inspectNature(ctx,op.area,op.inspect,{onProgress},op.candidate)})
+  return
+ }
  if(op.kind==='verify'){
   await verifySite(ctx,op.evidence,{onProgress})
   send({kind:'verified'})

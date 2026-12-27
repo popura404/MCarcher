@@ -1,10 +1,13 @@
 import type {SceneIndex} from './spatial'
 import type {Coord,WorldInfo} from '../world/index.cjs'
 import {roadRadius,type Emit} from '../engine/index.ts'
-import {bounds,design,key,readBlock,span,terrainHeight,touches,type Chunk,type Point,type Bounds,type Item,type Project} from './model'
+import {bounds,design,key,readBlock,span,touches,type Chunk,type Point,type Bounds,type Item,type Project,type Terrain} from './model'
 import {within} from './baseline'
 import {groundBlock} from './eyedropper'
-import {blockIndex,stateResolver} from './registry'
+import {createGrid} from './terrain/grid'
+import {surfaceAt} from './terrain/surface'
+import {stateResolver} from './registry'
+import {materialResolver} from './terrain/properties'
 
 export interface SamplingContext {
  project:Project
@@ -163,13 +166,11 @@ async function overlay(vp:SamplingContext,groups:Group<Query>[],samples:Sample[]
   }
  }
  if(!samples.some(s=>s.source==='design'))return
- const extra=vp.project.catalog?.blocks
- const resolve=stateResolver(extra)
- const registry=blockIndex(extra),base=blockIndex()
+ const resolve=materialResolver(vp.project.catalog?.blocks)
  for(const s of samples)if(s.source==='design'&&s.state){
-  s.state=resolve(s.state)
-  const id=s.state.split('[')[0]
-  if(registry.get(id)?.blockEntity||base.get(id)?.blockEntity)s.blockEntity=true
+  const m=resolve(s.state)
+  s.state=m.state
+  if(m.blockEntity)s.blockEntity=true
  }
 }
 
@@ -208,12 +209,13 @@ export async function readAgentBlocks(vp:SamplingContext,args:unknown,signal?:Ab
    s.state=readBlock(c,x,y,z);s.source='world'
    if(entities.has([x,y,z].join()))s.blockEntity=true
   }
-  if(layer==='combined'){
-   vp.restore(c)
+  if(layer==='combined'&&project.patches.length){
+   const original=structuredClone(c)
+   vp.restore(original)
    for(const {index,x,y,z} of points){
     const s=blocks[index]
     if(s.protected||s.source!=='world')continue
-    const restored=readBlock(c,x,y,z)
+    const restored=readBlock(original,x,y,z)
     if(restored!==s.state){s.state=restored;s.source='restored'}
    }
   }
@@ -224,6 +226,79 @@ export async function readAgentBlocks(vp:SamplingContext,args:unknown,signal?:Ab
   scope.check()
  }
  return {layer,blocks}
+}
+
+/** Surface raster and road profile use one sampler. Read full sections
+ * only in chunks with affected natural columns. Ordinary overview and v0.6
+ * heightfield reads retain their original inexpensive path. */
+export async function sampleSurfaces(vp:SamplingContext,sites:Pos[],layer:'terrain'|'world',signal?:AbortSignal,profile=false){
+ const scope=snapshot(vp,signal),{project,world}=scope
+ const chunkLimit=128
+ const groups=group(sites.map(({x,z},index)=>({x,z,index})),profile?sites.length:chunkLimit)
+ const values=Array<{y:number,state:string|null}|undefined>(sites.length)
+ const counts={readChunks:0,skippedChunks:0,chunkLimit,terrainSites:0}
+ const layered=new Uint8Array(sites.length)
+ const stacks=new Map<typeof groups[number],Terrain[]>()
+ const pending:typeof groups=[]
+ let candidates=0
+ const resolve=stateResolver(project.catalog?.blocks)
+ for(const g of groups){
+  const minX=g.cx*16,minZ=g.cz*16
+  const terrain=layer==='terrain'?vp.index.query({minX,maxX:minX+15,minZ,maxZ:minZ+15})
+   .filter((o):o is Terrain=>o.kind==='terrain'&&!o.hidden):[]
+  if((candidates+=terrain.length*g.points.length)>500000)throw Error('地形重叠过多，请缩小查询范围')
+  for(const {x,z,index} of g.points){
+   const t=surfaceAt(project,terrain,x,z)
+   if(t==='layered'){
+    layered[index]=1
+    stacks.set(g,terrain)
+   }else if(t){
+    values[index]={y:t.y,state:resolve(t.state)}
+    counts.terrainSites++
+   }else if(!world&&!project.world){
+    values[index]={y:project.ground,state:groundBlock(project.ground,project.ground)}
+   }
+  }
+  if(g.points.some(({index})=>!values[index]))pending.push(g)
+ }
+ // Long profiles sample the same bounded number of chunks across the
+ // complete route, with both endpoints represented.
+ const selected=!world||pending.length<=chunkLimit?pending:Array.from({length:chunkLimit},
+  (_,i)=>pending[Math.round(i*(pending.length-1)/(chunkLimit-1))])
+ counts.skippedChunks=pending.length-selected.length
+ function consume(g:typeof groups[number],c?:Chunk){
+  if(world)counts.readChunks++
+  if(world&&!c||!world&&project.world)return
+  const {cx,cz,points}=g,terrain=stacks.get(g)
+  let grid:ReturnType<typeof createGrid>|undefined
+  if(terrain){
+   const minX=cx*16,minZ=cz*16,minY=world?.minY??-64,maxY=world?.maxY??319
+   const rect={minX,minZ,maxX:minX+15,maxZ:minZ+15,minY,maxY}
+   const restored=c&&project.patches.length?structuredClone(c):c
+   if(restored&&restored!==c)vp.restore(restored)
+   grid=createGrid({...project,objects:terrain},rect,restored?new Map([[key(cx,cz),restored]]):undefined,{minY,maxY})
+  }
+  for(const {x,z,index} of points){
+   if(values[index])continue
+   if(layered[index]){
+    const column=grid!.column(x,z),y=column.ground
+    if(y===null||column.unknown)continue
+    const s=grid!.block(x,y,z)
+    if(s!==undefined){
+     values[index]={y,state:resolve(s)}
+     counts.terrainSites++
+    }
+   }else if(world&&c){
+    const i=(z&15)*16+(x&15),y=c.heights[i]
+    if(y>=world.minY&&y<=world.maxY)values[index]={y,state:c.palette[c.top[i]]??null}
+   }
+  }
+ }
+ await visit(scope,selected.filter(g=>!stacks.has(g)),false,consume)
+ scope.check()
+ await visit(scope,selected.filter(g=>stacks.has(g)),true,consume)
+ scope.check()
+ return {values,counts}
 }
 
 /** Rows increase toward +Z. blocks[j][i] indexes palette, including index 0.
@@ -239,44 +314,14 @@ export async function readAgentSurface(vp:SamplingContext,args:unknown,signal?:A
  integer(x+(width-1)*step,'终点 x');integer(z+(depth-1)*step,'终点 z')
  const points=[]
  for(let j=0;j<depth;j++)for(let i=0;i<width;i++)points.push({x:x+i*step,z:z+j*step,i,j})
- const groups=group(points,128)
  const matrix=()=>Array.from({length:depth},()=>Array<number|null>(width).fill(null))
- const heights=matrix(),states=Array<string|null>(points.length).fill(null)
- const scope=snapshot(vp,signal),{project,world}=scope
- let resolve:ReturnType<typeof stateResolver>|undefined
- let candidates=0
- if(layer==='terrain')for(const g of groups){
-  const minX=g.cx*16,minZ=g.cz*16
-  const terrain=vp.index.query({minX,maxX:minX+15,minZ,maxZ:minZ+15}).filter(o=>o.kind==='terrain'&&!o.hidden)
-  if((candidates+=terrain.length*g.points.length)>500000)throw Error('地形重叠过多，请缩小查询范围')
-  for(const {x,z,i,j} of g.points)for(let k=terrain.length-1;k>=0;k--){
-   const t=terrain[k]
-   if(t.kind!=='terrain'||x<t.x||x>=t.x+t.width||z<t.z||z>=t.z+t.depth)continue
-   const y=terrainHeight(t,x,z)
-   if(project.zones.some(b=>within(b,x,y,z)))continue
-   resolve??=stateResolver(project.catalog?.blocks)
-   heights[j][i]=y;states[j*width+i]=resolve(t.material)
-   break
-  }
- }
- const pending=groups.filter(g=>g.points.some(({i,j})=>heights[j][i]===null))
- await visit(scope,pending,false,({points},c)=>{
-  for(const {x,z,i,j} of points){
-   if(heights[j][i]!==null)continue
-   if(!world&&!project.world){
-    heights[j][i]=project.ground;states[j*width+i]=groundBlock(project.ground,project.ground)
-   }else if(world&&c){
-    const column=(z&15)*16+(x&15),y=c.heights[column]
-    if(y>=world.minY&&y<=world.maxY){
-     heights[j][i]=y;states[j*width+i]=c.palette[c.top[column]]??null
-    }
-   }
-  }
- })
- scope.check()
- const palette:string[]=[],ids=new Map<string,number>(),blocks=matrix()
- for(const {i,j} of points){
-  const state=states[j*width+i]
+ const heights=matrix(),palette:string[]=[],ids=new Map<string,number>(),blocks=matrix()
+ const {values}=await sampleSurfaces(vp,points,layer,signal)
+ for(const [k,{i,j}] of points.entries()){
+  const value=values[k]
+  if(!value)continue
+  const {state,y}=value
+  heights[j][i]=y
   if(!state)continue
   if(!ids.has(state)){ids.set(state,palette.length);palette.push(state)}
   blocks[j][i]=ids.get(state)!

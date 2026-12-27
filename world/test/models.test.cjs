@@ -417,9 +417,8 @@ test('aggregate resource cap limits otherwise valid parent chains and resets bet
 });
 
 test('local Yuushya and Doomsday examples resolve complete textured geometry in four directions',async t=>{
-  const dir = path.resolve(__dirname,'../../.qa/fixtures/models/mods');
   const files = ['yuushya-1.20.1-forge-2.3.0.jar','doomsday_decoration-1.1.3-forge-1.20.1.jar']
-    .map(name=>path.join(dir,name));
+    .map(require('./optional-jars.cjs'));
   const before = await Promise.all(files.map(f=>fs.stat(f).catch(()=>null)));
   if (!before.every(s=>s?.isFile())) return t.skip('local JARs unavailable');
   const repo = new ModelRepository();

@@ -80,7 +80,7 @@ public final class MapStudio {
                         active != null ? active.status() : previous == null ? "当前没有任务。" : previous)))
                 .then(literal("cancel").executes(c -> {
                     if (active == null) return fail(c.getSource(), "当前没有任务。");
-                    active.finish(false, "任务已取消，尚未放置的方块不再写入。");
+                    active.finish(false, "任务已取消，剩余的方块和群系不再写入。");
                     previous = active.result();
                     active = null;
                     return reply(c.getSource(), previous);

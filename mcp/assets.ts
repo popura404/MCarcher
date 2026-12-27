@@ -10,8 +10,11 @@ import {indexHistory,restorePreview,within} from '../src/baseline'
 import {groupItems,groupRoot,itemsBounds} from '../src/assembly'
 import {verifyHistory} from '../src/verify'
 import {validateCatalogData} from '../src/catalog-data'
-import {loadCatalog,stateResolver,baseBlocks} from '../src/registry'
+import {loadCatalog,loadBiomeCatalog,stateResolver,baseBlocks} from '../src/registry'
 import {compile,compileWorld} from '../src/compile-worker'
+import {compileBundle} from '../src/patch-bundle'
+import {isPatchLimit} from '../src/patch-size'
+import {publishBundle} from '../world/patch-bundle.cjs'
 import {PatchPreviews} from './patch-previews'
 
 type Context={
@@ -31,7 +34,7 @@ function assertArea(area:Bounds){
    ![area.minY,area.maxY].every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=4096)||dims(area).some(n=>n<1))
   throw Error('area 须为非空、含两端的整数方块坐标范围')
 }
-async function bytes(file:string,limit:number,signal:AbortSignal){
+export async function bytes(file:string,limit:number,signal:AbortSignal){
  signal.throwIfAborted()
  const handle=await fs.open(file,'r')
  try{
@@ -93,16 +96,17 @@ export async function importAsset(ctx:Context,a:Args){
  // registration. Never execute mod code or include absolute source locations.
  const old=p.catalog
  const names={...old?.names},hints={...old?.hints},terms={...old?.terms},aliases=new Set(old?.aliases)
- let blocks=old?.blocks??[],scanned=0,warnings=0
+ let blocks=old?.blocks??[],biomes=old?.biomes,scanned=0,warnings=0
  if(a.kind==='catalog'){
   if(!/\.json$/i.test(file))throw Error('Forge 方块目录必须是 JSON')
   const data=await bytes(file,64,signal)
   let json
   try{json=JSON.parse(data.toString('utf8'))}catch{throw Error('Forge 方块目录不是有效 JSON')}
   if(json?.blocks?.length>100_000)throw Error('Forge 目录最多 100000 个方块')
-  blocks=[...loadCatalog(json).values()].map(({id,name,defaultState,blockEntity,properties})=>{
+  biomes=loadBiomeCatalog(json)
+  blocks=[...loadCatalog(json).values()].map(({id,name,defaultState,blockEntity,properties,physics})=>{
    names[id]=names[id]??name??id.split(':')[1]
-   return {id,name,defaultState,blockEntity,properties}
+   return {id,name,defaultState,blockEntity,properties,...(physics?{physics}:{})}
   })
  }else if(a.kind==='mods'){
   if(a.paths!==undefined&&(!Array.isArray(a.paths)||a.paths.length>63))throw Error('每次最多扫描 64 个模组路径')
@@ -127,7 +131,7 @@ export async function importAsset(ctx:Context,a:Args){
   }
   if(!scanned)throw Error('未找到可读取的 blockstates。动态注册方块请导入 Forge 目录。')
  }else throw Error('未知资源类型')
- const catalog:CatalogData={blocks,names,hints,terms,aliases:[...aliases]}
+ const catalog:CatalogData={blocks,...(biomes?{biomes}:{}),names,hints,terms,aliases:[...aliases]}
  validateCatalogData(catalog)
  const result=a.kind==='mods'?{kind:a.kind,scanned,warnings,registration:'unchanged'}:{kind:a.kind,registered:blocks.length}
  return {project:{...p,catalog},result}
@@ -155,7 +159,7 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
  const {project:p,world,signal}=ctx
  const {format,id}=a,dryRun=a.dryRun===true
  signal.throwIfAborted()
- if(!['patch','world','schem','verify'].includes(format))throw Error('未知导出格式')
+ if(!['patch','bundle','world','schem','verify'].includes(format))throw Error('未知导出格式')
  if(p.world&&!world)throw Error('必须先连接工程的原存档')
  if(format==='world'&&world)throw Error('仅平地工程能生成独立存档，关联工程请导出 patch')
  if(a.spawn!==undefined){
@@ -201,7 +205,7 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   if(!within(area,b.minX,b.minY,b.minZ)||!within(area,b.maxX,b.maxY,b.maxZ))
    warnings.push('选区裁剪了部分对象或联动构件。')
   const ids=new Set(items.map(o=>o.id))
-  if(format==='patch'&&p.patches.some(h=>h.changes.some(([x,y,z,,,,i])=>ids.has(h.ids[i??0])&&!within(area,x,y,z))))
+  if((format==='patch'||format==='bundle')&&p.patches.some(h=>[h.changes,h.biomes?.changes??[]].some(rows=>rows.some(([x,y,z,,,,i])=>ids.has(h.ids[i??0])&&!within(area,x,y,z)))))
    warnings.push('选区外的旧位置保留施工历史，请按需另行导出。')
  }
  if(format==='schem'){
@@ -232,7 +236,7 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   return {result:{format,dryRun,...(!dryRun?{path:a.path}:{}),bounds:box,bytes:data.byteLength,warnings:[...warnings,...capture.warnings]}}
  }
  if(format==='world'){
-  const {patches,modIds,problems,records:_,...stats}=await compileWorld({items,zones:p.zones,area,name,catalog,flat:p.ground},false,signal)
+  const {patches,modIds,modBiomes,problems,records:_,...stats}=await compileWorld({items,zones:p.zones,area,name,catalog,biomeCatalog:p.catalog?.biomes,flat:p.ground},false,signal)
   signal.throwIfAborted()
   const result={format,dryRun,...stats,batches:patches.length,valid:!problems.length,warnings}
   if(problems.length)return {result:{...result,issues:problems.slice(0,12),issueCount:problems.length}}
@@ -241,11 +245,32 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   const used=new Set(modIds)
   const modBlocks=catalog?.filter(b=>used.has(b.id))
   const spawn=a.spawn&&{x:a.spawn.x,z:a.spawn.z}
-  const {path:outputPath,...summary}=await createFlatWorld({...location,name,ground:p.ground,spawn,patch:patches,modBlocks,signal})
-  return {result:{...result,...summary,...(!dryRun?{path:a.path}:{}),mods:[...new Set(modIds.map(id=>id.split(':')[0]))]}}
+  const {path:outputPath,...summary}=await createFlatWorld({...location,name,ground:p.ground,spawn,patch:patches,modBlocks,modBiomes,signal})
+  return {result:{...result,...summary,...(!dryRun?{path:a.path}:{}),mods:[...new Set([...modIds,...modBiomes].map(id=>id.split(':')[0]))]}}
  }
- const report=await compile({op:'patch',items,zones:p.zones,world:world?.info,old:world?p.patches:[],
-   hidden,single:selected,scene:selected?p.objects:undefined,area,name,catalog,inspect:true},read)
+ const query={op:'patch',items,zones:p.zones,world:world?.info,old:world?p.patches:[],
+   hidden,single:selected,scene:selected?p.objects:undefined,area,name,catalog,biomeCatalog:p.catalog?.biomes,inspect:true}
+ async function batch(){
+  const {parts,history,count,biomeCount,instructions}=await compileBundle(query,read,signal)
+  const previews=ctx.patchPreviews??=new PatchPreviews()
+  const summary=parts.map(({name,count,biomeCount,text,chunks})=>({name,count,biomeCount,chunks,bytes:Buffer.byteLength(text)}))
+  const result={format:'bundle',dryRun,count,biomeCount,parts:summary,apply:summary.map(p=>p.name),
+   undo:summary.map(p=>p.name).reverse(),valid:true,warnings}
+  const stale=previews.checkBundle(target?groupRoot(p.objects,target).id:undefined,area,parts,dryRun)
+  if(stale||!dryRun&&format!=='bundle')return {result:{...result,valid:false,...stale,requiresBundle:true,
+   warnings:[...warnings,'请用 format=bundle 和 dryRun=true 复查整组，再指定新的输出目录。']}}
+  if(dryRun)return {result}
+  await publishBundle(await ctx.output(a.path),{parts,instructions},signal)
+  return {result:{...result,path:a.path},project:{...p,patches:history}}
+ }
+ if(format==='bundle')return batch()
+ let report
+ try{report=await compile(query,read)}
+ catch(e){
+  if(!world||!isPatchLimit(e))throw e
+  warnings.push('单包超限，已分批预检。请用 format=bundle 写入新目录，逐包复核并按逆序回退。')
+  return batch()
+ }
  signal.throwIfAborted()
  if('conflicts' in report&&report.conflicts){
   const {count,rows}=report.conflicts
@@ -254,12 +279,12 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
  if(!('text' in report)||!report.text||!report.history)throw Error('未生成有效施工包')
  const {text,count,skipped,deferred,replace,air,restored,chunks,problems,history}=report
  if(deferred)warnings.push(deferred+' 格由其他设计接管，本包不修改。请通过对应对象或整个工程导出。')
- const result={format,dryRun,count,skipped,deferred,replace,air,restored,chunks,valid:!problems.length,warnings}
+ const result={format,dryRun,count,biomeCount:report.biomeCount,skipped,deferred,replace,air,restored,chunks,valid:!problems.length,warnings}
  if(problems.length)return {result:{...result,issues:problems.slice(0,12),issueCount:problems.length}}
  if(world){
   const previews=ctx.patchPreviews??=new PatchPreviews()
   const stale=previews.check(target?groupRoot(p.objects,target).id:undefined,area,text,dryRun)
-  if(stale)return {result:{format,dryRun,...stale,warnings:[...warnings,'施工范围内的存档方块自预检后发生变化。请重新预检并核对改动后再导出。']}}
+  if(stale)return {result:{format,dryRun,...stale,warnings:[...warnings,'施工范围内的存档方块或群系自预检后发生变化。请重新预检并核对改动后再导出。']}}
  }
  if(!dryRun)await writeNew(await ctx.output(a.path),text,signal)
  return {result:{...result,bytes:Buffer.byteLength(text),...(!dryRun?{path:a.path}:{})},

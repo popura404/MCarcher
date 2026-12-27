@@ -50,12 +50,14 @@ function sameTemplate(a:Template,b:Template){
   a.palette.length===b.palette.length&&a.palette.every((v,i)=>v===b.palette[i])&&
   a.blocks.length===b.blocks.length&&a.blocks.every((v,i)=>v===b.blocks[i])
 }
-export function projectFormat(objects:Item[]):Project['format']{
+export function projectFormat(objects:Item[],patches:Project['patches']=[]):Project['format']{
+ if(objects.some(o=>o.kind==='terrain'&&o.nature)||patches.some(h=>h.biomes))return 'mc-map-studio-3'
  return objects.some(o=>'assembly' in o||'binding' in o)?'mc-map-studio-2':'mc-map-studio-1'
 }
 // Check both directions *after* unpacking and validating the assets. Never
 // repair a stale snapshot on load: it could have been deliberately edited.
 export function validateAssemblies(objects:Item[],format:Project['format']){
+ if(format!=='mc-map-studio-3'&&projectFormat(objects)==='mc-map-studio-3')throw Error('自然图层须使用 mc-map-studio-3')
  if(format==='mc-map-studio-1'){
   if(projectFormat(objects)!==format)throw Error('联动对象必须使用 mc-map-studio-2 工程格式')
   return

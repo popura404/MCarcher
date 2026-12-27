@@ -1,0 +1,780 @@
+{
+  "minecraft": "1.20.1",
+  "forge": "47.4.0",
+  "mod": "0.2.0",
+  "town": [
+    "All 13 required tests passed :)",
+    "Verified 64 biomes and 21483 per-state observations.",
+    "Verified 18297 saved cells (8195 non-air) in 23 chunks, plus three dormant chunks and a registered mod block with a non-default axis."
+  ],
+  "mcp": {
+    "sha256": "9228b9ceb84c8ff55104af40b94aa384dc9e5e48b90e4255bdc425259dd869cc",
+    "dataVersion": 3465,
+    "checked": 4722,
+    "chunks": 6,
+    "originalStates": {
+      "minecraft:stone": 690,
+      "minecraft:air": 4032
+    },
+    "rollbackRows": 4722,
+    "journal": "20261228-023847-7cb226e9-3d3"
+  },
+  "newWorld": {
+    "summaryMode": 1,
+    "decodedMode": 1,
+    "hostMode": 0,
+    "worldName": "方域 QA 平地",
+    "flatLayers": 129,
+    "seed": 68425,
+    "spawn": {
+      "x": -23,
+      "y": 65,
+      "z": 15
+    },
+    "dimensions": 3,
+    "serverMode": 0,
+    "designPositions": 18318,
+    "designChunks": 24,
+    "checkedHeightValues": 24576,
+    "outsideChecks": 4,
+    "ground": 64,
+    "postSaveChecked": 18318
+  },
+  "worldModuleCommand": "MAP_STUDIO_WORLD_LIMIT_TEST=1 node --test --test-concurrency=3 world/test/*.test.cjs",
+  "worldModule": [
+    "ℹ 5773 candidates, 1331 resource labels, 4442 inferred labels",
+    "ℹ 1143 candidates, 1143 resource labels, 0 inferred labels",
+    "ℹ 20900 vanilla states verified against Java",
+    "✔ 500,000 edits across exactly 8,192 chunks, verified block-by-block (7123.3481ms)",
+    "ℹ Write 3211 ms, re-open and verify 3837 ms, 33620603 bytes",
+    "ℹ 4096 regions, 5963 full chunks, 55.29 MiB",
+    "ℹ tests 86",
+    "ℹ suites 0",
+    "ℹ pass 86",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 12302.2681"
+  ],
+  "terrain": {
+    "example": "T4 T8 T10 T11",
+    "fixture": {
+      "name": "MCarcher Terrain QA",
+      "ground": 64,
+      "designChanges": 1835,
+      "designBiomes": 10,
+      "spawn": {
+        "x": 0,
+        "y": 65,
+        "z": 0
+      },
+      "chunks": 50,
+      "blocks": 4915200,
+      "biomeCells": 76800
+    },
+    "registry": {
+      "blocks": 1004,
+      "biomes": 65,
+      "observations": 21483
+    },
+    "legacyReader": "Forge 0.1.0 JAR",
+    "sourceSHA256": "ef3ee5d9dfbcb21930f1abba6614b1fcbd2c423c7c2cc4ba9d81f3edf5c1287f",
+    "sourceUnchanged": true,
+    "phases": [
+      {
+        "game": {
+          "phase": "interrupt",
+          "chunks": 50,
+          "blocks": 4915200,
+          "biomeCells": 76800,
+          "mismatches": 0,
+          "interrupted": 2274,
+          "interruptedJournal": "20261228-023726-7eea174a-f4d",
+          "journals": {}
+        },
+        "checkpoint": {
+          "interrupted": [
+            2048,
+            2650,
+            2274
+          ],
+          "trailerBytes": 4
+        },
+        "postSave": {
+          "blocks": 4915200,
+          "biomeCells": 76800,
+          "changedBlocks": 2050,
+          "changedBiomes": 224,
+          "unexpected": 0
+        },
+        "history": {
+          "applied": 0,
+          "waiting": 13,
+          "different": 0,
+          "unavailable": 0,
+          "chunks": 5
+        },
+        "harnessRestored": [
+          1008,
+          11
+        ]
+      },
+      {
+        "game": {
+          "phase": "apply",
+          "recovered": 2274,
+          "recoveryJournal": "20261228-023742-45ea616b-456",
+          "dormantRead": true,
+          "chunks": 50,
+          "blocks": 4915200,
+          "biomeCells": 76800,
+          "mismatches": 0,
+          "riverCells": 8,
+          "untouchedCells": 56,
+          "waterSources": 804,
+          "dryBoundary": 646,
+          "outsideWater": 0,
+          "sandBlocks": 440,
+          "unsupportedSand": 0,
+          "elapsedGameTicks": 200,
+          "refused-unregistered": true,
+          "refused-conflict": true,
+          "refused-absent": true,
+          "refused-downgrade": true,
+          "refused-badcell": true,
+          "refused-noexpected": true,
+          "staleRefused": true,
+          "cancelled": 2304,
+          "cancelledJournal": "20261228-023743-ecace65b-56a",
+          "legacyChanges": 3,
+          "legacyCells": 0,
+          "quartsChanges": 4,
+          "quartsCells": 4,
+          "mixedChanges": 6,
+          "mixedCells": 3,
+          "journals": {
+            "legacy": "20261228-023743-d0c83e64-7c9",
+            "quarts": "20261228-023743-17bb69c6-eef",
+            "mixed": "20261228-023743-12f8ccf5-b5d"
+          }
+        },
+        "checkpoint": {
+          "legacy": [
+            3
+          ],
+          "quarts": [
+            4
+          ],
+          "mixed": [
+            6
+          ],
+          "cancelled": [
+            2048,
+            2650,
+            2304
+          ],
+          "recovery": [
+            2048,
+            2274
+          ]
+        },
+        "postSave": {
+          "blocks": 4915200,
+          "biomeCells": 76800,
+          "changedBlocks": 6,
+          "changedBiomes": 7,
+          "unexpected": 0
+        },
+        "history": {
+          "applied": 13,
+          "waiting": 0,
+          "different": 0,
+          "unavailable": 0,
+          "chunks": 5
+        },
+        "harnessRestored": [
+          1008,
+          11
+        ]
+      },
+      {
+        "game": {
+          "phase": "undo",
+          "protectedLaterEdit": true,
+          "riverCells": 8,
+          "untouchedCells": 56,
+          "chunks": 50,
+          "blocks": 4915200,
+          "biomeCells": 76800,
+          "mismatches": 0,
+          "journals": {
+            "mixed": "20261228-023758-22d04996-3b2",
+            "quarts": "20261228-023758-f5e7109e-253",
+            "legacy": "20261228-023759-00db6998-63b"
+          }
+        },
+        "checkpoint": {
+          "legacy": [
+            3
+          ],
+          "quarts": [
+            4
+          ],
+          "mixed": [
+            6
+          ]
+        },
+        "postSave": {
+          "blocks": 4915200,
+          "biomeCells": 76800,
+          "changedBlocks": 0,
+          "changedBiomes": 0,
+          "unexpected": 0
+        },
+        "history": {
+          "applied": 0,
+          "waiting": 13,
+          "different": 0,
+          "unavailable": 0,
+          "chunks": 5
+        },
+        "harnessRestored": [
+          1008,
+          11
+        ]
+      }
+    ]
+  },
+  "zipTests": [
+    {
+      "example": "v0.7-mixed.zip",
+      "fixture": {
+        "name": "云脊河湾 · 自然地貌",
+        "ground": 64,
+        "spawn": {
+          "x": 6,
+          "y": 71,
+          "z": 37
+        },
+        "chunks": 120,
+        "blocks": 11796480,
+        "biomeCells": 184320
+      },
+      "sourceSHA256": "69d3a3b8b713b3cbbfd48d6e8f3692ca6f366349b9e65924a5acf1a532e34bb4",
+      "sourceUnchanged": true,
+      "phases": [
+        {
+          "game": {
+            "phase": "example",
+            "chunks": 120,
+            "blocks": 11796480,
+            "biomeCells": 184320,
+            "mismatches": 0,
+            "journals": {}
+          },
+          "postSave": {
+            "blocks": 11796480,
+            "biomeCells": 184320,
+            "changedBlocks": 0,
+            "changedBiomes": 0,
+            "unexpected": 0
+          },
+          "harnessRestored": [
+            1008,
+            11
+          ]
+        }
+      ]
+    },
+    {
+      "example": "v0.7-source.zip",
+      "fixture": {
+        "name": "分层河谷",
+        "ground": 64,
+        "spawn": {
+          "x": 0,
+          "y": 68,
+          "z": 16
+        },
+        "chunks": 16,
+        "blocks": 1572864,
+        "biomeCells": 24576
+      },
+      "sourceSHA256": "ed4ada8e112c028eabbbd654c8d39d849b423f28f001ca116de23451cff868ed",
+      "sourceUnchanged": true,
+      "phases": [
+        {
+          "game": {
+            "phase": "example",
+            "chunks": 16,
+            "blocks": 1572864,
+            "biomeCells": 24576,
+            "mismatches": 0,
+            "journals": {}
+          },
+          "postSave": {
+            "blocks": 1572864,
+            "biomeCells": 24576,
+            "changedBlocks": 0,
+            "changedBiomes": 0,
+            "unexpected": 0
+          },
+          "harnessRestored": [
+            1008,
+            11
+          ]
+        }
+      ]
+    },
+    {
+      "example": "v0.7-snapshot.zip",
+      "fixture": {
+        "name": "河谷 · 存档三维原貌",
+        "ground": 64,
+        "spawn": {
+          "x": 0,
+          "y": 68,
+          "z": 16
+        },
+        "chunks": 16,
+        "blocks": 1572864,
+        "biomeCells": 24576
+      },
+      "sourceSHA256": "48db120886ed01e60e7a31616c0323b5dec8065d797754f24ed3e2df36250f2a",
+      "sourceUnchanged": true,
+      "phases": [
+        {
+          "game": {
+            "phase": "example",
+            "chunks": 16,
+            "blocks": 1572864,
+            "biomeCells": 24576,
+            "mismatches": 0,
+            "journals": {}
+          },
+          "postSave": {
+            "blocks": 1572864,
+            "biomeCells": 24576,
+            "changedBlocks": 0,
+            "changedBiomes": 0,
+            "unexpected": 0
+          },
+          "harnessRestored": [
+            1008,
+            11
+          ]
+        }
+      ]
+    },
+    {
+      "example": "v0.7-heightmap.zip",
+      "fixture": {
+        "name": "河谷 · 高度图重建",
+        "ground": 64,
+        "spawn": {
+          "x": 0,
+          "y": 68,
+          "z": 16
+        },
+        "chunks": 16,
+        "blocks": 1572864,
+        "biomeCells": 24576
+      },
+      "sourceSHA256": "d0186c7bb23fc7e1a8a5e5e3c09c054825527814b7d55c57dc131c39f876ae6f",
+      "sourceUnchanged": true,
+      "phases": [
+        {
+          "game": {
+            "phase": "example",
+            "chunks": 16,
+            "blocks": 1572864,
+            "biomeCells": 24576,
+            "mismatches": 0,
+            "journals": {}
+          },
+          "postSave": {
+            "blocks": 1572864,
+            "biomeCells": 24576,
+            "changedBlocks": 0,
+            "changedBiomes": 0,
+            "unexpected": 0
+          },
+          "harnessRestored": [
+            1008,
+            11
+          ]
+        }
+      ]
+    },
+    {
+      "example": "v0.7-comparison.zip",
+      "fixture": {
+        "name": "河谷 · 原貌与规则重建",
+        "ground": 64,
+        "spawn": {
+          "x": 0,
+          "y": 65,
+          "z": 16
+        },
+        "chunks": 40,
+        "blocks": 3932160,
+        "biomeCells": 61440
+      },
+      "sourceSHA256": "8216ecaacd7a2ebaaf462708c231759559c3e8503fc0089708139b65848b61e9",
+      "sourceUnchanged": true,
+      "phases": [
+        {
+          "game": {
+            "phase": "example",
+            "chunks": 40,
+            "blocks": 3932160,
+            "biomeCells": 61440,
+            "mismatches": 0,
+            "journals": {}
+          },
+          "postSave": {
+            "blocks": 3932160,
+            "biomeCells": 61440,
+            "changedBlocks": 0,
+            "changedBiomes": 0,
+            "unexpected": 0
+          },
+          "harnessRestored": [
+            1008,
+            11
+          ]
+        }
+      ]
+    },
+    {
+      "example": "v0.6-scale.zip",
+      "fixture": {
+        "name": "东港新城 · 128 栋压力验收",
+        "ground": 64,
+        "spawn": {
+          "x": 0,
+          "y": 65,
+          "z": 4
+        },
+        "chunks": 974,
+        "blocks": 95748096,
+        "biomeCells": 1496064
+      },
+      "sourceSHA256": "becd8fbcb48bf2f5a51ef339de8d3f526ac6dd886f9aa8edcdcf2926fb6e316e",
+      "sourceUnchanged": true,
+      "phases": [
+        {
+          "game": {
+            "phase": "example",
+            "chunks": 974,
+            "blocks": 95748096,
+            "biomeCells": 1496064,
+            "mismatches": 0,
+            "journals": {}
+          },
+          "postSave": {
+            "blocks": 95748096,
+            "biomeCells": 1496064,
+            "changedBlocks": 0,
+            "changedBiomes": 0,
+            "unexpected": 0
+          },
+          "harnessRestored": [
+            1008,
+            11
+          ]
+        }
+      ]
+    },
+    {
+      "example": "MCarcher-Districts-1.20.1.zip",
+      "fixture": {
+        "name": "大陆街区 · 九十年代到千禧年",
+        "ground": 64,
+        "spawn": {
+          "x": 215,
+          "y": 65,
+          "z": -185
+        },
+        "chunks": 1376,
+        "blocks": 135266304,
+        "biomeCells": 2113536
+      },
+      "sourceSHA256": "982adb7af2986c7518db514cc7f82f771a9bfe1a567c88ff8b9da24f86b7c241",
+      "sourceUnchanged": true,
+      "phases": [
+        {
+          "game": {
+            "phase": "example",
+            "chunks": 1376,
+            "blocks": 135266304,
+            "biomeCells": 2113536,
+            "mismatches": 0,
+            "journals": {}
+          },
+          "postSave": {
+            "blocks": 135266304,
+            "biomeCells": 2113536,
+            "changedBlocks": 0,
+            "changedBiomes": 0,
+            "unexpected": 0
+          },
+          "harnessRestored": [
+            1008,
+            11
+          ]
+        }
+      ]
+    }
+  ],
+  "linkedBundle": {
+    "example": "linked bundle",
+    "fixture": {
+      "name": "MCarcher linked bundle",
+      "ground": 63,
+      "bundle": {
+        "mcarcher-001": {
+          "count": 499722,
+          "biomeCount": 8,
+          "chunks": 122
+        },
+        "mcarcher-002": {
+          "count": 24576,
+          "biomeCount": 0,
+          "chunks": 6
+        }
+      },
+      "spawn": {
+        "x": 0,
+        "y": 64,
+        "z": 72
+      },
+      "chunks": 289,
+      "blocks": 28409856,
+      "biomeCells": 443904
+    },
+    "sourceSHA256": "1bd7dda593391ce2171587d2fca8789b907caab26f03a27b8238b85fd93d04bb",
+    "sourceUnchanged": true,
+    "phases": [
+      {
+        "game": {
+          "phase": "bundleApply",
+          "chunks": 289,
+          "blocks": 28409856,
+          "biomeCells": 443904,
+          "mismatches": 0,
+          "mcarcher-001Changes": 499722,
+          "mcarcher-001Cells": 8,
+          "mcarcher-002Changes": 24576,
+          "mcarcher-002Cells": 0,
+          "journals": {
+            "mcarcher-001": "20261228-030214-d1d8ed79-e3b",
+            "mcarcher-002": "20261228-030218-557e9810-99e"
+          }
+        },
+        "checkpoint": {
+          "mcarcher-001": [
+            2048, 4096, 6144, 8192, 10240, 12288, 14336, 16384, 18432, 20480, 22528, 24576,
+            26624, 28672, 30720, 32768, 34816, 36864, 38912, 40960, 43008, 45056, 47104, 49152,
+            51200, 53248, 55296, 57344, 59392, 61440, 63488, 65536, 67584, 69632, 71680, 73728,
+            75776, 77824, 79872, 81920, 83968, 86016, 88064, 90112, 92160, 94208, 96256, 98304,
+            100352, 102400, 104448, 106496, 108544, 110592, 112640, 114688, 116736, 118784, 120832, 122880,
+            124928, 126976, 129024, 131072, 133120, 135168, 137216, 139264, 141312, 143360, 145408, 147456,
+            149504, 151552, 153600, 155648, 157696, 159744, 161792, 163840, 165888, 167936, 169984, 172032,
+            174080, 176128, 178176, 180224, 182272, 184320, 186368, 188416, 190464, 192512, 194560, 196608,
+            198656, 200704, 202752, 204800, 206848, 208896, 210944, 212992, 215040, 217088, 219136, 221184,
+            223232, 225280, 227328, 229376, 231424, 233472, 235520, 237568, 239616, 241664, 243712, 245760,
+            247808, 249856, 251904, 253952, 256000, 258048, 260096, 262144, 264192, 266240, 268288, 270336,
+            272384, 274432, 276480, 278528, 280576, 282624, 284672, 286720, 288768, 290816, 292864, 294912,
+            296960, 299008, 301056, 303104, 305152, 307200, 309248, 311296, 313344, 315392, 317440, 319488,
+            321536, 323584, 325632, 327680, 329728, 331776, 333824, 335872, 337920, 339968, 342016, 344064,
+            346112, 348160, 350208, 352256, 354304, 356352, 358400, 360448, 362496, 364544, 366592, 368640,
+            370688, 372736, 374784, 376832, 378880, 380928, 382976, 385024, 387072, 389120, 391168, 393216,
+            395264, 397312, 399360, 401408, 403456, 405504, 407552, 409600, 411648, 413696, 415744, 417792,
+            419840, 421888, 423936, 425984, 428032, 430080, 432128, 434176, 436224, 438272, 440320, 442368,
+            444416, 446464, 448512, 450560, 452608, 454656, 456704, 458752, 460800, 462848, 464896, 466944,
+            468992, 471040, 473088, 475136, 477184, 479232, 481280, 483328, 485376, 487424, 489472, 491520,
+            493568, 495616, 497664, 499712, 499722
+          ],
+          "mcarcher-002": [
+            2048, 4096, 6144, 8192, 10240, 12288, 14336, 16384, 18432, 20480, 22528, 24576
+          ]
+        },
+        "postSave": {
+          "blocks": 28409856,
+          "biomeCells": 443904,
+          "changedBlocks": 524290,
+          "changedBiomes": 8,
+          "unexpected": 0
+        },
+        "history": {
+          "applied": 524298,
+          "waiting": 0,
+          "different": 0,
+          "unavailable": 0,
+          "chunks": 128
+        },
+        "harnessRestored": [
+          1008,
+          11
+        ]
+      },
+      {
+        "game": {
+          "phase": "bundleUndo",
+          "mcarcher-002Changes": 24576,
+          "mcarcher-002Cells": 0,
+          "mcarcher-001Changes": 499722,
+          "mcarcher-001Cells": 8,
+          "chunks": 289,
+          "blocks": 28409856,
+          "biomeCells": 443904,
+          "mismatches": 0,
+          "journals": {
+            "mcarcher-002": "20261228-030243-9b3b8a18-9bf",
+            "mcarcher-001": "20261228-030246-901b16de-a86"
+          }
+        },
+        "checkpoint": {
+          "mcarcher-001": [
+            2048, 4096, 6144, 8192, 10240, 12288, 14336, 16384, 18432, 20480, 22528, 24576,
+            26624, 28672, 30720, 32768, 34816, 36864, 38912, 40960, 43008, 45056, 47104, 49152,
+            51200, 53248, 55296, 57344, 59392, 61440, 63488, 65536, 67584, 69632, 71680, 73728,
+            75776, 77824, 79872, 81920, 83968, 86016, 88064, 90112, 92160, 94208, 96256, 98304,
+            100352, 102400, 104448, 106496, 108544, 110592, 112640, 114688, 116736, 118784, 120832, 122880,
+            124928, 126976, 129024, 131072, 133120, 135168, 137216, 139264, 141312, 143360, 145408, 147456,
+            149504, 151552, 153600, 155648, 157696, 159744, 161792, 163840, 165888, 167936, 169984, 172032,
+            174080, 176128, 178176, 180224, 182272, 184320, 186368, 188416, 190464, 192512, 194560, 196608,
+            198656, 200704, 202752, 204800, 206848, 208896, 210944, 212992, 215040, 217088, 219136, 221184,
+            223232, 225280, 227328, 229376, 231424, 233472, 235520, 237568, 239616, 241664, 243712, 245760,
+            247808, 249856, 251904, 253952, 256000, 258048, 260096, 262144, 264192, 266240, 268288, 270336,
+            272384, 274432, 276480, 278528, 280576, 282624, 284672, 286720, 288768, 290816, 292864, 294912,
+            296960, 299008, 301056, 303104, 305152, 307200, 309248, 311296, 313344, 315392, 317440, 319488,
+            321536, 323584, 325632, 327680, 329728, 331776, 333824, 335872, 337920, 339968, 342016, 344064,
+            346112, 348160, 350208, 352256, 354304, 356352, 358400, 360448, 362496, 364544, 366592, 368640,
+            370688, 372736, 374784, 376832, 378880, 380928, 382976, 385024, 387072, 389120, 391168, 393216,
+            395264, 397312, 399360, 401408, 403456, 405504, 407552, 409600, 411648, 413696, 415744, 417792,
+            419840, 421888, 423936, 425984, 428032, 430080, 432128, 434176, 436224, 438272, 440320, 442368,
+            444416, 446464, 448512, 450560, 452608, 454656, 456704, 458752, 460800, 462848, 464896, 466944,
+            468992, 471040, 473088, 475136, 477184, 479232, 481280, 483328, 485376, 487424, 489472, 491520,
+            493568, 495616, 497664, 499712, 499722
+          ],
+          "mcarcher-002": [
+            2048, 4096, 6144, 8192, 10240, 12288, 14336, 16384, 18432, 20480, 22528, 24576
+          ]
+        },
+        "postSave": {
+          "blocks": 28409856,
+          "biomeCells": 443904,
+          "changedBlocks": 0,
+          "changedBiomes": 0,
+          "unexpected": 0
+        },
+        "history": {
+          "applied": 0,
+          "waiting": 524298,
+          "different": 0,
+          "unavailable": 0,
+          "chunks": 128
+        },
+        "harnessRestored": [
+          1008,
+          11
+        ]
+      }
+    ]
+  },
+  "readTimings": [
+    {
+      "mode": "sparse-synthetic",
+      "openMs": 11.5,
+      "node": "v24.14.0",
+      "regions": 513,
+      "first81Detailed": {
+        "ms": 38.42,
+        "requested": 81,
+        "loaded": 81,
+        "full": 81,
+        "verified": 81,
+        "sections": 810
+      },
+      "warm81MedianMs": 3.59,
+      "warm81P95Ms": 7.78,
+      "regionIndex": {
+        "ms": 103.74,
+        "sampleCount": 513,
+        "entries": 768
+      },
+      "surface": {
+        "ms": 290.74,
+        "requested": 768,
+        "loaded": 768,
+        "full": 768,
+        "verified": 0,
+        "sections": 0
+      },
+      "detail": {
+        "ms": 340.65,
+        "requested": 768,
+        "loaded": 768,
+        "full": 768,
+        "verified": 768,
+        "sections": 7680
+      },
+      "cache": {
+        "chunks": 142,
+        "retainedRegions": 16,
+        "estimatedMiB": 12,
+        "entriesDecoded": 1617
+      },
+      "heapMiB": 14.32,
+      "rssMiB": 129.21
+    },
+    {
+      "mode": "local-read-only",
+      "openMs": 6.93,
+      "node": "v24.14.0",
+      "regions": 6,
+      "first81Detailed": {
+        "ms": 42.04,
+        "requested": 81,
+        "loaded": 81,
+        "full": 81,
+        "verified": 81,
+        "sections": 778
+      },
+      "warm81MedianMs": 4.11,
+      "warm81P95Ms": 8.38,
+      "regionIndex": {
+        "ms": 2.3,
+        "sampleCount": 6,
+        "entries": 1376
+      },
+      "surface": {
+        "ms": 257.79,
+        "requested": 1376,
+        "loaded": 1376,
+        "full": 1376,
+        "verified": 0,
+        "sections": 0
+      },
+      "detail": {
+        "ms": 420.16,
+        "requested": 1376,
+        "loaded": 1376,
+        "full": 1376,
+        "verified": 1376,
+        "sections": 13404
+      },
+      "cache": {
+        "chunks": 1083,
+        "retainedRegions": 6,
+        "estimatedMiB": 96,
+        "entriesDecoded": 2833
+      },
+      "heapMiB": 29.2,
+      "rssMiB": 153.14
+    }
+  ]
+}

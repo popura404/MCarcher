@@ -2,7 +2,7 @@
 // No Gradle daemon, download, client or user save is needed. JAVA_HOME must be JDK 17.
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
-import {fileURLToPath} from 'node:url'
+import {root,java,cp,quoted,launchGameTest} from './forge-runtime.mjs'
 import path from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {makeBuilding,makeRoad,canonicalState,generate} from '../../engine/index.ts'
@@ -10,16 +10,8 @@ import {readNBT} from '../../engine/nbt.ts'
 import storage from '../../world/index.cjs'
 import writer from '../../world/new-world.cjs'
 
-const root=fileURLToPath(new URL('../',import.meta.url))
-const cpFile=path.join(root,'build/classpath/runGameTestServer_minecraftClasspath.txt')
 const temp=path.join(root,'build/verification/new-world')
 const host=path.join(temp,'host'),classes=path.join(temp,'classes'),saves=path.join(temp,'saves')
-const java=tool=>path.join(process.env.JAVA_HOME,'bin',tool+(process.platform==='win32'?'.exe':''))
-const cp=(await fs.readFile(cpFile,'utf8')).trim().split(/\r?\n/)
-const mod=/^(?:bootstraplauncher|securejarhandler|asm(?:-commons|-util|-analysis|-tree)?|JarJarFileSystems)-[0-9].*\.jar$/
-const modules=cp.filter(s=>mod.test(path.basename(s))).join(path.delimiter)
-const quoted=s=>'"'+s.replaceAll('\\','/')+'"'
-assert.ok(modules.includes('bootstraplauncher'))
 for(const dir of [saves,path.join(host,'config'),path.join(host,'gameteststructures'),path.join(classes,'META-INF')])
   await fs.mkdir(dir,{recursive:true})
 const write=(file,data)=>fs.writeFile(path.join(host,file),typeof data==='string'?data:JSON.stringify(data))
@@ -29,7 +21,7 @@ async function compile(){
   const args=path.join(temp,'compile.args')
   await fs.writeFile(args,['-proc:none','-encoding','UTF-8','-classpath',quoted(cp.join(path.delimiter)),
     '-d',quoted(classes),'src/main/java/dev/mapstudio/States.java','src/main/java/dev/mapstudio/Patch.java',
-    'test/NewWorldGameTests.java'].join('\n'))
+    'src/main/java/dev/mapstudio/Physics.java','test/NewWorldGameTests.java'].join('\n'))
   execFileSync(java('javac'),['-J-Xmx288m','-J-XX:ActiveProcessorCount=2','@'+args],
     {cwd:root,stdio:'inherit',windowsHide:true})
 }
@@ -80,24 +72,7 @@ async function launch(){
   const hostSettings={biome:'minecraft:plains',features:false,lakes:false,structure_overrides:[],
     layers:[{height:1,block:'minecraft:bedrock'},{height:2,block:'minecraft:dirt'},{height:1,block:'minecraft:grass_block'}]}
   await write('server.properties','level-type=minecraft:flat\ngenerator-settings='+JSON.stringify(hostSettings)+'\n')
-  const args=path.join(temp,'launch.args')
-  await fs.writeFile(args,[
-    '-Xms128m','-Xmx1200m','-XX:ActiveProcessorCount=3','-Dfile.encoding=UTF-8','-Djava.net.preferIPv6Addresses=system',
-    '-Dforge.enabledGameTestNamespaces=mapstudioworldqa',quoted('-DlegacyClassPath.file='+cpFile),
-    '-DignoreList=bootstraplauncher,securejarhandler,asm-commons,asm-util,asm-analysis,asm-tree,asm,JarJarFileSystems,client-extra,fmlcore,javafmllanguage,lowcodelanguage,mclanguage,forge-',
-    '-DmergeModules=jna-5.10.0.jar,jna-platform-5.10.0.jar',
-    '-p',quoted(modules),'--add-modules','ALL-MODULE-PATH',
-    '--add-opens','java.base/java.util.jar=cpw.mods.securejarhandler',
-    '--add-opens','java.base/java.lang.invoke=cpw.mods.securejarhandler',
-    '--add-exports','java.base/sun.security.util=cpw.mods.securejarhandler',
-    '--add-exports','jdk.naming.dns/com.sun.jndi.dns=java.naming',
-    '-classpath',quoted(cp.join(path.delimiter)),'cpw.mods.bootstraplauncher.BootstrapLauncher',
-    '--launchTarget','forgegametestserveruserdev','--gameDir','.',
-    '--fml.forgeVersion','47.4.0','--fml.mcVersion','1.20.1','--fml.forgeGroup','net.minecraftforge',
-    '--fml.mcpVersion','20230612.114412'
-  ].join('\n'))
-  execFileSync(java('java'),['@'+args],{cwd:host,windowsHide:true,stdio:'inherit',
-    env:{...process.env,MOD_CLASSES:'mapstudioworldqa%%'+classes,MCP_MAPPINGS:path.join(root,'build/createSrgToMcp/output.srg')}})
+  await launchGameTest({host,classes,modId:'mapstudioworldqa',namespace:'mapstudioworldqa'})
 }
 
 async function verify(){

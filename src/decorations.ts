@@ -14,7 +14,8 @@ type Entry={
 }
 export type Definition={state:string;index:number;cost:number}
 export type Layer={id:number,points:Int16Array,masks?:Uint8Array}
-export type ModLayer={state:string,tint:number,points:Int16Array,masks:Uint8Array,join?:string}
+export const modelKey=(layer:ModLayer)=>layer.biome?layer.state+'\n'+layer.biome:layer.state
+export type ModLayer={state:string,biome?:string,tint:number,points:Int16Array,masks:Uint8Array,join?:string}
 export type Instance=T.InstancedMesh<T.BufferGeometry,T.MeshLambertMaterial>
 const MB=1048576
 const FIRST_MODEL=256
@@ -131,8 +132,10 @@ export class Decorations{
   for(const state of states){
    let e=this.byState.get(state)
    if(!e){
-    let wanted=state
-    try{wanted=previewState(this.resolve(state),this.hints)}catch{/* A stale Forge catalog must not erase a saved variant. */}
+    const [raw,biome]=state.split('\n')
+    let wanted=raw
+    try{wanted=previewState(this.resolve(raw),this.hints)}catch{/* A stale Forge catalog must not erase a saved variant. */}
+    if(biome)wanted+='\n'+biome
     e=this.byName.get(wanted)
     if(!e){
      e={states:new Set(),wanted,index:this.serial++,refs:0,priority,status:'pending'}
@@ -179,13 +182,14 @@ export class Decorations{
  }
  private async load(e:Entry,pool:ModelBatches){
   try{
-   const model=await invoke<Model&{geometry?:string}>('blockModel',{state:e.wanted,compact:true})
+   const [raw,biome]=e.wanted.split('\n')
+   const model=await invoke<Model&{geometry?:string}>('blockModel',{state:raw,compact:true})
    if(pool!==this.pool)return
    if(model.invisible){e.status='empty';this.invisible++}
    else{
     if(model.geometry)model.parts=JSON.parse(model.geometry)
     if(!model.parts.length)throw Error('没有可用的静态模型')
-    const asset=await pool.read(e.wanted,model)
+    const asset=await pool.read(raw,model,biome)
     if(pool!==this.pool){pool.release(asset.parts);return}
     e.asset=asset;e.status='ready'
     this.storage+=asset.bytes;this.count++
@@ -207,7 +211,7 @@ export class Decorations{
   const full:Layer[]=[],details:Layer[]=[],waiting:ModLayer[]=[]
   let triangles=0,limited=0
   for(const layer of mods){
-   const e=this.byState.get(layer.state)
+   const e=this.byState.get(modelKey(layer))
    if(e?.status==='empty')continue
    const a=e?.asset
    if(!a||!e){waiting.push({...layer});continue}

@@ -9,7 +9,8 @@ const { fail } = require('./read.cjs');
 const ANY = Symbol('any-key');
 const LONG_ARRAY = Symbol('long-array');
 const palette = { Name: true, Properties: {[ANY]: true} };
-const sections = {Y: true, block_states: {palette, data: LONG_ARRAY}};
+const sections = {Y: true, block_states: {palette, data: LONG_ARRAY},
+  biomes: {palette: true, data: LONG_ARRAY}};
 const chunkSelector = {
   DataVersion: true, Status: true, xPos: true, zPos: true, sections,
   block_entities: {id: true, x: true, y: true, z: true}
@@ -75,7 +76,7 @@ function readNBT(buffer, selector) {
   }
   function tag(type, keep, depth) {
     if (--left < 0 || depth > MAX_DEPTH) fail('NBT_LIMIT', 'NBT 嵌套层级或标签数量过多。');
-    if (keep === LONG_ARRAY && type !== 12) fail('NBT_TYPE', '区段方块数据必须采用 NBT 长整数数组。');
+    if (keep === LONG_ARRAY && type !== 12) fail('NBT_TYPE', '区段索引必须采用 NBT 长整数数组。');
     if (type >= 1 && type <= 6) {
       const at = take(fixed[type]);
       if (!keep) return;

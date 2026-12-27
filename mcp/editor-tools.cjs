@@ -1,4 +1,5 @@
 'use strict'
+const terrain=require('./terrain-schema.cjs')
 const district=require('./district-schema.cjs')
 const integer=(minimum,maximum,description)=>({type:'integer',minimum,maximum,description})
 const text=(maxLength,description)=>({type:'string',minLength:1,maxLength,description})
@@ -56,6 +57,8 @@ const tools=[
  tool('submit_design','提交提案待审','Queue one validated, reversible proposal for the user to review in the editor. This never automatically changes the draft or game save. Poll proposal_status using the returned proposalId.',{...design,title:text(80,'提案名称，向用户说明目的')},['revision','title'],false),
  tool('interpret_district','理解街区规划要求','Use the editor selection or base.area to resolve a neighborhood request and style references locally. Return questions or a spec for human review.',{revision,...district.intent},['revision','prompt']),
  tool('submit_district','提交街区规划要求待审','Offer reviewed planning parameters. The user opens the planner, computes geometry locally and decides whether to accept. No writes.',{revision,spec:district.spec,title:text(80,'街区提案名称')},['revision','spec','title'],false),
+ tool('inspect_terrain','查询地层与群系','Read draft terrain within the current selection. Use map, column, section, biomes or extract.',{revision,...terrain.inspect},['revision']),
+ tool('submit_terrain','提交自然图层待审','Propose data-only terrain parameters for local preview within the current selection. No file paths, writes or auto-application.',{revision,title:text(80,'自然提案名称'),...terrain.parameters},['revision','title','area','spec'],false),
  tool('proposal_status','查询提案结果','Check whether the user reviewed, accepted, partially accepted, declined or invalidated a proposal. After acceptance, read the new revision.',{proposalId:text(64,'submit_design 或 submit_district 返回的提案 ID')},['proposalId'])
 ]
 module.exports={tools}

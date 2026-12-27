@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {Decorations,type Instance,type ModLayer} from './decorations'
+import {Decorations,modelKey,type Instance,type ModLayer} from './decorations'
 import {indexEdges,type EdgeIndex} from './model-edges'
 import {bounds,center,hit,touches,pt,key,limit,initialView,type Item,type Chunk,type World,type View,type Project,type Point,type Bounds} from './model'
 import {invoke,readChunks,$,errorText} from './api'
@@ -93,7 +93,7 @@ export class Viewport{
   this.decorations.onLoaded=definitions=>{
    const names=new Set(definitions.map(d=>d.state))
    for(const t of this.tiles.values()){
-    if(t.models&&t.mods?.some(m=>names.has(m.state)))this.refreshModels.add(t)
+    if(t.models&&t.mods?.some(m=>names.has(modelKey(m))))this.refreshModels.add(t)
    }
    this.invalidate(false,this.refreshModels.size>0)
   }
@@ -200,6 +200,7 @@ export class Viewport{
    const item=items[i]
    if(item.kind!=='terrain'||item.hidden)continue
    const top=terrainHeight(item,x,z)
+   if(!Number.isFinite(top))continue
    if(!this.project.zones.some(b=>hit(b,x,z)&&top>=b.minY&&top<=b.maxY))return top
   }
  }
@@ -302,7 +303,7 @@ export class Viewport{
  private attachModels(t:Tile,dist:number){
   if(!t.mods?.length||t.models||!this.decorations.enabled)return
   t.models=[]
-  this.decorations.request(t.mods.map(m=>m.state),dist)
+  this.decorations.request(t.mods.map(modelKey),dist)
   this.refreshModels.add(t)
   this.refreshSeams(t)
  }
@@ -327,7 +328,7 @@ export class Viewport{
   this.removeModels(t)
   t.models=undefined
   this.refreshSeams(t)
-  this.decorations.release(t.mods!.map(m=>m.state))
+  this.decorations.release(t.mods!.map(modelKey))
  }
  private flushModels(){
   // Bound main-thread uploads per frame, even after many models finish

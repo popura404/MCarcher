@@ -2,6 +2,7 @@ package dev.mapstudio;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.Block;
@@ -115,7 +116,7 @@ abstract class Work {
                         String id = name.substring(0, name.length() - ".progress".length());
                         try {
                             int count = files.readCheckpoint(id, Patch.MAX_ROWS);
-                            if (Files.isRegularFile(dir.resolve(id + ".json"))) ids.add(id + " (" + count + " 格)");
+                            if (Files.isRegularFile(dir.resolve(id + ".json"))) ids.add(id + " (尝试前 " + count + " 项)");
                         } catch (IllegalArgumentException invalid) {
                             // Skip aborted jobs with no attempted changes.
                         }
@@ -138,25 +139,33 @@ abstract class Work {
         private final Iterator<Block> blocks = ForgeRegistries.BLOCKS.iterator();
         private final List<States.Description> result = new ArrayList<>();
         private CompletableFuture<Integer> work;
+        private int observations = 65_536;
+        private int biomeCount;
 
         Catalog(CommandSourceStack sender) { super(sender); }
         @Override String status() { return "读取游戏方块目录，已处理 " + result.size() + " 种。"; }
 
         @Override void advance(long deadline) {
             if (work != null) {
-                if (work.isDone()) finish(true, "已保存 " + work.join() + " 种方块到 config/mapstudio/catalog.json。");
+                if (work.isDone()) finish(true, "已保存 " + work.join() + " 种方块与 " + biomeCount + " 种群系到 config/mapstudio/catalog.json。");
                 return;
             }
             int left = 512;
             do {
                 if (!blocks.hasNext()) {
+                    List<String> biomes = server.registryAccess().registryOrThrow(Registries.BIOME).keySet()
+                            .stream().map(Object::toString).sorted().toList();
+                    biomeCount = biomes.size();
+                    Patch.require(biomeCount > 0 && biomeCount <= Patch.MAX_PALETTE, "群系目录为空或超过 65,536 项。");
                     work = async(() -> {
-                        files.writeCatalog(out -> States.writeCatalog(out, result));
+                        files.writeCatalog(out -> States.writeCatalog(out, result, biomes));
                         return result.size();
                     });
                     return;
                 }
-                result.add(States.describe(blocks.next()));
+                var entry = States.describe(blocks.next(), observations);
+                result.add(entry);
+                observations -= entry.physics().size();
             } while (--left > 0 && System.nanoTime() < deadline);
         }
     }

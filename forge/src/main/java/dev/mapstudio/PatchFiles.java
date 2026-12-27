@@ -169,7 +169,7 @@ record PatchFiles(Path configRoot, Path worldRoot) {
                 require(n >= 0 && n <= max && data.getInt() == ~n, "批次记录损坏，请恢复备份。");
                 count = n;
             }
-            require(count > 0, "该操作未写入任何方块。");
+            require(count > 0, "该操作未写入任何方块或群系。");
             return count;
         }
     }

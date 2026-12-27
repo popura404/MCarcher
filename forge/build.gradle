@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'dev.mapstudio'
-version = '0.1.0'
+version = '0.2.0'
 base.archivesName = 'mapstudio-forge-1.20.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
@@ -66,6 +66,27 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
 tasks.register(mcpQa ? 'verifyMcpPatch' : 'verifySavedTown', Exec) {
     dependsOn 'runGameTestServer'
     commandLine 'node', '--experimental-strip-types', fixture, 'verify'
+}
+
+// Uses the real Forge catalogue and the same runtime classpath as GameTest.
+// The old integration runs separately in the release script. Its registry
+// is never mocked or replaced with a static JAR scan.
+tasks.register('verifyTerrain', Exec) {
+    dependsOn 'prepareRunGameTestServer', 'stageGameTests'
+    if (!mcpQa) mustRunAfter 'verifySavedTown'
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    commandLine 'node', '--experimental-strip-types', 'test/terrain.mjs'
+}
+
+// Use the registered test block and a fresh export directory for each run.
+// The normal town task supplies the exact block catalogue used by the compiler.
+if (!mcpQa) {
+    tasks.register('verifyLinkedBundle', Exec) {
+        dependsOn 'verifySavedTown'
+        mustRunAfter 'verifyTerrain'
+        environment 'JAVA_HOME', System.getProperty('java.home')
+        commandLine 'node', '--experimental-strip-types', 'test/terrain.mjs', '--bundle'
+    }
 }
 
 tasks.named('jar', Jar) {

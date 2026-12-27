@@ -38,16 +38,21 @@ async function assemble(){
  await group('desktop',/^(agent|main|preload|project-file|io-worker)\.cjs$/)
  await group('mcp',/^[a-z-]+\.cjs$/)
  await group('world',/^(?!benchmark)[a-z-]+\.cjs$|^SessionLock\.java$/)
- await group('data',/^blocks-1\.20\.1\.json$/)
- await group('dist',/^(index\.html|session\.cjs|app\.js|[a-z-]+-worker\.js|(app|planning|styles)\.css)$/)
+ await group('data',/^(blocks|biomes)-1\.20\.1\.json$/)
+ await group('dist',/^(index\.html|session\.cjs|app\.js|[a-z-]+-worker\.js|[a-z-]+\.css)$/)
+ await group('dist/terrain-ui',/^recipe\.css$/)
  await group('dist/planning',/^worker\.js$/)
  await group('dist/districts',/^[a-z]+(-near|-street)?\.jpg$/)
  for(const lib of ['three','lucide'])await copy('desktop/node_modules/'+lib+'/LICENSE',path.join(folder,'LICENSE-'+lib+'.txt'))
- await group('docs/examples',/^v0\.[456]-[a-z]+\.(mcs|zip)$/,path.join(folder,'示例'))
+ await group('docs/examples',/^v0\.[4-9]-[a-z0-9-]+\.(mcs|zip|json|png)$/,path.join(folder,'示例'))
  await write(path.join(folder,'使用说明.txt'),'\ufeff'+[
   '方域 MCarcher '+pkg.version+'　适用 Minecraft Java 1.20.1','',
   '双击 MCarcher.exe 启动。移动或复制时保留整个目录。','',
   '按 Ctrl + Shift + O 打开“示例”中的工程，先另存一份再编辑。',
+  'v0.7-mixed.mcs　云脊河湾，选中图层后进入“编辑及重新试算”，可改河道、岸带和林地。',
+  'v0.7-comparison.mcs　左侧为存档原貌，右侧为高度图与地层规则重建。',
+  'v0.7-site.mcs　空白场地。自然环境中可导入 v0.7-heightmap.png、v0.7-wet.png 与 v0.7-recipe.json。',
+  '存档原貌、灰度地形和三维群系使用 v3 工程。含群系的施工包请使用 0.2.0 版 Forge 模组或兼容版本。',
   'v0.6-eastbank.mcs　东港一厂展示版，后期补充厂区细节、绿化和三套配色。',
   'v0.6-river.mcs　原始自动规划方案，v0.6-sparse.mcs 为疏化结果。',
   'v0.6-site.mcs　沿河起点，选区 X -224 到 223，Z -144 到 143，Y -64 到 319。',

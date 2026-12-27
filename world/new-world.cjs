@@ -92,7 +92,10 @@ function stateTable(modBlocks){
       if(!Object.hasOwn(entry.properties,key)||!entry.properties[key].includes(value))
         throw Error('无效的方块属性：'+id+'['+key+'='+value+']');
     }
-    const signature=id+'['+[...props].sort().map(p=>p.join('=')).join(',')+']';
+    const signature=props.size?id+'['+[...props].sort().map(p=>p.join('=')).join(',')+']':id;
+    const physics=entry.physics?.[signature];
+    if(physics?.blockEntity===true)throw Error('独立世界不支持方块实体：'+signature);
+    if(physics?.paintable===false)throw Error('目标目录禁止绘制此状态：'+signature);
     if(!ids.has(signature)){
       const modded=!id.startsWith('minecraft:');
       const name=id.slice(10),mask=modded?null:heightMask(name,props);
@@ -171,6 +174,7 @@ function spawnPoint(at,plan){
 }
 
 function readPatch(patch){
+  const objectInput=typeof patch!=='string'&&!(patch instanceof Uint8Array);
   if(patch instanceof Uint8Array){
     if(patch.byteLength>64*MiB)throw Error('施工包超过 64 MiB');
     try{patch=gunzipSync(patch,{maxOutputLength:64*MiB}).toString('utf8');}
@@ -180,14 +184,36 @@ function readPatch(patch){
     if(Buffer.byteLength(patch)>64*MiB)throw Error('施工包超过 64 MiB');
     try{patch=JSON.parse(patch);}catch{throw Error('施工包 JSON 格式无效');}
   }
-  if(patch?.format!=='mc-map-patch-1'||patch.dataVersion!==3465||patch.dimension!=='minecraft:overworld')
+  const mixed=patch?.format==='mc-map-patch-2';
+  if((!mixed&&patch?.format!=='mc-map-patch-1')||patch.dataVersion!==3465||patch.dimension!=='minecraft:overworld')
     throw Error('需要面向 Java 1.20.1 主世界的平地工程施工包');
-  if(!Array.isArray(patch.changes)||!integer(patch.changes.length,1,500000))throw Error('新世界需要 1 至 50 万处施工方块');
-  if(!Array.isArray(patch.palette)||!integer(patch.palette.length,1,65536))throw Error('施工包调色板无效');
+  if(mixed){
+    if(!Array.isArray(patch.biomeChanges)||!patch.biomeChanges.length||
+       !Array.isArray(patch.biomePalette)||!integer(patch.biomePalette.length,1,65536))
+      throw Error('第二版施工包需要群系变更与有效的群系调色板');
+  }else if('biomePalette' in patch||'biomeChanges' in patch)throw Error('含群系时必须使用第二版施工包');
+  if(!Array.isArray(patch.changes)||!integer(patch.changes.length+(patch.biomeChanges?.length??0),1,500000))
+    throw Error('单包需要 1 至 50 万处方块及群系变更');
+  if(!Array.isArray(patch.palette)||!integer(patch.palette.length,patch.changes.length?1:0,65536))
+    throw Error('施工包调色板无效');
+  if(objectInput&&Buffer.byteLength(JSON.stringify(patch))>64*MiB)throw Error('施工包超过 64 MiB');
   return patch;
 }
 
-function addPatch(patch,{chunks,palette},resolve){
+function biomeTable(modBiomes=[]){
+  if(!Array.isArray(modBiomes)||modBiomes.length>65536||new Set(modBiomes).size!==modBiomes.length)
+    throw Error('群系目录格式无效、重复或超过 65536 项');
+  const biomes=new Set(require('../data/biomes-1.20.1.json'));
+  for(const id of modBiomes){
+    if(typeof id!=='string'||id.length>2048||!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)||
+       id.split(/[:/]/).some(part=>!part||part==='.'||part==='..'))throw Error('无效的群系 ID');
+    if(id.startsWith('minecraft:')&&!biomes.has(id))throw Error('原版群系未注册：'+id);
+    biomes.add(id);
+  }
+  return biomes;
+}
+
+function addPatch(patch,{chunks,palette,biomes},resolve){
   const table=Array.from(patch.palette,resolve),batch=[];
   for(const row of patch.changes){
     if(!Array.isArray(row)||row.length!==5||row[4]!==-1)throw Error('仅接受独立平地工程，请勿导入关联现有存档的施工包');
@@ -206,10 +232,33 @@ function addPatch(patch,{chunks,palette},resolve){
       chunk.modColumns[pos&255]=1;
     }
   }
+  if(patch.biomeChanges){
+    for(const id of patch.biomePalette)if(!biomes.has(id))
+      throw Error('群系未注册，请核对目标整合包的 Forge 群系目录：'+String(id).slice(0,80));
+    for(const row of patch.biomeChanges){
+      if(!Array.isArray(row)||row.length!==5||row[4]!==-1)
+        throw Error('独立世界群系变更的原值必须为 -1');
+      const [qx,qy,qz,next]=row;
+      if(!integer(qx,Math.ceil(-EDGE/4),Math.floor((EDGE-3)/4))||
+         !integer(qz,Math.ceil(-EDGE/4),Math.floor((EDGE-3)/4))||!integer(qy,-16,79))
+        throw Error('群系单元坐标越界');
+      if(!integer(next,0,patch.biomePalette.length-1))throw Error('施工包引用了无效群系索引');
+      const chunk=chunkFor(chunks,qx*4,qz*4);
+      if(chunks.size>MAX_CHUNKS)throw Error('单次独立世界最多支持 8192 个施工区块，请缩小范围');
+      if(chunk.body)throw Error('分区施工包的区块重叠：'+[chunk.cx,chunk.cz]);
+      if(!chunk.edits.size&&!chunk.biomes)batch.push(chunk);
+      chunk.biomes??=new Map();
+      const s=(qy>>2)+4, index=(qy&3)*16+(qz&3)*4+(qx&3);
+      if(!chunk.biomes.has(s))chunk.biomes.set(s,new Array(64));
+      const cells=chunk.biomes.get(s);
+      if(cells[index]!==undefined)throw Error('重复群系单元：'+[qx,qy,qz]);
+      cells[index]=patch.biomePalette[next];
+    }
+  }
   return batch;
 }
 
-function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0,signal}){
+function planWorld({name,ground,spawn,patch,modBlocks,modBiomes,spawnRadius=0,signal}){
   if(typeof name!=='string'||!name.trim()||name.length>128||/[\x00-\x1f\x7f]/.test(name))throw Error('世界名称须为 1 至 128 个可见字符');
   if(!integer(ground,-63,317))throw Error('独立世界地面 Y 须为 -63 到 317，预留基岩层和出生空间');
   if(!integer(spawnRadius,0,12))throw Error('出生点预生成半径须为 0 至 12 个区块');
@@ -223,7 +272,8 @@ function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0,signal}){
     top+=layer.height;
   }
   const chunks=new Map(),baseSize=palette.length;
-  const plan={name:name.trim(),ground,base,palette,layers,chunks,now:Date.now(),changes:0};
+  const plan={name:name.trim(),ground,base,palette,layers,chunks,now:Date.now(),changes:0,
+    biomes:biomeTable(modBiomes),biomeChanges:0};
   const encode=chunkEncoder(plan);
   let compressed=0;
   for(const [index,part] of parts.entries()){
@@ -232,9 +282,11 @@ function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0,signal}){
       throw Error('分区施工包须为 JSON 文本或 gzip 数据');
     const data=readPatch(part);
     const batch=addPatch(data,plan,resolve);
-    plan.changes+=data.changes.length;
+    const biomeCount=data.biomeChanges?.length??0;
+    plan.biomeChanges+=biomeCount;
+    plan.changes+=data.changes.length+biomeCount;
     if(index===0){
-      const [firstX,,firstZ]=data.changes[0];
+      const [firstX,,firstZ]=data.changes[0]??data.biomeChanges[0].map(q=>q*4);
       const {x,y=ground+1,z}=spawn??{x:firstX,z:firstZ};
       if(!inWorld(x)||!inWorld(z)||!integer(y,-64,319))throw Error('出生点超出主世界范围');
       spawn={x,y,z};
@@ -366,7 +418,7 @@ async function writeExclusive(root,plan,prepared,folder,signal){
 }
 
 /**
- * Convert one or more standalone mc-map-patch-1 batches into a fresh Java 1.20.1 save.
+ * Convert one or more standalone patch batches into a fresh Java 1.20.1 save.
  * All changes must have original index -1. No existing world is used as a
  * template. The superflat generator and emitted sections share one layer plan.
  * Run this CPU-heavy encoder in an I/O worker, outside the UI thread.
@@ -380,9 +432,10 @@ async function writeExclusive(root,plan,prepared,folder,signal){
  * @param {number} options.ground Surface grass block Y, inclusive -63..317.
  * @param {{x:number,z:number,y?:number}} [options.spawn] Desired feet location.
  * @param {number} [options.spawnRadius] Optional radius in chunks, 0 through 12.
- * @param {string|{format:string,dimension:string,dataVersion:number,palette:string[],changes:number[][]}|Array<string|Uint8Array>} options.patch Single patch or chunk-disjoint JSON/gzipped JSON batches.
+ * @param {string|{format:string,dimension:string,dataVersion:number,palette:string[],changes:number[][],biomePalette?:string[],biomeChanges?:number[][]}|Array<string|Uint8Array>} options.patch Single patch or chunk-disjoint JSON/gzipped JSON batches.
+ * @param {string[]} [options.modBiomes] Extra biome identifiers from the target registry.
  * @param {Array<{id:string,defaultState:string,blockEntity:boolean,properties:Record<string,string[]>}>} [options.modBlocks] Explicit Forge 1.20.1 registry records. Vanilla entries are ignored.
- * @returns {Promise<{path:string,name:string,ground:number,spawn:{x:number,y:number,z:number},changes:number,chunks:number,regions:number,bytes:number}>}
+ * @returns {Promise<{path:string,name:string,ground:number,spawn:{x:number,y:number,z:number},changes:number,biomeChanges:number,chunks:number,regions:number,bytes:number}>}
  */
 async function createFlatWorld(options){
   options?.signal?.throwIfAborted();
@@ -391,7 +444,7 @@ async function createFlatWorld(options){
   const prepared=prepare(plan,encode);
   const dir=root===undefined?'':await writeExclusive(root,plan,prepared,options.folder,options.signal);
   return {path:dir,name:plan.name,ground:plan.ground,spawn:plan.spawn,changes:plan.changes,
-    chunks:plan.chunks.size,regions:prepared.regions.length,bytes:prepared.bytes};
+    biomeChanges:plan.biomeChanges,chunks:plan.chunks.size,regions:prepared.regions.length,bytes:prepared.bytes};
 }
 
 module.exports={createFlatWorld};

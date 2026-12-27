@@ -14,6 +14,6 @@
     "src/frontage-ui.ts", "src/grade.ts", "src/model-view.ts", "src/model-batches.ts", "src/palette-ui.ts",
     "src/proposal-preview.ts", "src/proposal-ui.ts", "src/render-worker.ts", "src/sample.ts",
     "src/skill-ui.ts", "src/survey.ts", "src/ui.ts", "src/viewport.ts",
-    "src/virtual-list.ts", "src/chunk-ui.ts", "src/selection-ui.ts", "src/planning/**", "src/style-ui/**"
+    "src/virtual-list.ts", "src/chunk-ui.ts", "src/selection-ui.ts", "src/planning/**", "src/style-ui/**", "src/terrain-ui/**"
   ]
 }

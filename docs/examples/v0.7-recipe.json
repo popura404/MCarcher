@@ -1,0 +1,715 @@
+{
+  "format": "mc-terrain-recipe-1",
+  "id": "valley-strata",
+  "name": "河谷 · 表土与三层岩石",
+  "revision": 2,
+  "seed": 1997,
+  "layers": [
+    {
+      "id": "water",
+      "role": "water",
+      "material": [
+        {
+          "state": "minecraft:water[level=0]",
+          "weight": 1
+        }
+      ],
+      "thickness": "base"
+    },
+    {
+      "id": "sample-0",
+      "role": "surface",
+      "material": [
+        {
+          "state": "minecraft:clay",
+          "weight": 576
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 30
+        },
+        {
+          "state": "minecraft:grass_block[snowy=false]",
+          "weight": 2466
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-0-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:clay",
+              "weight": 576
+            }
+          ]
+        },
+        {
+          "id": "sample-0-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:grass_block[snowy=false]",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-0-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 30
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-1",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:dirt",
+          "weight": 3042
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 5
+        }
+      ],
+      "thickness": 2,
+      "rules": [
+        {
+          "id": "sample-1-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:dirt",
+              "weight": 576
+            }
+          ]
+        },
+        {
+          "id": "sample-1-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:dirt",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-1-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-3",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:andesite",
+          "weight": 3042
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 5
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-3-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:andesite",
+              "weight": 576
+            }
+          ]
+        },
+        {
+          "id": "sample-3-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:andesite",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-3-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-4",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:andesite",
+          "weight": 3042
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 3
+        },
+        {
+          "state": "minecraft:grass_block[snowy=false]",
+          "weight": 2
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-4-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:andesite",
+              "weight": 576
+            }
+          ]
+        },
+        {
+          "id": "sample-4-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:andesite",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-4-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 3
+            },
+            {
+              "state": "minecraft:grass_block[snowy=false]",
+              "weight": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-5",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:dirt",
+          "weight": 2
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 3042
+        },
+        {
+          "state": "minecraft:grass_block[snowy=false]",
+          "weight": 3
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-5-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 576
+            }
+          ]
+        },
+        {
+          "id": "sample-5-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-5-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:dirt",
+              "weight": 2
+            },
+            {
+              "state": "minecraft:grass_block[snowy=false]",
+              "weight": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-6",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:dirt",
+          "weight": 5
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 3042
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-6-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 576
+            }
+          ]
+        },
+        {
+          "id": "sample-6-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-6-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:dirt",
+              "weight": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-7",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:andesite",
+          "weight": 2
+        },
+        {
+          "state": "minecraft:dirt",
+          "weight": 3
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 3042
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-7-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 576
+            }
+          ]
+        },
+        {
+          "id": "sample-7-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-7-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:andesite",
+              "weight": 2
+            },
+            {
+              "state": "minecraft:dirt",
+              "weight": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-8",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:andesite",
+          "weight": 5
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 2978
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-8-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 512
+            }
+          ]
+        },
+        {
+          "id": "sample-8-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 2466
+            }
+          ]
+        },
+        {
+          "id": "sample-8-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:andesite",
+              "weight": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-9",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:andesite",
+          "weight": 3
+        },
+        {
+          "state": "minecraft:granite",
+          "weight": 2
+        },
+        {
+          "state": "minecraft:stone",
+          "weight": 2839
+        }
+      ],
+      "thickness": 1,
+      "rules": [
+        {
+          "id": "sample-9-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:stone",
+              "weight": 384
+            }
+          ]
+        },
+        {
+          "id": "sample-9-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:stone",
+              "weight": 2455
+            }
+          ]
+        },
+        {
+          "id": "sample-9-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:andesite",
+              "weight": 3
+            },
+            {
+              "state": "minecraft:granite",
+              "weight": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample-10",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:granite",
+          "weight": 5
+        },
+        {
+          "state": "minecraft:stone",
+          "weight": 2690
+        }
+      ],
+      "thickness": "base",
+      "rules": [
+        {
+          "id": "sample-10-group-0",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              -4096,
+              62.999999999999986
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:stone",
+              "weight": 256
+            }
+          ]
+        },
+        {
+          "id": "sample-10-group-1",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              63,
+              70.99999999999999
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:stone",
+              "weight": 2434
+            }
+          ]
+        },
+        {
+          "id": "sample-10-group-2",
+          "priority": 1,
+          "when": {
+            "elevation": [
+              71,
+              4096
+            ]
+          },
+          "material": [
+            {
+              "state": "minecraft:granite",
+              "weight": 5
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    "minecraft:andesite",
+    "minecraft:clay",
+    "minecraft:dirt",
+    "minecraft:granite",
+    "minecraft:grass_block",
+    "minecraft:stone",
+    "minecraft:water"
+  ]
+}

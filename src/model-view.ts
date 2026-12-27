@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {invoke} from './api'
+import {biomeColor} from './terrain/tint'
 import {colorForBlock} from '../world/colors.cjs'
 type Vector=[number,number,number]
 type Face={texture:string;uv?:[number,number,number,number];rotation?:number;tintindex?:number}
@@ -98,21 +99,21 @@ export function modelColor(state:string,textureName:string){
  const block=/^minecraft:block\/([a-z0-9_]+)$/.exec(textureName)
  return colorForBlock(block?'minecraft:'+block[1]:state)
 }
-// The chunk reader does not expose biome samples. Use the plains palette for
-// biome-dependent tint indices. Untinted faces (flowers, dirt) retain their PNG.
-export function vanillaTint(state:string,index?:number){
+// Preserve literal texture colours on faces without tintindex. The standalone
+// material picker has no map position and uses the plains preview.
+export function vanillaTint(state:string,index?:number,biome?:string){
  if(index===undefined||index<0||!state.startsWith('minecraft:'))return 0xffffff
  const id=state.slice(10).split('[')[0]
  switch(id){
   case 'grass_block':case 'grass':case 'short_grass':case 'tall_grass':case 'fern':
-  case 'large_fern':case 'potted_fern':case 'sugar_cane':return 0x91bd59
-  case 'pink_petals':return index===1?0x91bd59:0xffffff
+  case 'large_fern':case 'potted_fern':case 'sugar_cane':return biome?biomeColor(biome,'grass'):0x91bd59
+  case 'pink_petals':return index===1?biome?biomeColor(biome,'grass'):0x91bd59:0xffffff
   case 'oak_leaves':case 'dark_oak_leaves':case 'jungle_leaves':case 'acacia_leaves':
-  case 'mangrove_leaves':case 'vine':return 0x77ab2f
+  case 'mangrove_leaves':case 'vine':return biome?biomeColor(biome,'foliage'):0x77ab2f
   case 'birch_leaves':return 0x80a755
   case 'spruce_leaves':return 0x619961
   case 'lily_pad':return 0x208030
-  case 'water':case 'bubble_column':case 'water_cauldron':return 0x3f76e4
+  case 'water':case 'bubble_column':case 'water_cauldron':return biome?biomeColor(biome,'water'):0x3f76e4
   case 'attached_pumpkin_stem':case 'attached_melon_stem':return 0xe0c71c
   case 'pumpkin_stem':case 'melon_stem':{
    const age=Number(/\bage=([0-7])\b/.exec(state)?.[1]??0)

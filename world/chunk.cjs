@@ -59,6 +59,37 @@ function unpackBlocks(packed, local, dst) {
   }
 }
 
+// Biome sections use one to six bits per entry, with no cross-word entries.
+// A single-value palette normally has no data array. Treat absent palettes
+// as unknown, never as a default area that is safe for construction.
+function decodeBiomes(y, data) {
+  const palette = data?.palette, packed = data?.data;
+  if (!Array.isArray(palette) || !palette.length || palette.length > 64 ||
+      palette.some(id => typeof id !== 'string' || !ID.test(id) || id.length > 2048)) {
+    fail('BIOME_PALETTE', '区段缺少有效的群系调色板。');
+  }
+  const cells = new Uint8Array(64);
+  if (palette.length > 1 || packed?.length) {
+    const bits = Math.max(1, Math.ceil(Math.log2(palette.length)));
+    const per = Math.floor(64 / bits), mask = (1 << bits) - 1;
+    if (!Buffer.isBuffer(packed) || packed.length !== 8 * Math.ceil(64 / per)) {
+      fail('BIOME_COUNT', '区段群系索引长度与调色板不符。');
+    }
+    for (let i = 0, p = 0; p < packed.length; p += 8) {
+      let hi = packed.readUInt32BE(p), lo = packed.readUInt32BE(p + 4);
+      const end = Math.min(64, i + per);
+      for (; i < end; ++i) {
+        const index = lo & mask;
+        if (index >= palette.length) fail('BIOME_INDEX', '区段引用了不存在的群系索引。');
+        cells[i] = index;
+        lo = (lo >>> bits) | (hi << (32 - bits));
+        hi >>>= bits;
+      }
+    }
+  }
+  return {y, palette, cells};
+}
+
 function decodeChunk(buffer, cx, cz, timestamp, minY, detail = false, compact = false) {
   const nbt = parseChunk(buffer);
   const dataVersion = nbt.DataVersion;
@@ -91,7 +122,10 @@ function decodeChunk(buffer, cx, cz, timestamp, minY, detail = false, compact = 
     }
   }
   const chunk = {cx, cz, dataVersion, timestamp, status, partial, heights, top, colors, palette, blockEntities};
-  if (detail) chunk.sections = [];
+  if (detail) {
+    chunk.sections = [];
+    chunk.biomes = [];
+  }
 
   const sorted = [];
   const ys = new Set();
@@ -99,10 +133,12 @@ function decodeChunk(buffer, cx, cz, timestamp, minY, detail = false, compact = 
     const y = sec?.Y;
     if (!Number.isInteger(y) || y < -128 || y > 127 || ys.has(y)) fail('SECTION_Y', '区段高度无效或重复。');
     ys.add(y);
+    if (detail && sec.biomes !== undefined) chunk.biomes.push(decodeBiomes(y, sec.biomes));
     // Extra light-only sections exist above and below the buildable range.
     if (sec.block_states !== undefined) sorted.push(sec);
   }
   sorted.sort((s, t) => t.Y - s.Y);
+  if (detail) chunk.biomes.sort((s, t) => s.y - t.y);
   let remaining = 256;
   let scratch, previousPalette, previousLocal;
   for (const sec of sorted) {
@@ -183,8 +219,18 @@ function blockAt(chunk, x, y, z) {
   return chunk.palette[sec.blocks[((y & 15) << 8) + ((z & 15) << 4) + (x & 15)]];
 }
 
+function biomeAt(chunk, x, y, z) {
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(z) || !Number.isSafeInteger(y) ||
+      Math.floor(x / 16) !== chunk.cx || Math.floor(z / 16) !== chunk.cz) {
+    fail('COORD_MISMATCH', '群系坐标不在当前区块内。');
+  }
+  if (chunk.partial) return;
+  const sy = Math.floor(y / 16), sec = chunk.biomes?.find(s => s.y === sy);
+  if (sec) return sec.palette[sec.cells[((y & 15) >> 2) * 16 + ((z & 15) >> 2) * 4 + ((x & 15) >> 2)]];
+}
+
 function copyChunk(chunk, detail) {
-  const {sections, ...rest} = chunk;
+  const {sections, biomes, ...rest} = chunk;
   // Return independent buffers so callers can transfer them to renderer
   // processes or workers without accidentally detaching cache entries.
   const out = {
@@ -193,6 +239,14 @@ function copyChunk(chunk, detail) {
     blockEntities:chunk.blockEntities.map(e => ({...e}))
   };
   if (detail && sections) {
+    if (biomes) {
+      const data = new Uint8Array(biomes.length * 64);
+      out.biomes = biomes.map((s, i) => {
+        const cells = data.subarray(i * 64, (i + 1) * 64);
+        cells.set(s.cells);
+        return {y:s.y, palette:s.palette.slice(), cells};
+      });
+    }
     // One caller-owned slab per chunk, never shared with another request.
     // The cache keeps single-state sections as one palette index. Expand
     // only on demand, so a flat stone section does not occupy another 8 KiB.
@@ -206,4 +260,4 @@ function copyChunk(chunk, detail) {
   return out;
 }
 
-module.exports = {decodeChunk, copyChunk, blockAt};
+module.exports = {decodeChunk, copyChunk, blockAt, biomeAt};

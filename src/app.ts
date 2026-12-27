@@ -22,11 +22,13 @@ import {replaceSlot} from './palette'
 import {changedItems,groupRoot,groupItems,groupBounds,copyGroup,updateGroup,removeGroup,detachGroup,itemsBounds} from './assembly'
 import {checkLinkedPlacement,linked,movedFootprint} from './editor-assembly'
 import {validateCatalogData} from './catalog-data'
-import {baseBlocks,loadCatalog,type BlockInfo} from './registry'
+import {baseBlocks,loadCatalog,loadBiomeCatalog,type BlockInfo} from './registry'
+import {projectFormat} from './assembly-data'
 for(const {id} of baseBlocks)materials[id]??=id.slice(10).replaceAll('_',' ')
 import {encodeFile,decodeFile,releaseProject} from './files'
 import type {Verification} from './verify'
 import {saveReviewedPatch,showReview,type Report} from './export-review'
+import {isPatchLimit,type BundleReport} from './patch-size'
 import type {WorldReport} from './compile-worker'
 import {unpackHistory} from './world-batches'
 import {showConflicts} from './conflict-ui'
@@ -36,6 +38,8 @@ import {showFrontage} from './frontage-ui'
 import {showDetour} from './detour-ui'
 import {showGrade} from './grade'
 import {showDistrict} from './district-ui'
+import {showNature} from './terrain-ui/panel'
+import {toolNames as terrainNames,type NatureRequest} from './terrain/plan'
 import {showPlanning} from './planning/panel'
 import {showStyles} from './style-ui/panel'
 import {manageChunks} from './chunk-ui'
@@ -94,6 +98,7 @@ const roadLights:Record<string,string>={lampMaterial:'minecraft:sea_lantern',pol
 const mat=(k:string,label:string,s:string)=>field(label,'<button class="mat" data-do="mat:'+k+'" title="'+esc(s)+'">'+badge(s)+'<span>'+esc(materials[s]||materials[s.split('[')[0]]||s.split(':').pop())+'</span></button>')
 const fmt=(s:string)=>s.replace(/[<>:"/\\|?*]/g,'_').slice(0,75)
 let auto=0,projectSession=1,saving=false,autoRunning=false,legacyFile=false
+let originalFormat:Project['format']|undefined
 async function autosave(){
  if(!dirty||saving)return
  if(autoRunning){auto=window.setTimeout(()=>void autosave(),1000);return}
@@ -145,6 +150,7 @@ function reset(next:Project,w?:World,view?:View,file?:string,models=false){
   selected=rootAt(view.selected)?.id??'';node=Number.isInteger(view.node)?view.node!:0
  }
  legacyFile=!!file&&p.format==='mc-map-studio-1'
+ originalFormat=file?p.format:undefined
  const session=projectSession
  undos.length=redos.length=0;hasFile=!!file;void invoke('setProject',{file:file||null,linked:!!w,sources:next.catalog?.sources||[]}).then(()=>{
   if(session===projectSession&&models&&!vp.decorations.enabled){vp.setDecorations(true);render()}
@@ -275,7 +281,7 @@ function inspector(){
  el.dataset.id=selected
  if(vp.original){el.innerHTML=section('原存档对照','<p>正在查看上次保存退出后的实际方块。设计草稿暂时隐藏。点击下方按钮或按 Q 返回编辑。</p>'+b('original','Eye','返回设计'));return}
  if(tool==='area'&&area){
-  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('街区规划',b('planDistrict','MapPinned','在选区内规划街区')+b('styleManager','Paintbrush','为选区套用风格')+b('inspectDistrict','Footprints','巡检选区内的入口'))
+  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('地形',b('nature','Mountain','自然环境'))+section('街区规划',b('planDistrict','MapPinned','在选区内规划街区')+b('styleManager','Paintbrush','为选区套用风格')+b('inspectDistrict','Footprints','巡检选区内的入口'))
   return
  }
  if(tool==='brush'){
@@ -286,7 +292,7 @@ function inspector(){
   return
  }
  if(!o||tool==='building'||tool==='area'){
-  el.innerHTML=section(tool==='building'?'新建筑':tool==='area'?'选区操作':'工程视图','<p>'+(tool==='building'?'拖出矩形占地，选择仓库、住宅或商铺。单击使用默认尺寸。':tool==='area'?'拖动指定范围，可按 Y 高度保护旧建筑或提取投影。':'选择道路、建筑或投影调整尺寸和材质。')+'</p>'+b('road','Route','绘制道路')+b('building','Building2','新建建筑')+b('area','SquareDashed','框选范围'))+section('工程工具',b('height','Mountain','导入灰度 PNG')+b('import','Boxes','导入建筑投影')+b('goto','LocateFixed','跳转坐标')+(vp.world?b('dimension','Layers2','切换维度'):b('base','Layers2','设置平地高度')))
+  el.innerHTML=section(tool==='building'?'新建筑':tool==='area'?'选区操作':'工程视图','<p>'+(tool==='building'?'拖出矩形占地，选择仓库、住宅或商铺。单击使用默认尺寸。':tool==='area'?'拖动指定范围，可按 Y 高度保护旧建筑或提取投影。':'选择道路、建筑或投影调整尺寸和材质。')+'</p>'+b('road','Route','绘制道路')+b('building','Building2','新建建筑')+b('area','SquareDashed','框选范围'))+section('工程工具',b('nature','Mountain','自然环境')+b('height','Mountain','导入灰度 PNG')+b('import','Boxes','导入建筑投影')+b('goto','LocateFixed','跳转坐标')+(vp.world?b('dimension','Layers2','切换维度'):b('base','Layers2','设置平地高度')))
   return
  }
  let s=section('',btns(icon(objIcon(o))+input('name',o.name,'text','maxlength="80"')+ico('focus','Scan','聚焦')+ico('lock:'+o.id,o.locked?'Lock':'LockOpen',o.locked?'解锁':'锁定'))+'<p class="code">'+(o.kind==='road'?'约 '+lengthOf(o)+' 格 · '+o.points.length+' 个节点':dims(bounds(o)).join(' × ')+' 格')+'</p>')
@@ -305,6 +311,10 @@ function inspector(){
   s+=propertyGroup('道路节点',(o.points.length>121?fx('jump','跳至第几节点',node+1,1,o.points.length):'')+field('节点',select('node',node,Object.fromEntries(o.points.slice(start,end).map((q,i)=>[i+start,'P'+(i+start+1)+' · '+q.x+', '+q.z]))))+pair(fx('px','X',q.x),fx('pz','Z',q.z))+fx('py','标高 Y',q.y,-2048,2047)+pair(b('insert','Plus','插入'),b('removeNode','Minus','移除'))+b('round','Route','转弯圆角')+b('extend','MoveRight','从末端延伸')+b('splitRoad','Scissors','在此拆分道路')+field('同步移动相连路点',check('syncRoads',syncRoads)))
   s+=propertyGroup('路面材料',mat('material','车道',o.material)+mat('sidewalkMaterial','人行道',o.sidewalkMaterial)+mat('markingMaterial','标线',o.markingMaterial))
   if(o.lamps)s+=propertyGroup('路灯材料',mat('lampMaterial','灯头',o.lampMaterial||roadLights.lampMaterial)+mat('poleMaterial','灯杆',o.poleMaterial||roadLights.poleMaterial)+mat('plinthMaterial','底座',o.plinthMaterial||roadLights.plinthMaterial))
+ }else if(o.kind==='terrain'&&o.nature){
+  const n=o.nature
+  s+=propertyGroup('自然环境','<p>'+esc(terrainNames[n.operation]??n.operation)+' · 修订 '+n.revision+'</p><p>'+n.chunks.length+' 个区块 · 种子 '+n.seed+'</p>'+
+   b('natureEdit','RefreshCw','编辑及重新试算')+b('nature','Mountain','在此范围添加图层'))
  }else{
   s+=propertyGroup('位置 · 方块坐标',pair(fx('x','X',o.x),fx('z','Z',o.z))+fx('y',o.kind==='terrain'?'原地面 Y':'基准 Y',o.y,-2048,2047))
   if(o.kind==='building'){
@@ -421,7 +431,7 @@ layer.onpointerdown=e=>{
   if(o?.kind==='road'&&!o.hidden)handle=o.points.findIndex(t=>{const p=screen(t);return Math.hypot(p.x-sx,p.y-sy)<14})
   if(handle>=0){node=handle;render()}
   else{setSelected(hitTest(sx,sy)?.id);o=current()}
-  if(!o||o.locked)type='pan'
+  if(!o||o.locked||o.kind==='terrain'&&o.nature)type='pan'
  }else if(tool==='building'||tool==='area')anchor=q
  drag={sx,sy,button:e.button,start:q,view:{...v()},type,handle,o,moved:false}
  if(type==='brush'){
@@ -723,13 +733,19 @@ async function save(as=false){
  const id=version,sid=projectSession,name=fmt(p.name)
  const hasLinks=p.objects.some(linked)
  if(legacyFile&&hasLinks)as=true
+ const format=projectFormat(p.objects,p.patches)
+ const preserveOriginal=!!originalFormat&&originalFormat!=='mc-map-studio-3'&&format==='mc-map-studio-3'
+ if(preserveOriginal){
+  as=true
+  toast('工程含新版图层，将另存为 v3，保留旧文件')
+ }
  saving=true
  try{
   const bytes=await encodeFile(p,{...savedView(vp),selected,node,models:vp.decorations.enabled})
   if(sid!==projectSession)return false
-  const res=await invoke('project',{bytes,name,as})
+  const res=await invoke('project',{bytes,name,as,preserveOriginal})
   if(!res||sid!==projectSession)return false
-  hasFile=true;legacyFile=!hasLinks
+  hasFile=true;legacyFile=!hasLinks;originalFormat=format
   if(id===version)mark(false)
   toast(id===version?'工程已保存 · '+res:'已保存上一版，仍有新修改')
   return id===version
@@ -759,7 +775,7 @@ async function openExisting(dir?:string,dimension?:string){
 async function verify(){
  const w=vp.world
  if(!w)throw Error('请先关联存档')
- if(!p.patches.some(s=>s.changes.length))throw Error('此工程还没有施工记录')
+ if(!p.patches.some(s=>s.changes.length||s.biomes?.changes.length))throw Error('此工程还没有施工记录')
  const revision=version
  const regions=await invoke('refresh',{serial:w.serial})
  if(revision!==version||w!==vp.world)return
@@ -829,8 +845,8 @@ async function run(data:any):Promise<any>{
      else resolve(d.result)
     }catch(e){reject(e)}
    }
-   const withCatalog=['patch','verify','world'].includes(data.op)||data.op==='capture'&&!data.isolated
-   worker.postMessage({...data,catalog:withCatalog?[...catalog.values()]:undefined,world:w?{dimension:w.dimension,minY:w.minY,maxY:w.maxY}:undefined})
+   const withCatalog=['patch','bundle','verify','world'].includes(data.op)||data.op==='capture'&&!data.isolated
+   worker.postMessage({...data,biomeCatalog:p.catalog?.biomes,catalog:withCatalog?[...catalog.values()]:undefined,world:w?{dimension:w.dimension,minY:w.minY,maxY:w.maxY}:undefined})
   })
  }finally{worker.terminate();busy=false;$('toast').hidden=true}
 }
@@ -867,14 +883,21 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
    throw Error('工程、存档或导出范围已变更，请重新预检')
  }
  const hidden=p.objects.filter(o=>o.hidden).map(o=>o.id)
- const query={op:'patch',items,zones:p.zones,old:p.patches,hidden,single:which==='one',scene:which==='one'?p.objects:undefined,area:areaOnly,inspect:!!w,confirmed}
+ const query={op:'patch',name:p.name,items,zones:p.zones,old:p.patches,hidden,single:which==='one',scene:which==='one'?p.objects:undefined,area:areaOnly,inspect:!!w,confirmed}
  const inspect=async()=>{
   if(w){
    const {serial,name,dimension,dataVersion,minY,maxY}=w
    await invoke('refresh',{serial,expected:{name,dimension,dataVersion,minY,maxY}})
   }
   check()
-  const report=await run(query) as Report|{conflicts:Clashes}
+  let report:Report|BundleReport|{conflicts:Clashes}
+  try{report=await run(query)}
+  catch(e){
+   if(!w||query.op==='bundle'||!isPatchLimit(e))throw e
+   check()
+   query.op='bundle'
+   report=await run(query)
+  }
   check()
   return report
  }
@@ -913,14 +936,14 @@ async function createWorld(only?:Item){
  }
  const modBlocks=r.modIds.map(id=>catalog.get(id)!)
  if(modBlocks.some(b=>!b||b.blockEntity))throw Error('缺少模组方块的 Forge 目录或涉及方块实体')
- const spaces=[...new Set(modBlocks.map(m=>m.id.split(':')[0]))]
- const info='<p>生成 Java 版 1.20.1 超平坦世界。地面 Y = '+p.ground+'，共 '+r.chunks+' 个施工区块，'+r.count.toLocaleString()+' 处操作。</p>'+
+ const spaces=[...new Set([...r.modIds,...r.modBiomes].map(id=>id.split(':')[0]))]
+ const info='<p>生成 Java 版 1.20.1 超平坦世界。地面 Y = '+p.ground+'，共 '+r.chunks+' 个施工区块，'+r.count.toLocaleString()+' 处操作，含 '+r.biomeCount+' 个群系单元。</p>'+
  (r.patches.length>1?'<p>已按区块分为 '+r.patches.length+' 批，将合并到同一个新存档。</p>':'')+
  (only?'<p>仅生成 '+esc(only.name)+' 及其联动构件。保留当前平地工程。</p>':'')+
  field('世界名称',input('worldName',(only?.name??p.name).slice(0,128),'text','maxlength="128"'))+
  pair(fx('x','出生 X',q.x),fx('z','出生 Z',q.z))+
   fx('spawnRadius','出生点预生成半径 · 区块',8,0,12)+
- (spaces.length?'<p class="warn">含 '+modBlocks.length+' 种模组方块，来自 '+esc(spaces.join('、'))+'。请保持与目录相同的模组及依赖版本，缺少模组时打开世界可能丢失方块。</p>'+field('已备齐所需模组',check('modReady',false)):'<p>仅使用原版普通方块，可直接用原版 Java 1.20.1 打开。</p>')+
+ (spaces.length?'<p class="warn">含 '+modBlocks.length+' 种模组方块及 '+r.modBiomes.length+' 种模组群系，来自 '+esc(spaces.join('、'))+'。请保持与目录相同的模组及依赖版本，缺少模组时打开世界可能丢失方块。</p>'+field('已备齐所需模组',check('modReady',false)):'<p>仅使用原版普通方块，可直接用原版 Java 1.20.1 打开。</p>')+
  '<p>出生位置缺少落脚点时会向附近调整。选择游戏的 saves 目录或其他父目录，程序会新建独立文件夹。</p>'
  dialog('生成独立 MC 存档',info,'选择保存位置',async()=>{
   const name=val('worldName'),spawn={x:num('x'),z:num('z')}
@@ -929,7 +952,7 @@ async function createWorld(only?:Item){
   if(version!==rev||busy)throw Error('工程状态有变化，请重新生成')
   busy=true
   try{
-   const out=await invoke('newWorld',{name,spawn,spawnRadius:num('spawnRadius'),ground:p.ground,patch:r.patches,modBlocks:modBlocks.length?modBlocks:undefined})
+   const out=await invoke('newWorld',{name,spawn,spawnRadius:num('spawnRadius'),ground:p.ground,patch:r.patches,modBiomes:r.modBiomes,modBlocks:modBlocks.length?modBlocks:undefined})
    if(!out)return false
    if(only){
     dialog('已生成 MC 存档','<p class="code">'+esc(out.path)+'</p><p>出生位置　'+xy(out.spawn)+'。当前工程未改变。</p>','完成')
@@ -978,7 +1001,8 @@ async function importData(kind:string){
  }
  const names=Object.fromEntries(Object.entries(nextMaterials).filter(([id,label])=>stockMaterials[id]!==label))
  const sources=[...new Set([...(p.catalog?.sources||[]),...(f.source?[f.source as string]:[])])]
- const config={blocks:[...nextCatalog.values()],names,hints,sources,terms,aliases:[...aliases]}
+ const biomes=kind==='catalog'?loadBiomeCatalog(data):p.catalog?.biomes
+ const config={blocks:[...nextCatalog.values()],names,hints,sources,terms,aliases:[...aliases],...(biomes?{biomes}:{})}
  validateCatalogData(config)
  Object.assign(materials,nextMaterials)
  catalog=nextCatalog
@@ -1181,6 +1205,17 @@ async function act(command:string){
    })
   }
   case 'agent':return agent.open()
+  case 'nature':case 'natureEdit':{
+   if(drag||draft.length)throw Error('请先完成当前绘制')
+   const revision=version,selection=area
+   const layer=o?.kind==='terrain'&&o.nature?o:undefined
+   const initial=cmd==='natureEdit'&&layer?{request:{area:layer.nature!.area,spec:layer.nature!.parameters as NatureRequest['spec'],name:layer.name,replaceId:layer.id}}:undefined
+   return showNature(vp,selection??layer?.nature?.area,centerPoint(),()=>revision===version&&selection===area,(next,item)=>{
+    commit(next,(initial?'重算':'添加')+item.name,item.id)
+    tab='objects';node=0;switchTool('select')
+    if(!initial)vp.focus(bounds(item))
+   },initial)
+  }
   case 'styleManager':{
    if(drag||draft.length)throw Error('请先完成当前绘制，再管理工程风格')
    return showStyles(vp,()=>({project:p,selection:area,id:selected,version}),commit)
@@ -1329,6 +1364,12 @@ async function act(command:string){
   return
  }
  if(cmd==='copy'){
+  if(o.kind==='terrain'&&o.nature){
+   const revision=version
+   return showNature(vp,bounds(o),centerPoint(),()=>revision===version,(next,item)=>{
+    commit(next,'复制 '+o.name,item.id);switchTool('select');vp.focus(bounds(item))
+   },{request:{area:bounds(o),spec:{kind:'snapshot',bounds:bounds(o),offset:{x:4,y:0,z:4},copyBiomes:true,lossless:true},name:o.name+' · 副本'}})
+  }
   const copies=copyGroup(p,o)
   checkLinkedPlacement(p,copies,vp.world)
   tab='objects';node=0;tool='select';area=undefined;draft=[];anchor=undefined

@@ -1,0 +1,152 @@
+/* The recipe editor is an independent modal above the current terrain form. */
+#terrainRecipe[open]{
+ display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;
+ width:min(1240px,96vw);height:min(820px,95vh);max-height:96vh;
+ --gap:14px;--panel:#1b1f26
+}
+#terrainRecipe{
+ & h2,& h3{display:flex;align-items:center;gap:9px;margin:0;white-space:nowrap}
+ & h2 .icon{width:20px;height:20px;color:var(--a)}
+ & small{font-size:12px;color:var(--dim);line-height:1.45}
+ & p{margin:6px;line-height:1.55}
+ & input:invalid{border-color:var(--warn)}
+ & input[readonly]{color:var(--dim);background:#181e25}
+ & input[type=number]{padding:0 5px}
+ & button{min-width:0}
+ & button:has(svg:only-child){min-width:26px}
+ & .scroll{overscroll-behavior:contain;overflow-anchor:none}
+ & .field+.field{margin-top:0}
+ & .reRow,& .reHead,& .reFoot,& .reThickness,& .reOrigin{display:flex;align-items:center;min-width:0;gap:8px}
+ & .reRow>small,& .reRow>h3,& .reRow>b{white-space:nowrap}
+ & .reRow>small:first-child,& .reRow>h3:first-child,& .reRow>b:first-child{margin-right:auto}
+ & .reSmall{padding:0;width:28px;height:28px;color:#c1cad6;flex:none}
+ & .reLink{font-size:12px;color:var(--a);padding:0 6px;height:28px}
+ & .reLink svg{width:14px;height:14px}
+ & .reSub{border-top:1px solid var(--line);padding-top:12px;margin:14px 0 8px}
+ & .reSub select{max-width:44%}
+ & .reHead,& .reFoot{padding:11px 16px;gap:11px}
+ & .reHead{border-bottom:1px solid var(--line)}
+ & .reHead>.field:first-of-type{margin-left:10px;width:30%}
+ & [data-part=version]{font:12px var(--nums);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+ & .reBody{display:grid;grid-template-columns:20% minmax(0,1fr) minmax(296px,30%);min-height:0}
+ & .reRail,& .rePicker{background:var(--panel);min-height:0;min-width:0}
+ & .reRail{padding:9px 8px 18px;border-right:1px solid var(--line)}
+ & .reRail .reRow{margin:0 3px 6px 6px}
+ & .reRail .reSub{margin-top:13px;padding-top:10px}
+ & .reRail h3{color:#c3cad4}
+ & .reLayer,& .reMaterial>button:first-child{
+  display:flex;justify-content:flex-start;align-items:center;text-align:left;width:100%;height:auto;padding:8px;gap:10px
+ }
+ & .reLayer{margin:1px 0;min-height:46px;border-left:2px solid transparent}
+ & .reLayer.on{border-color:var(--a)}
+ & .reLayer.reOff{color:var(--dim)}
+ & .reLayer.reOff .reStrip{opacity:.5}
+ & .reLayer>span:nth-child(2),& .reMaterial>button>span{min-width:0;flex:1}
+ & .reLayer b,& .reMaterial b,& .reLayer small,& .reMaterial small{
+  display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.42
+ }
+ & .reLayer>span small,& .reMaterial>button small{font:12px/1.4 var(--nums)}
+ & .reLayer>small{font-size:11px;max-width:36%}
+ & .reStrip{display:flex;flex-direction:column;height:29px;width:17px;flex:none;overflow:hidden;border-radius:3px}
+ & .reStrip .swatch{flex:1;width:100%;height:auto;border-radius:0}
+ & .reEditor{padding:var(--gap) calc(var(--gap) + 2px) 20px;min-width:0}
+ & .reTitle h3{margin-right:4px}
+ & .reTitle>.field,& .reRule .reRow>.field{flex:1}
+ & .reTitle input[type=text],& .reRule input[type=text]{font:13px var(--nums)}
+ & .reTitle,& .reRule>.reRow{gap:5px}
+ & .reCheck{display:flex;align-items:center;gap:2px;white-space:nowrap;color:#c3cad4;font-size:12px}
+ & .reSetup{display:grid;grid-template-columns:minmax(106px,.9fr) minmax(0,2fr);gap:13px;margin:12px 0}
+ & .reThickness{gap:6px;font-size:12px;color:var(--dim)}
+ & .reThickness .field{flex:1;min-width:127px}
+ & .reThickness input{flex:1;max-width:76px}
+ & .reRules{margin:12px 0}
+ & .reRule{background:var(--panel);padding:10px 12px;border-radius:5px}
+ & .reRuleGrid,& .reProbe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 14px;margin:9px 0}
+ & .reWeights{margin:3px 0}
+ & .reMaterial{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 74px 52px 28px;gap:6px;margin-top:4px}
+ & .reMaterial>button:first-child{padding:6px 8px}
+ & .reMaterial .swatch{width:23px;height:23px}
+ & .reMaterial [data-share]{font:12px var(--nums);text-align:right}
+ & .reHint small{white-space:normal}
+ & .reConditions{display:grid;gap:7px}
+ & .reCondition{display:flex;align-items:center;gap:8px;color:#c3cad4;font-size:12px}
+ & .reCondition>span:first-child{width:72px;flex:none}
+ & .reCondition input{max-width:none;flex:1}
+ & .reExt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ & .reExt .reRow{grid-column:1/-1}
+ & .reSample{margin-top:15px;border-top:1px solid var(--line);padding-top:12px}
+ & .reSample summary{color:var(--a);cursor:pointer;padding:4px 0}
+ & .reSample>.field{margin:8px 0}
+ & .reSample>.field span,& .reProbe .field span{min-width:38px}
+ & .reSampleLine{display:grid;align-items:center;grid-template-columns:16px 36px 92px 1fr minmax(0,.85fr);gap:6px;min-height:26px;font-size:12px}
+ & .reSampleLine small,& .reSampleLine span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ & [data-part=example]{padding:5px 0}
+ & .rePicker{
+  display:grid;grid-template-rows:minmax(166px,1fr) minmax(240px,1.4fr) auto;
+  border-left:1px solid var(--line)
+ }
+ & .reBrowser{
+  display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;
+  padding:10px var(--gap) 6px;gap:5px;border-bottom:1px solid var(--line)
+ }
+ & .reBrowser>.reRow:first-child{min-height:25px}
+ & .reSearch{display:grid;grid-template-columns:minmax(0,1fr) 36%;gap:6px;margin-bottom:2px}
+ & .reSearch select,& .reSearch input{font-size:12px;padding:0 6px}
+ & [data-part=results] button{width:100%;justify-content:flex-start;padding:0 6px;height:31px;gap:7px}
+ & [data-part=results] span,& [data-part=results] small{overflow:hidden;text-overflow:ellipsis}
+ & [data-part=results] span{min-width:28%;text-align:left}
+ & [data-part=results] small{font:11px var(--nums);margin-left:auto}
+ & [data-part=results] em{font-style:normal;font-size:11px;color:var(--warn);margin-left:5px}
+ & .rePages{gap:1px}
+ & .rePages .reSmall{height:23px}
+ & .reRegistry{padding:11px var(--gap) 6px}
+ & [data-part=model]{
+  height:clamp(102px,15vh,148px);position:relative;border-radius:5px;overflow:hidden;
+  background:radial-gradient(ellipse at center,#273642,var(--bg));border:1px solid var(--line)
+ }
+ & [data-part=model] canvas{display:block;width:100%;height:100%;cursor:grab}
+ & [data-part=model] canvas:active{cursor:grabbing}
+ & [data-part=modelStatus]{
+  position:absolute;left:5px;bottom:4px;pointer-events:none;font-size:11px;
+  background:#0d141ccc;padding:1px 4px;border-radius:3px
+ }
+ & #measureBlock{top:4px;left:4px;font-size:11px;height:22px;padding:0 5px}
+ & #modelExtent{top:4px;right:4px}
+ & .reState{margin-top:9px}
+ & [data-field=blockState]{font:12px var(--nums)}
+ & [data-part=properties]{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:5px}
+ & [data-part=properties]:not(:empty){margin-top:7px}
+ & [data-part=properties] .field>span,& .reOrigin b{max-width:46%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ & [data-part=properties] select{padding:0 4px;height:27px}
+ & .reOrigin{justify-content:space-between;margin:9px 0 6px}
+ & .reOrigin small{font-size:11px}
+ & .reFacts{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;color:#c3cad4;font-size:12px;padding-bottom:3px}
+ & .reFacts span{display:flex;align-items:center;justify-content:space-between}
+ & .reFacts b{font-weight:500}
+ & .reFacts .ok{color:var(--ok)}
+ & .reWrite{padding:9px var(--gap);border-top:1px solid var(--line)}
+ & .reWrite button{flex:1}
+ & .reFoot{border-top:1px solid var(--line);gap:8px}
+ & [data-part=notice]{font-size:12px;flex:1;line-height:1.5;overflow:auto;max-height:40px;user-select:text;overflow-wrap:anywhere}
+ & [data-part=notice]:not(.warn){color:var(--dim)}
+ & .reJSON{display:grid;grid-template-rows:auto minmax(0,1fr);padding:12px 16px 16px;gap:8px}
+ & .reJSON textarea{height:100%;resize:none;font:13px/1.55 var(--nums);user-select:text}
+}
+@media(max-width:1120px),(max-height:700px){
+ #terrainRecipe[open]{--gap:10px;max-height:97vh;height:96vh}
+ #terrainRecipe{
+  & .reHead,& .reFoot{padding:8px 12px;gap:7px}
+  & .reLayer{gap:7px;padding:5px 6px;min-height:43px}
+  & .reTitle,& .reRule>.reRow{gap:3px}
+  & .reSetup{gap:8px;grid-template-columns:110px minmax(0,1fr)}
+  & .reThickness .field{min-width:116px}
+  & .reThickness select,& .reSetup select{padding:0 4px}
+  & .reThickness{gap:4px}
+  & .reRegistry{padding-top:7px}
+  & .rePicker{grid-template-rows:minmax(163px,1fr) minmax(236px,1.5fr) auto}
+  & [data-part=model]{height:92px}
+  & .reRuleGrid,& .reProbe{gap:7px}
+  & .reRule{padding:8px}
+  & .reFacts{gap:2px 16px}
+ }
+}

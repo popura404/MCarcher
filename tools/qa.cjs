@@ -51,7 +51,9 @@ async function main(){
    const f=loc(section+' [data-field="'+k+'"]')
    await f.fill(String(value));await f.press('Tab')
   }
-  const shot=async name=>page.screenshot({path:path.join(output,name+'.png'),scale:'css'})
+  // A packaged window can be on a HiDPI display. Keep the compositor's
+  // native size there instead of requesting a second scaled capture.
+  const shot=async name=>page.screenshot({path:path.join(output,name+'.png'),scale:packaged?'device':'css'})
   const settle=async()=>{
    await page.waitForTimeout(220)
    await page.waitForFunction(()=>document.querySelector('#status').innerText.includes('已缓存'),undefined,{timeout:40000})
@@ -71,6 +73,10 @@ async function main(){
   if(mode){
    if(packaged)assert.equal(await loc('#name').textContent(),'东港一厂 · 河畔生活区')
    assert.deepEqual(errors,[]);return
+  }
+  if(process.argv.includes('--brush-bench'))return await require('./brush-bench.cjs')({a,page,loc,action,shot,output,errors})
+  for(const name of ['terrain-samples','terrain','biomes','bundle']){
+   if(process.argv.includes('--'+name))return await require('./terrain-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force,name})
   }
   if(process.argv.includes('--ai-planning'))return await require('./ai-planning-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--styles'))return await require('./styles-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})

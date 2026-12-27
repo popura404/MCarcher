@@ -2,21 +2,20 @@ import type {Coord} from '../../world/index.cjs'
 import {AIR,canonicalState} from '../../engine/index.ts'
 import {isAir} from '../../engine/states.ts'
 import type {SamplingContext} from '../agent-sample'
-import {bounds,hit,terrainHeight,type Bounds,type Chunk} from '../model'
+import {bounds,hit,key,terrainHeight,type Bounds,type Chunk} from '../model'
 import {districtEntries} from '../district-audit'
-import {blockIndex} from '../registry'
+import {materialResolver,waterloggedProperty,type MaterialResolver} from '../terrain/properties'
+import {supportsTerrain,inspectFoundation} from '../terrain/foundation'
+import {createGrid} from '../terrain/grid'
+import {natureColumn,tiles} from '../terrain/store'
 import {maxEarthwork,supportLayers} from './roads-site'
 import type {DistrictSpec,GroundCell,PlanIssue,PlanOptions,Survey,SurveyStats} from './types'
 
 const outside:GroundCell={y:null,water:false,buffer:false,blocked:'超出规划选区'}
-const soil=/^minecraft:(grass_block|dirt|rooted_dirt|coarse_dirt|podzol|mycelium|stone|deepslate|tuff|gravel|clay|sand|red_sand|sandstone|red_sandstone|granite|diorite|andesite|mud|calcite|moss_block|snow_block|terracotta|[a-z_]+_terracotta|netherrack|end_stone|bedrock)$/
-// Accept solid hardscapes only on authored heightfields. The same materials
-// in a save may be part of someone's construction and remain off limits.
-const paving=/^minecraft:(smooth_stone|(?:mossy_)?cobblestone|(?:mossy_)?stone_bricks|bricks|blackstone|cobbled_deepslate|polished_(?:diorite|andesite|granite)|[a-z_]+_concrete)$/
 const soft=/^minecraft:(grass|short_grass|tall_grass|fern|large_fern|dead_bush|snow|dandelion|poppy|oxeye_daisy|cornflower|azure_bluet)$/
 const wet=/^minecraft:(water|kelp|kelp_plant|seagrass|tall_seagrass|bubble_column|ice|frosted_ice)$/
 const id=(state:string)=>state.split('[',1)[0]
-const water=(state:string)=>wet.test(id(state))||state.includes('waterlogged=true')
+const water=(state:string)=>wet.test(id(state))||waterloggedProperty.test(state)
 const missing=(blocked:string):GroundCell=>({y:null,water:false,buffer:false,blocked})
 // A cut on one side can coincide with the maximum uniform fill needed on
 // the other. Require intact support below the final bottom of that footing.
@@ -30,11 +29,10 @@ function usable(chunk:Chunk,cx:number,cz:number){
 
 // Read the column itself. A height map alone cannot distinguish a shallow
 // plant from a roof, an empty column or a foundation over a cave.
-function columns(chunk:Chunk,low:number,high:number){
+function columns(chunk:Chunk,low:number,high:number,resolve:MaterialResolver){
  const sections=new Map(chunk.sections!.map(s=>[s.y,s.blocks]))
  const entities=new Set((chunk.blockEntities??[]).map(p=>(p.z&15)*16+(p.x&15)))
- const registry=blockIndex()
- const natural=chunk.palette.map(s=>typeof s==='string'&&soil.test(id(s))&&registry.has(id(s))&&!water(s))
+ const natural=chunk.palette.map(s=>typeof s==='string'&&supportsTerrain(resolve(s)))
  return (column:number,scanTo=high):GroundCell=>{
   const at=(y:number)=>sections.get(y>>4)?.[(y&15)*256+column]??0
   let y=chunk.heights[column],state=chunk.palette[at(y)]
@@ -108,16 +106,34 @@ export async function surveySite(ctx:SamplingContext,spec:DistrictSpec,options:P
   for(let z=top;z<=bottom;z++)for(let x=left;x<=right;x++)fn(x,z,index(x,z))
  }
  const nearby=ctx.index.query(padded(Math.max(4,waterBuffer)))
+ const resolve=materialResolver(catalog?.blocks)
+ // Mark sparse edited columns only. A biome change, or an empty margin of
+ // a brush's selection, must not invalidate the old ground under it.
+ const affected=new Uint8Array(cells.length)
+ for(const o of nearby)if(o.kind==='terrain'&&o.nature&&!o.hidden){
+  for(const {cx,cz,columns:data} of tiles(o.nature,window)){
+   for(let i=0;i<256;i++)if(data[i]!==data[i+1]){
+    const x=cx*16+(i&15),z=cz*16+(i>>4)
+    if(hit(window,x,z))affected[index(x,z)]=1
+   }
+  }
+ }
+ const sources=world?new Map<string,Chunk>():undefined
+ const grid=affected.includes(1)?createGrid({...project,objects:nearby.filter(o=>o.kind==='terrain')},
+  window,sources,{minY:low,maxY:high}):undefined
+ function measure(x:number,z:number,i:number,base:GroundCell){
+  cells[i]=grid&&affected[i]?inspectFoundation(grid,x,z,base,resolve,probeDepth,supportLayers):base
+ }
  // Deep heightfield cuts can expose levels below the usual six-layer
  // road probe. Read those columns before releasing their source chunks.
  let scanTo:Int16Array|undefined
- if(world)for(const o of nearby)if(o.kind==='terrain'&&!o.hidden){
+ if(world)for(const o of nearby)if(o.kind==='terrain'&&!o.hidden&&!o.nature){
   const limit=Math.max(low,Math.min(o.min-probeDepth,o.y-1))
   const floors=scanTo??=new Int16Array(cells.length).fill(high)
   visit(bounds(o),(_x,_z,i)=>{floors[i]=Math.min(floors[i],limit)})
  }
  if(!world){
-  visit(window,(_x,_z,i)=>{cells[i]={y:ground,supportY:low,water:false,buffer:false}})
+  visit(window,(x,z,i)=>measure(x,z,i,{y:ground,supportY:low,water:false,buffer:false}))
   onProgress?.('读取平地',1,1)
  }else{
   const coords:Coord[]=[]
@@ -142,8 +158,10 @@ export async function surveySite(ctx:SamplingContext,spec:DistrictSpec,options:P
     }
     const chunk=patches.length?structuredClone(raw):raw
     if(chunk!==raw)ctx.restore(chunk)
-    const read=columns(chunk,low,high)
-    visit(rect,(x,z,i)=>{cells[i]=read((z&15)*16+(x&15),scanTo?.[i])})
+    const read=columns(chunk,low,high,resolve)
+    if(grid)sources!.set(key(cx,cz),chunk)
+    visit(rect,(x,z,i)=>measure(x,z,i,read((z&15)*16+(x&15),scanTo?.[i])))
+    if(grid)sources!.delete(key(cx,cz))
    }
    onProgress?.('精读地形',start+group.length,coords.length)
   }
@@ -164,12 +182,12 @@ export async function surveySite(ctx:SamplingContext,spec:DistrictSpec,options:P
   visit(b,(_x,_z,i)=>{protectedCells[i]=1})
  }
  for(const o of nearby){
-  if(o.kind!=='terrain'||o.hidden)continue
+  if(o.kind!=='terrain'||o.hidden||o.nature)continue
   const material=canonicalState(o.material),wetSurface=water(material)
-  const solid=blockIndex().has(id(material))&&(soil.test(id(material))||paving.test(id(material)))
+  const solid=supportsTerrain(resolve(material),true)
   visit(bounds(o),(x,z,i)=>{
    const c=cells[i]
-   if(c.y===null||protectedCells[i]||c.water)return
+   if(affected[i]||c.y===null||protectedCells[i]||c.water)return
    const y=terrainHeight(o,x,z),bottom=Math.min(y,o.y),end=Math.max(y,o.y,o.water?o.sea:o.min)
    // Match the exact vertical interval emitted by model.design. A layer
    // wholly below the surface can still hollow out the supporting soil.
@@ -197,7 +215,10 @@ export async function surveySite(ctx:SamplingContext,spec:DistrictSpec,options:P
  for(const o of nearby){
   if(o.kind==='road'||o.kind==='terrain'&&!keep.has(o.id)&&!o.locked)continue
   const reason=o.locked?'锁定对象':o.hidden?'隐藏对象':'保留对象'
-  visit(bounds(o),(_x,_z,i)=>{cells[i].blocked??=reason+'「'+o.name+'」'})
+  visit(bounds(o),(x,z,i)=>{
+   if(o.kind==='terrain'&&o.nature&&!natureColumn(o,x,z))return
+   cells[i].blocked??=reason+'「'+o.name+'」'
+  })
   if(o.kind==='building')for(const {door,outside:entry} of districtEntries(o)){
    const dx=entry.x-door.x,dz=entry.z-door.z
    for(let k=1;k<=4;k++){

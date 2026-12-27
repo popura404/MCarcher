@@ -11,8 +11,8 @@ async function fingerprint(raw:Raw){
  if(!raw||'error' in raw)return 'unknown'
  const {cx,cz,status,partial,dataVersion,palette,blockEntities,sections}=raw
  if(!sections)return 'incomplete'
- const header=new TextEncoder().encode(JSON.stringify([cx,cz,status,partial,dataVersion,palette,blockEntities,sections.map(s=>s.y)]))
- const arrays=[raw.heights,raw.top,...sections.map(s=>s.blocks)]
+ const header=new TextEncoder().encode(JSON.stringify([cx,cz,status,partial,dataVersion,palette,blockEntities,sections.map(s=>s.y),raw.biomes?.map(b=>[b.y,b.palette])]))
+ const arrays=[raw.heights,raw.top,...sections.map(s=>s.blocks),...(raw.biomes??[]).map(b=>b.cells)]
  if(arrays.some(a=>!a||!ArrayBuffer.isView(a)))return 'invalid'
  const bytes=new Uint8Array(header.length+arrays.reduce((n,a)=>n+a.byteLength,0))
  bytes.set(header)

@@ -5,10 +5,12 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
@@ -113,6 +115,20 @@ public final class StudioGameTests {
             rejected(h, () -> States.parse(state));
         BlockState stair = States.parse("minecraft:oak_stairs[waterlogged=true,facing=east,half=top]");
         check(h, States.parse(States.name(stair)) == stair, "state property round trip");
+        var header = HEADER.replace(Patch.FORMAT, Patch.BIOME_FORMAT)
+                + "[[0,0,0,1,0]],\"biomePalette\":[\"minecraft:river\",\"minecraft:plains\"],\"biomeChanges\":";
+        var v2 = parse(header + "[[0,0,0,1,0],[-1,-1,-1,1,0]]}");
+        check(h, v2.rows().length == 3 && v2.rows()[0].biome() && v2.rows()[0].x() == -4
+                && v2.rows()[0].y() == -4 && !v2.rows()[1].biome() && v2.rows()[2].biome(),
+                "mixed cell sort order / negative quart conversion");
+        for (String body : List.of("[]", "[[0,0,0,0,0],[0,0,0,1,1]]", "[[0,0,0,0,-1]]",
+                "[[0,0,0,-1,1]]", "[[0,0,0,2,0]]", "[[0,0,0,0,2]]", "[[0,-513,0,0,1]]",
+                "[[0,512,0,0,1]]", "[[7499996,0,0,0,1]]", "[[0,0,-7499996,0,1]]",
+                "[[1073741824,0,0,0,1]]", "[[0.1,0,0,0,1]]", "[[0,0,0,1,1]],\"biomePalette\":[]")) {
+            rejected(h, () -> parse(header + body + "}"));
+        }
+        rejected(h, () -> parse(header.replace(Patch.BIOME_FORMAT, Patch.FORMAT) + "[[0,0,0,1,0]]}"));
+        rejected(h, () -> parse(HEADER.replace(Patch.FORMAT, Patch.BIOME_FORMAT) + "[[0,0,0,1,0]]}"));
         h.succeed();
     }
 
@@ -160,11 +176,44 @@ public final class StudioGameTests {
         section.put("block_states", states);
         sections.add(section);
         root.put("sections", sections);
-        var read = new ChunkAccess.DiskChunk(key, root);
+        var registry = h.getLevel().registryAccess().registryOrThrow(Registries.BIOME);
+        var read = new ChunkAccess.DiskChunk(key, root, registry);
         check(h, read.sample(target).state().is(Blocks.STONE), "5-bit index at negative coordinates");
         check(h, read.sample(target.west()).state().isAir(), "not shifting adjacent values");
+        rejected(h, () -> read.biome(target));
+        var names = registry.keySet().stream().sorted().toList();
+        CompoundTag biome = new CompoundTag();
+        section.put("biomes", biome);
+        for (int size : new int[]{1, 2, 3, 4, 5, 9, 17, 33, 64}) {
+            ListTag ids = new ListTag();
+            for (int i = 0; i < size; i++) ids.add(StringTag.valueOf(names.get(i).toString()));
+            biome.put("palette", ids);
+            int width = Math.max(1, 32 - Integer.numberOfLeadingZeros(size - 1)), per = 64 / width;
+            if (size > 1) {
+                long[] words = new long[(64 + per - 1) / per];
+                for (int i = 0; i < 64; i++) words[i / per] |= ((long) (i % size)) << ((i % per) * width);
+                biome.putLongArray("data", words);
+            }
+            var sample = new ChunkAccess.DiskChunk(key, root, registry);
+            for (int i = 0; i < 64; i++) {
+                var p = new BlockPos(-13 + 4*(i & 3), -61 + 4*(i >> 4), -13 + 4*((i >> 2) & 3));
+                check(h, sample.biome(p).equals(names.get(i % size)), "wrong " + width + "-bit biome at " + p);
+            }
+        }
+        biome.putLongArray("data", new long[1]);
+        rejected(h, () -> new ChunkAccess.DiskChunk(key, root, registry));
+        ListTag three = new ListTag();
+        for (String id : List.of("minecraft:river", "minecraft:plains", "minecraft:desert"))
+            three.add(StringTag.valueOf(id));
+        biome.put("palette", three);
+        biome.putLongArray("data", new long[]{0, 3L << 62});
+        rejected(h, () -> new ChunkAccess.DiskChunk(key, root, registry));
+        biome.putLongArray("data", new long[]{0, 0});
+        three.set(2, StringTag.valueOf("test:unregistered"));
+        rejected(h, () -> new ChunkAccess.DiskChunk(key, root, registry));
+        section.remove("biomes");
         root.putString("Status", "minecraft:biomes");
-        rejected(h, () -> new ChunkAccess.DiskChunk(key, root));
+        rejected(h, () -> new ChunkAccess.DiskChunk(key, root, registry));
         h.succeed();
     }
 
@@ -203,6 +252,8 @@ public final class StudioGameTests {
                 check(h, Files.exists(file) && Files.getLastModifiedTime(file).toMillis() > old, "awaiting catalog");
                 var root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
                 check(h, "mc-map-catalog-1".equals(root.get("format").getAsString()), "catalog schema");
+                check(h, root.getAsJsonArray("biomes").asList().stream()
+                        .anyMatch(v -> "minecraft:river".equals(v.getAsString())), "missing river biome");
                 var list = root.getAsJsonArray("blocks");
                 check(h, list.size() > 500, "catalog contains registered blocks");
                 int found = 0;
@@ -212,7 +263,15 @@ public final class StudioGameTests {
                     if (id.equals("minecraft:chest") && b.get("blockEntity").getAsBoolean()) found++;
                     if (id.equals("minecraft:oak_stairs") && b.getAsJsonObject("properties").get("facing").isJsonArray()) found++;
                     if (id.equals(BEAM) && b.getAsJsonObject("properties").getAsJsonArray("axis").size() == 3
-                            && (BEAM + "[axis=y]").equals(b.get("defaultState").getAsString())) found++;
+                            && (BEAM + "[axis=y]").equals(b.get("defaultState").getAsString())) {
+                        var physics = b.getAsJsonObject("physics");
+                        for (String axis : List.of("x", "y", "z")) {
+                            var props = physics.getAsJsonObject(BEAM + "[axis=" + axis + "]");
+                            check(h, props.get("support").getAsBoolean() && props.get("paintable").getAsBoolean()
+                                    && !props.get("walkThrough").getAsBoolean(), "beam physics " + axis);
+                        }
+                        found++;
+                    }
                     check(h, States.name(States.parse(b.get("defaultState").getAsString()))
                             .equals(b.get("defaultState").getAsString()), id + " catalog round trip");
                 }

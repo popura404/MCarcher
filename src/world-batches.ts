@@ -1,6 +1,8 @@
 import {design,key,type Bounds,type Item,type Zone,type HistoryPatch} from './model'
 import {within} from './baseline'
 
+import {emitBiomes,overlapsCell} from './terrain/store'
+
 type Load={cx:number,cz:number,writes:number}
 
 // Count actual writes, including overwrites, without storing every coordinate.
@@ -8,9 +10,9 @@ export function worldBatches(items:Item[],zones:Zone[],area?:Bounds,signal?:Abor
  const loads=new Map<string,Load>()
  let last:Load|undefined,skipped=0
  signal?.throwIfAborted()
- design(items,(x,y,z)=>{
-  if(zones.some(b=>within(b,x,y,z))){skipped++;return}
-  if(Math.abs(x)>29999983||Math.abs(z)>29999983||y< -63||y>319)
+ function count(x:number,y:number,z:number,biome=false){
+  if(zones.some(b=>(biome?overlapsCell:within)(b,x,y,z))){skipped++;return}
+  if(Math.abs(x)>29999983||Math.abs(z)>29999983||y<(biome?-64:-63)||y>(biome?316:319))
    throw Error('施工坐标越界或覆盖 Y=-64 基岩层 '+[x,y,z].join())
   const cx=x>>4,cz=z>>4
   if(last?.cx!==cx||last.cz!==cz){
@@ -22,7 +24,9 @@ export function worldBatches(items:Item[],zones:Zone[],area?:Bounds,signal?:Abor
    }
   }
   last.writes++
- },area)
+ }
+ design(items,(x,y,z)=>count(x,y,z),area)
+ emitBiomes(items,(x,y,z)=>count(x,y,z,true),area)
  if(!loads.size)throw Error('没有可施工方块，请检查选区和保护范围')
  const boxes:Bounds[]=[]
  // Split only between chunks so road junctions and vertical structures stay intact.
@@ -42,7 +46,7 @@ export function worldBatches(items:Item[],zones:Zone[],area?:Bounds,signal?:Abor
   boxes.push({
    minX:Math.max(left*16,area?.minX??-29999983),maxX:Math.min(right*16+15,area?.maxX??29999983),
    minZ:Math.max(top*16,area?.minZ??-29999983),maxZ:Math.min(bottom*16+15,area?.maxZ??29999983),
-   minY:area?.minY??-63,maxY:area?.maxY??319
+   minY:area?.minY??-64,maxY:area?.maxY??319
   })
  }
  divide([...loads.values()])

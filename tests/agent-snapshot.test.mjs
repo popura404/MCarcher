@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bundle} from './bundle.mjs'
+import {fixtureBeam,axisState} from './fixtures/terrain-sources.mjs'
 
 const {
   designSnapshot,withOverlapWarnings,trial,checkDesign,resetDesignCheck,
-  exercise,parseSkill,fresh,pt,makeRoad,makePrefab,terrainHeight,proposal
+  exercise,parseSkill,fresh,pt,makeRoad,makePrefab,terrainHeight,proposal,
+  baseBlocks,previewNature,natureProject,sampling
 }=bundle([
   "export * from './src/agent-snapshot.ts'",
   "export * from './src/agent-check.ts'",
@@ -13,6 +15,9 @@ const {
   "export {proposal} from './src/planner.ts'",
   "export * from './src/skills.ts'",
   "export * from './src/model.ts'",
+  "export {baseBlocks} from './src/registry'",
+  "export {previewNature,natureProject} from './src/terrain/plan'",
+  "export {sampling} from './mcp/map'",
   "export {makeRoad,makePrefab} from './engine/index.ts'"
 ].join('\n'))
 const text=(...operations)=>JSON.stringify({operations})
@@ -191,6 +196,31 @@ test('validate then submit reuse the same worker and registry, clearing on catal
  assert.equal(workers[0].ended,true)
  assert.equal((await check()).valid,false)
  assert.equal(workers.length,2)
+})
+
+test('自然地层提案按需传区块、复用精确模组状态，关联存档不携带路径、不回退到平地',async t=>{
+ const {messages}=workerHarness(t)
+ const source=fresh()
+ source.catalog={blocks:[...baseBlocks,fixtureBeam],names:{},sources:['PRIVATE']}
+ const area={minX:-32,maxX:31,minZ:-16,maxZ:15,minY:60,maxY:79}
+ const field={x:-32,z:-16,width:64,depth:32,min:70,max:70,heights:new Uint16Array(64*32),invert:false}
+ const recipe={format:'mc-terrain-recipe-1',name:'材料',id:'river',revision:1,seed:1997,
+  layers:[{id:'bedrock',role:'rock',thickness:'base',material:[{state:axisState('x'),weight:1}]}]}
+ const candidate=await previewNature(sampling({project:source,signal}),{area,spec:{kind:'heightmap',field,recipe,baseY:60}})
+ const project=natureProject(source,candidate)
+ const input=text({type:'road.add',centerlineXZ:[[2,4],[12,4]]})
+ const check=()=>checkDesign(input,project,undefined,{},false)
+ const expected=trial(input,project,undefined,{})
+ assert.deepEqual(await check(),expected)
+ assert.deepEqual(await check(),expected)
+ const slim=messages[1].project
+ assert.equal(slim.catalog,undefined)
+ assert.equal(slim.objects[0].nature.chunks.length,1)
+ assert.equal(slim.objects[0].nature.parameters.field,undefined)
+ project.world={path:'PRIVATE',name:'PRIVATE',dimension:'minecraft:overworld',dataVersion:3465}
+ await assert.rejects(check(),/精读存档/)
+ assert.ok(messages.at(-1).project.world)
+ assert.doesNotMatch(JSON.stringify(messages.at(-1).project),/PRIVATE/)
 })
 
 test('abort and reset immediately release the outstanding check and ignore late replies',async t=>{

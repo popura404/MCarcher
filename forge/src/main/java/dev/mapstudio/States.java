@@ -23,7 +23,7 @@ final class States {
     private States() { }
 
     static ResourceLocation key(String id) {
-        require(id.indexOf(':') > 0 && !id.endsWith(":"), "需要完整命名空间和方块或维度名。");
+        require(id.indexOf(':') > 0 && !id.endsWith(":"), "需要完整命名空间和方块、群系或维度名。");
         ResourceLocation key = ResourceLocation.tryParse(id);
         require(key != null && key.toString().equals(id), "无效的资源标识符。");
         return key;
@@ -73,22 +73,35 @@ final class States {
         return id + "[" + props + "]";
     }
 
-    record Description(String id, String defaultState, boolean blockEntity, Map<String, List<String>> properties) { }
+    record Description(String id, String defaultState, boolean blockEntity, Map<String, List<String>> properties,
+                       Map<String, Physics> physics) { }
 
-    static Description describe(Block block) {
+    static Description describe(Block block, int remaining) {
         BlockState state = block.defaultBlockState();
         String id = ForgeRegistries.BLOCKS.getKey(block).toString();
         Map<String, List<String>> props = new TreeMap<>();
         for (Property<?> p : state.getProperties()) props.put(p.getName(), allowed(p));
-        return new Description(id, name(state), state.hasBlockEntity(), props);
+        Map<String, Physics> observations = new TreeMap<>();
+        var states = block.getStateDefinition().getPossibleStates();
+        // Bound both a single tick's work and the extra catalogue size.
+        // Missing observations grant no structural support in the planner.
+        if (!block.hasDynamicShape() && remaining > 0) {
+            for (var v : states.size() <= Math.min(remaining, 512) ? states : List.of(state)) {
+                try { observations.put(name(v), Physics.probe(v)); }
+                catch (RuntimeException dynamic) { /* No answer without a real level. */ }
+            }
+        }
+        return new Description(id, name(state), states.stream().anyMatch(BlockState::hasBlockEntity), props, observations);
     }
 
-    static void writeCatalog(JsonWriter out, List<Description> blocks) throws IOException {
+    static void writeCatalog(JsonWriter out, List<Description> blocks, List<String> biomes) throws IOException {
         ArrayList<Description> sorted = new ArrayList<>(blocks);
         sorted.sort(Comparator.comparing(Description::id));
         out.beginObject().name("format").value("mc-map-catalog-1")
                 .name("minecraft").value("1.20.1").name("dataVersion").value(Patch.DATA_VERSION)
-                .name("blocks").beginArray();
+                .name("biomes").beginArray();
+        for (String biome : biomes) out.value(biome);
+        out.endArray().name("blocks").beginArray();
         for (Description item : sorted) {
             out.beginObject().name("id").value(item.id)
                     .name("defaultState").value(item.defaultState)
@@ -99,7 +112,21 @@ final class States {
                 for (String allowed : property.getValue()) out.value(allowed);
                 out.endArray();
             }
-            out.endObject().endObject();
+            out.endObject();
+            if (!item.physics.isEmpty()) {
+                out.name("physics").beginObject();
+                for (var observation : item.physics.entrySet()) {
+                    var p = observation.getValue();
+                    out.name(observation.getKey()).beginObject()
+                            .name("support").value(p.support()).name("replaceable").value(p.replaceable())
+                            .name("walkThrough").value(p.walkThrough()).name("gravity").value(p.gravity())
+                            .name("fluid").value(p.fluid()).name("attached").value(p.attached())
+                            .name("blockEntity").value(p.blockEntity()).name("paintable").value(p.paintable())
+                            .endObject();
+                }
+                out.endObject();
+            }
+            out.endObject();
         }
         out.endArray().endObject();
     }

@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-MCarcher 独立服务提供 [34 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)的 18 个工具连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
+MCarcher 独立服务提供 [38 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)的 20 个工具连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
 
 ## 连接与状态
 
@@ -74,6 +74,38 @@ MCarcher 独立服务提供 [34 个 MCP 工具](../mcp/tools.cjs)，支持在进
 - **限制**　区块读取不完整时操作停止。含方块实体的源区不支持复制或移动。修改不得覆盖保护区或方块实体。选区操作仅处理方块状态，不复制生物、物品或模组机器的附加数据。
 - **导出**　施工包须覆盖移动的源区与目标区。只导出一端时，预检和写入都会停止并给出所需范围。旧工程中没有操作标记、同时写入空气和非空气的手动投影，也需完整导出。
 - **移动完整性**　若待施工的移动被后来设置的保护区、不同状态的覆盖或单对象导出时的其他对象接管截断，整包会被拒绝并定位坐标。源区和目标区之间未写入的空隙仍可另行施工。只提取对象时保留原始材质简写，提取地图区域时按目录补齐默认属性，与剪贴板一致。
+
+## 自然环境
+
+独立服务复用[桌面参数](自然环境.md)、材料校验与生成器。所有操作传最新 `revision`，坐标含两端。单边至多 1,024 格，水平面积至多 393,216。用 `terrainId` 指定进程中的草稿。最多保留最近三份候选，切换工程、修改版本、取消或结束进程后应重新预览。
+
+| 工具 | 参数和结果 |
+| --- | --- |
+| `inspect_terrain` | 提供 `area` 或已通过的 `terrainId`。默认 `inspect.kind=map`，可选剖切高度 `y`。以 `offset`、`limit` 分页。单柱用 `column` 和 `at:{x,z}`，任意断面用 `section` 和 `start`、`end`，取样配方用 `extract` 和 `options`，目录用 `biomes` |
+| `preview_terrain` | 传 `area`、`spec`，可选 `name`。修改已有层需传 `replaceId`。返回 `ready`、`terrainId`、挖填统计、缺失项和首个冲突坐标。无工程写入 |
+| `apply_terrain` | 传 `terrainId` 和 `confirm=true`。重读实际取样区块，拒绝过期候选。成功写入一个可撤销图层，另行保存工程 |
+| `cancel_terrain` | 传 `terrainId`，丢弃候选。长任务也可以通过 MCP 取消请求 |
+
+示例使用[原始河谷](examples/v0.7-source.zip)的坐标。将三个同名文件放入工作区。以下为 `preview_terrain` 参数，`revision` 应替换为当前值。
+
+```json
+{
+  "revision": "当前工程版本",
+  "area": {"minX":-32,"maxX":31,"minY":52,"maxY":79,"minZ":-24,"maxZ":23},
+  "spec": {"kind":"heightmap","baseY":52,"waterY":63,"field":{"min":0,"max":255,"sampling":"nearest"}},
+  "heightPath": "v0.7-heightmap.png",
+  "maskPaths": {"wet":"v0.7-wet.png"},
+  "recipePath": "v0.7-recipe.json"
+}
+```
+
+`maskPaths` 还可指定 `zone`、`preserve` 和 `weight`。仅独立服务接受相对工作区路径。支持 8/16 位灰度图，`field` 还可指定 `x`、`z`、`width`、`depth`、`flipX`、`flipZ` 与 `invert`。将 `spec.kind` 换为 `strata` 可按原高程重绘，`roles:["rock"]` 仅替换岩层。
+
+取存档时使用 `snapshot` 或 `surface`，`bounds` 为源范围，`area` 为偏移后的目标范围。可设置 `offset:{x,y,z}`、`copyBiomes`、`lossless`。指定 `independent=true` 后，使用 `save_project` 并传入 `terrainId`、`confirm=true` 和新的 `path` 保存离线副本，当前关联和草稿不变。
+
+在空白场地可将 `spec` 设为 `{"kind":"brush","mode":"raise","path":[{"x":0,"z":0}],"radius":6,"hardness":1,"amount":4,"seed":1997}`。沿河绘制用 `river`、`level`、`points`，湖泊和海湾用 `lake` 或 `coast` 加 `boundary` 和 `origin`。岸带用 `shore`，植被用 `plants`。群系用 `{"kind":"biome","id":"minecraft:river","mode":"column"}`，改动范围按 4³ 采样。参数详见[工具类型](../src/terrain/tool-types.ts)与[来源类型](../src/terrain/source-types.ts)。
+
+桌面协作用 `inspect_terrain` 和 `submit_terrain`，限当前选区，禁止文件路径。提案必须由作者在桌面确认，外部进程不能借此写入存档。
 
 ## 按需读图
 
@@ -246,7 +278,7 @@ MCarcher 独立服务提供 [34 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 `list_objects` 与 `read_object` 提供主体的 `assembly.slots` 和投影的 `binding.parentId`、`binding.slot`。`bounds` 仍为单体范围，`read_object` 另给 `groupBounds`。需要单独修改外挑件时，先用 `manage_design` 提交 `{"revision":"<revision>","action":"detach_group","id":"<rootId>"}`。解绑保留当前方块和编号，支持撤销。
 
-`studio_status` 和 `save_project` 的 `format` 表示当前草稿的保存格式。含联动的工程写入 `mc-map-studio-2`，旧客户端无法读取。首次升级请指定新文件名，省略路径仍会更新已打开的文件。无联动的工程保存为 v1。旧档不会自动认领附近投影。联动规则内置，关闭技能后仍可编辑。重开时若规则未知、绑定损坏或几何快照不一致，程序会拒绝加载。
+`studio_status` 和 `save_project` 的 `format` 表示当前草稿的保存格式。含联动的工程写入 `mc-map-studio-2`，旧客户端无法读取。首次升级请指定新文件名，省略路径仍会更新已打开的文件。没有联动和自然图层的普通方块工程保存为 v1。包含自然图层或群系施工记录的工程保存为 `mc-map-studio-3`，从早期版本升级时必须指定不同的新路径。旧档不会自动认领附近投影。联动规则内置，关闭技能后仍可编辑。重开时若规则未知、绑定损坏或几何快照不一致，程序会拒绝加载。
 
 ## 技能与材料
 
@@ -324,7 +356,7 @@ MCarcher 独立服务提供 [34 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 ## 输出与核对
 
-`export_design` 通过 `revision` 和 `format` 指定工程版本与输出类型。`dryRun=true` 仅预检，不写文件。实际导出需指定新的目标路径 `path`。`area` 限定空间范围，`id` 限定单个对象或整个联动组。传主体或任一子项会得到相同的组范围。显式裁剪时留意 `warnings`。投影和新世界只保存方块，继续编辑联动参数需保存 `.mcs`。
+`export_design` 通过 `revision` 和 `format` 指定工程版本与输出类型。`dryRun=true` 仅预检，不写文件。实际导出需指定新的目标路径 `path`。`area` 限定空间范围，`id` 限定单个对象或整个联动组。传主体或任一子项会得到相同的组范围。显式裁剪时留意 `warnings`。投影只保存方块，新世界同时保存群系，继续编辑联动参数需保存 `.mcs`。
 
 单组施工包还会检查各成员持有的旧坐标。缩层和移动时按首包前的原值恢复，保护区、选区外和已由其他设计接管的位置保留历史。由其他对象接管的坐标需要通过对应对象或全工程导出处理。删除整组后请导出包含旧位置的全工程施工包。
 
@@ -333,8 +365,9 @@ MCarcher 独立服务提供 [34 个 MCP 工具](../mcp/tools.cjs)，支持在进
 | `world` | 将平地工程自动分批编译到同一个 Java 版 1.20.1 新世界目录，`batches` 返回批次数。含出生点最多 8,192 个区块，预计存档最大 256 MiB |
 | `schem` | 仅指定 `area` 时包含底图，平地工程包含草地、泥土、石头和基岩。指定 `id` 时仅提取对象或联动组，未设计的位置保留为空气 |
 | `patch` | 为已有世界生成增量 `.json` 施工包。冲突时返回 `valid=false` 及部分冲突样例 |
+| `bundle` | 关联世界超限时按依赖分组。先用 `dryRun=true` 核对 `apply`、`undo` 数组，再在相同修订与范围下指定全新的输出目录。单包超限时 `patch` 预检也会返回 `bundle` 结果。没有安全切分点时拒绝写出 |
 | `verify` | 游戏端施工并保存退出后，通过 `open_project` 的 `refresh` 模式刷新世界，再核对全部施工记录。核对时无需 `path`，不支持 `area` 或 `id` |
 
 关联存档的 `patch` 预检成功后，同一 MCP 进程会记录当前 `revision`、对象组和选区对应的施工内容。正式导出会重新读取底图。若待写坐标、原值或目标值改变，返回 `valid=false`、`previewStale=true`，不写文件或施工历史。检查差异并再次预检后再导出。近期预检可返回最多 8 处差异样例。更换范围、切换版本或重启进程后请重新预检，未预检的范围仍支持直接导出。
 
-`patch` 或 `verify` 返回 `saveRequired` 时需再次保存 `.mcs` 工程。设计导出不会改写已有存档。施工前需完整备份存档并核对坐标和维度。单个施工包最多包含 50 万处改动，大型项目可按地段拆分。施工和回退流程见 [Forge 命令](../forge/README.md)。
+`patch`、`bundle` 或 `verify` 返回 `saveRequired` 时需再次保存 `.mcs` 工程。设计导出不会改写已有存档。施工前需完整备份存档并核对坐标和维度。单个施工包最多包含 50 万处改动，方块与群系单元合计。分包请逐一预检、施工，回退时逆序执行。施工和回退流程见 [Forge 命令](../forge/README.md)。

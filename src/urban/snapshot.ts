@@ -6,7 +6,7 @@ import type {Project} from '../model'
  * millions of template coordinates into the candidate sent back to the UI. */
 export function sourceStamp(project:Project){
  let a=2166136261,b=5381
- function numbers(list:Uint16Array|number[]){
+ function numbers(list:Uint16Array|Int32Array|number[]){
   a=Math.imul(a^list.length,16777619)
   for(let i=0;i<list.length;i++){
    a=Math.imul(a^list[i],16777619)
@@ -14,7 +14,10 @@ export function sourceStamp(project:Project){
   }
  }
  function value(data:unknown){
-  const s=JSON.stringify(data)
+  const s=JSON.stringify(data,(_,v)=>{
+   if(v instanceof Uint16Array||v instanceof Int32Array){numbers(v);return v.length}
+   return v
+  })
   a=Math.imul(a^s.length,16777619)
   for(let i=0;i<s.length;i++){
    const code=s.charCodeAt(i)
@@ -23,7 +26,7 @@ export function sourceStamp(project:Project){
   }
  }
  const {format,world,ground,zones,objects,patches,stylePresets,catalog}=project
- value([format,world,ground,zones,stylePresets,objects.length,patches.length,catalog?.blocks.length])
+ value([format,world,ground,zones,stylePresets,objects.length,patches.length,catalog?.blocks.length,catalog?.biomes])
  for(const o of objects){
   if(o.kind==='terrain'){
    const {heights,...rest}=o
@@ -33,9 +36,10 @@ export function sourceStamp(project:Project){
    value([rest,details]);numbers(blocks)
   }else value(o)
  }
- for(const {palette,ids,status,changes} of patches){
-  value([palette,ids,status,changes.length])
+ for(const {palette,ids,status,changes,biomes} of patches){
+  value([palette,ids,status,changes.length,biomes?.palette])
   for(const row of changes)numbers(row)
+  for(const row of biomes?.changes??[])numbers(row)
  }
  for(const block of catalog?.blocks??[])value(block)
  return (a>>>0).toString(16)+'-'+(b>>>0).toString(16)

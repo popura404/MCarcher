@@ -42,20 +42,26 @@ function metadata(name = '城🏙️ · 大地图', version = 3465) {
   }));
 }
 
-function packed(paletteLength, fn) {
+function packed(paletteLength, fn, cells=4096, minBits=4) {
   // Independent reference packing, using BigInt to avoid the reader's
   // optimized split-word arithmetic.
-  const bits = Math.max(4, Math.ceil(Math.log2(paletteLength)));
-  const n = Math.floor(64 / bits), count = Math.ceil(4096 / n);
+  const bits = Math.max(minBits, Math.ceil(Math.log2(paletteLength)));
+  const n = Math.floor(64 / bits), count = Math.ceil(cells / n);
   const buffer = Buffer.alloc(count * 8);
   for (let word = 0, p = 0; word < count; ++word) {
     let value = 0n;
-    for (let k = 0; k < n && p < 4096; k++, p++) {
+    for (let k = 0; k < n && p < cells; k++, p++) {
       value |= BigInt(fn(p)) << BigInt(k * bits);
     }
     buffer.writeBigUInt64BE(value, word * 8);
   }
   return cat([i32(count), buffer]);
+}
+
+function biomeSection(y, palette, fn) {
+  const states = {palette:[9, list(8, palette.map(str))]};
+  if (fn) states.data = [12, packed(palette.length, fn, 64, 1)];
+  return compound({Y:[1, i8(y)], biomes:object(states)});
 }
 
 function section(y, palette, fn) {
@@ -161,4 +167,4 @@ function archive(entries, comment = '') {
   return cat([...files, body, trailer, Buffer.from(comment)]);
 }
 
-module.exports = {temporary, world, metadata, region, chunk, section, archive};
+module.exports = {temporary, world, metadata, region, chunk, section, biomeSection, archive};
