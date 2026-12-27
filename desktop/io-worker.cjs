@@ -87,7 +87,13 @@ async function handle(op,input) {
     if(inspection===abort)inspection=undefined
    }
  }
- if(op==='refresh'){await w.invalidate();return w.regions()}
+ if(op==='refresh'){
+   await w.invalidate()
+   const expected=input.expected
+   if(expected&&['name','dimension','dataVersion','minY','maxY'].some(k=>w.info[k]!==expected[k]))
+     throw Error('存档名称、维度、版本或高度范围已改变，请重新关联原世界')
+   return w.regions()
+ }
  if(op==='stats')return w.stats()
  if(op==='masks')return Promise.all(input.coords.map(([x,z])=>w.regionMask(x,z).catch(()=>null)))
  if(op==='chunks'){

@@ -26,7 +26,7 @@ import {baseBlocks,loadCatalog,type BlockInfo} from './registry'
 for(const {id} of baseBlocks)materials[id]??=id.slice(10).replaceAll('_',' ')
 import {encodeFile,decodeFile,releaseProject} from './files'
 import type {Verification} from './verify'
-import {showReview,type Report} from './export-review'
+import {saveReviewedPatch,showReview,type Report} from './export-review'
 import type {WorldReport} from './compile-worker'
 import {unpackHistory} from './world-batches'
 import {showConflicts} from './conflict-ui'
@@ -824,7 +824,8 @@ async function run(data:any):Promise<any>{
      else resolve(d.result)
     }catch(e){reject(e)}
    }
-   worker.postMessage({...data,catalog:['patch','verify','world'].includes(data.op)?[...catalog.values()]:undefined,world:w?{dimension:w.dimension,minY:w.minY,maxY:w.maxY}:undefined})
+   const withCatalog=['patch','verify','world'].includes(data.op)||data.op==='capture'&&!data.isolated
+   worker.postMessage({...data,catalog:withCatalog?[...catalog.values()]:undefined,world:w?{dimension:w.dimension,minY:w.minY,maxY:w.maxY}:undefined})
   })
  }finally{worker.terminate();busy=false;$('toast').hidden=true}
 }
@@ -856,10 +857,23 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
  const areaOnly=which==='crop'?area:undefined
  if(which==='crop'&&!areaOnly)throw Error('请先框选要施工的区域')
  const base=version
- if(w){await invoke('refresh',{serial:w.serial})}
- if(version!==base)throw Error('设计刚刚发生变化，请重新导出')
+ const check=()=>{
+  if(version!==base||vp.world!==w||areaOnly&&area!==areaOnly||which==='one'&&current()!==one)
+   throw Error('工程、存档或导出范围已变更，请重新预检')
+ }
  const hidden=p.objects.filter(o=>o.hidden).map(o=>o.id)
- const r=await run({op:'patch',items,zones:p.zones,old:p.patches,hidden,single:which==='one',scene:which==='one'?p.objects:undefined,area:areaOnly,inspect:!!w,confirmed}) as Report|{conflicts:Clashes}
+ const query={op:'patch',items,zones:p.zones,old:p.patches,hidden,single:which==='one',scene:which==='one'?p.objects:undefined,area:areaOnly,inspect:!!w,confirmed}
+ const inspect=async()=>{
+  if(w){
+   const {serial,name,dimension,dataVersion,minY,maxY}=w
+   await invoke('refresh',{serial,expected:{name,dimension,dataVersion,minY,maxY}})
+  }
+  check()
+  const report=await run(query) as Report|{conflicts:Clashes}
+  check()
+  return report
+ }
+ const r=await inspect()
  if('conflicts' in r){
   showConflicts(r.conflicts,q=>{
    cursor=pt(q.x,q.y,q.z)
@@ -874,11 +888,10 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
  }
  const scope=which==='one'?one!.name+(items.length>1?' · 整组':''):areaOnly?'当前选区':'全部可见对象'
  showReview(r,w,scope,async()=>{
-  if(version!==base)throw Error('工程已变更，请重新导出')
-  const dst=await invoke('export',{kind:'patch',name:'build.json',bytes:r.text})
-  if(!dst)return false
-  if(w&&version===base)storeHistory(r.history)
-  toast('施工包已保存。'+(w?'请保存工程以保留本次对照记录。':'')+dst,false,6000)
+  const saved=await saveReviewedPatch(r,check,w?inspect:undefined)
+  if(!saved)return false
+  if(w&&version===base)storeHistory(saved.history)
+  toast('施工包已保存。'+(w?'请保存工程以保留本次对照记录。':'')+saved.dst,false,6000)
   return true
  },q=>{Object.assign(v(),pt(q.x,q.y,q.z),{zoom:16});mode('map');cursor=pt(q.x,q.y,q.z);showCoords()})
 }

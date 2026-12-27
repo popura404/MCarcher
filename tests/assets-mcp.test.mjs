@@ -75,6 +75,23 @@ test('an explicit flat area exports its ground, but an isolated object leaves un
  }
 })
 
+test('MCP area schematics expand defaults from the imported Forge catalog and respect flat height bounds',async t=>{
+ const ctx=await session(t)
+ const id='custom:asphalt',state=id+'[wet=false]'
+ const blocks=[{id,properties:{wet:['true','false']},defaultState:state,blockEntity:false}]
+ await fs.writeFile(await ctx.input('catalog.json'),JSON.stringify({format:'mc-map-catalog-1',dataVersion:3465,blocks}))
+ ctx.project=(await importAsset(ctx,{kind:'catalog',path:'catalog.json'})).project
+ const obj=await terrain(ctx,{material:id})
+ const area={minX:-1,maxX:-1,minZ:-1,maxZ:-1,minY:64,maxY:64}
+ for(const selected of [false,true]){
+  const file=selected?'single.schem':'region.schem'
+  await exportDesign(ctx,{format:'schem',path:file,area,...(selected?{id:obj.id}:{})})
+  const {project}=await importAsset(ctx,{kind:'template',path:file})
+  assert.deepEqual(project.library[0].palette,[selected?id:state])
+ }
+ await assert.rejects(exportDesign(ctx,{format:'schem',area:{...area,minY:-65},dryRun:true}),/维度高度/)
+})
+
 test('local mod archives add labels only; registered state definitions come from a Forge catalog',async t=>{
  const ctx=await session(t)
  await fs.writeFile(await ctx.input('road.jar'),archive([

@@ -61,10 +61,11 @@ async function main(){
   await settle();await shot('home')
   console.log('renderer',await loc('footer').innerText())
   if(mode){assert.deepEqual(errors,[]);return}
+  if(process.argv.includes('--patch-review'))return await require('./patch-review-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors})
   if(process.argv.includes('--selection'))return await require('./selection-qa.cjs')({page,loc,action,choose,settle,shot,set,output,errors})
   if(process.argv.includes('--chunks'))return await require('./chunk-qa.cjs')({a,page,loc,action,choose,settle,shot,output,errors})
   if(process.argv.includes('--quick-start'))return await quickStart({a,page,loc,settle,shot,choose,action,set,output,errors})
-  if(process.argv.includes('--city-world'))return await cityWorld({page,loc,action,choose,settle,errors})
+  if(process.argv.includes('--city-world'))return await cityWorld({page,loc,action,choose,settle,shot,errors})
   if(process.argv.includes('--edit-bench'))return await require('./edit-bench.cjs')({page,action,loc,settle,shot,choose,output,errors})
   if(process.argv.includes('--mcp'))return await require('./mcp-qa.cjs')({page,action,loc,settle,shot,choose,output,root,hasStreet,errors})
   if(process.argv.includes('--architecture'))return await require('./architecture-qa.cjs')({page,loc,shot,settle,choose,action,set,errors,output,examples,hasStreet})
@@ -289,17 +290,19 @@ async function stress({nav,page,action,loc,click,drag,choose,type,shot,get,set,e
  await action('objects')
  assert.deepEqual(errors,[]);console.log('Sparse stress passed')
 }
-async function cityWorld({page,loc,action,choose,settle,errors}){
+async function cityWorld({page,loc,action,choose,settle,shot,errors}){
  await action('skills')
  await loc('[data-doc=china-districts]').click()
  await loc('[data-skill=all]').click()
  await loc('dialog').waitFor({state:'hidden'})
  await settle()
  const parent=fs.mkdtempSync(path.join(output,'city-'))
+ await shot('city-before')
  await choose(parent)
  await action('newWorld')
  await loc('dialog[open] [data-field=worldName]').waitFor({timeout:90000})
  assert.match(await loc('dialog[open]').innerText(),/分为 .+ 批/)
+ await shot('city-batches')
  for(const [key,value] of Object.entries({worldName:'八区验收',x:215,z:-185,spawnRadius:0}))
   await loc('dialog[open] [data-field='+key+']').fill(String(value))
  await action('accept')

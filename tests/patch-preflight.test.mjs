@@ -17,7 +17,7 @@ async function fixture(t){
  await mkdir(town)
  await writeFile(join(town,'level.dat'),metadata('Town'))
  const replace=async(cells={})=>region(join(town,'region'),0,0,[{
-  cx:0,cz:0,raw:chunk(0,0,[section(4,[stone,diamond,bricks],i=>cells[i]??0)])
+  cx:0,cz:0,raw:chunk(0,0,[section(4,[stone,diamond,bricks,'minecraft:air'],i=>cells[i]??0)])
  }])
  await replace()
  session=await createSession({root:tmp.dir,world:'Town',enabled:[]})
@@ -58,6 +58,39 @@ test('a changed source cannot be silently cleared after a successful move previe
  assert.equal(written.saveRequired,true)
  const {changes,palette}=await read()
  assert.equal(palette[changes.find(([x,y])=>x===0&&y===64)[4]],diamond)
+})
+
+test('protecting or reclaiming the destination after a move cannot produce a source-only patch',async t=>{
+ const {call,read,patch}=await fixture(t)
+ const destination={...area(0,1),minY:80,maxY:80}
+ const {ids:[id]}=await call('edit_selection',{action:'move',area:area(0,1),target:{x:0,y:80,z:0},dryRun:false})
+ const zone=await call('manage_design',{action:'protect',area:destination})
+ for(const opts of [{},{id},{area:{...area(0,1),maxY:80}}]){
+  await assert.rejects(patch({...opts,dryRun:true}),/移动选区.*保护区/)
+  await assert.rejects(patch({...opts,path:'build.json'}),/移动选区.*保护区/)
+ }
+ await call('manage_design',{action:'unprotect',id:zone.id})
+ assert.equal((await patch({id,dryRun:true})).count,4)
+ await call('edit_selection',{action:'clear',area:destination,dryRun:false})
+ await assert.rejects(patch({dryRun:true}),/移动选区.*覆盖/)
+ await assert.rejects(patch({id,path:'build.json'}),/移动选区.*接管/)
+ assert.equal((await call('studio_status')).pendingPatches,0)
+ await assert.rejects(read(),{code:'ENOENT'})
+ await call('manage_design',{action:'undo'})
+ assert.equal((await patch({id,path:'build.json'})).count,4)
+})
+
+test('a finished move does not block unrelated work, even when its destination is now protected',async t=>{
+ const {call,replace,patch}=await fixture(t)
+ await replace({0:1})
+ await call('edit_selection',{action:'move',area:area(0),target:{x:2,y:64,z:0},dryRun:false})
+ // Simulate the completed move without changing any real game save.
+ await replace({0:3,2:1})
+ const destination=area(2)
+ await call('manage_design',{action:'protect',area:destination})
+ await call('edit_selection',{action:'fill',area:area(3),state:bricks,dryRun:false})
+ assert.equal((await patch({area:area(3),dryRun:true})).count,1)
+ assert.equal((await patch({dryRun:true})).count,1)
 })
 
 test('scope matching ignores property order, unrelated cells and the destination path',async t=>{

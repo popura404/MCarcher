@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {open,writeFile} from 'node:fs/promises'
+import {open,writeFile,readFile} from 'node:fs/promises'
 import path from 'node:path'
 import {gzipSync,gunzipSync,inflateSync} from 'node:zlib'
 import {openWorld} from '../world/index.cjs'
@@ -12,9 +12,9 @@ import {temporary} from '../world/test/fixtures.cjs'
 import {buildDistrictWorld} from '../tools/district-world.mjs'
 import {bundle} from './bundle.mjs'
 
-const {districtProject,design,stateResolver,serialize,createSession}=bundle(`
+const {districtProject,design,stateResolver,serialize,parseProject,createSession}=bundle(`
  export {districtProject} from './src/districts/projects'
- export {design,serialize} from './src/model'
+ export {design,serialize,parseProject} from './src/model'
  export {createSession} from './mcp/session'
  export {stateResolver} from './src/registry'
 `)
@@ -73,6 +73,17 @@ async function verify(file){
  assert.equal(expected.size,0)
  assert.equal(checked,2284338)
 }
+
+test('the downloadable v0.3 city reopens with all editable objects, marks and no local paths',async()=>{
+ const file=await readFile(new URL('../docs/examples/v0.3-city.mcs',import.meta.url))
+ const p=parseProject(gunzipSync(file).toString())
+ const {project,view}=districtProject('all')
+ assert.equal(p.world,undefined)
+ assert.equal(p.catalog?.sources,undefined)
+ assert.equal(p.objects.length,228)
+ assert.equal(p.marks.length,8)
+ assert.deepEqual(JSON.parse(serialize(p,p.view)),JSON.parse(serialize(project,view)))
+})
 
 test('the downloadable vanilla world matches every designed cell in the joined city',async t=>{
  const file=await open(new URL('../docs/examples/MCarcher-Districts-1.20.1.zip',import.meta.url))

@@ -46,6 +46,24 @@ test('flat area capture agrees with clipboard through bedrock, subsoil, protecti
  assert.ok(states(await compile({...args,items:[]})).every(s=>s===air))
 })
 
+test('area capture and clipboard resolve omitted vanilla and mod properties identically',async()=>{
+ const {vp,draft,use}=context()
+ const area=row(0,1,64)
+ const id='custom:paving',catalog=[{id,properties:{wet:['true','false']},defaultState:id+'[wet=false]',blockEntity:false}]
+ const items=['minecraft:oak_log',id].map((material,x)=>({
+  id:'surface'+x,name:'test',kind:'terrain',x,y:64,z:0,min:64,max:64,width:1,depth:1,
+  heights:new Uint16Array(1),invert:false,water:false,sea:64,material
+ }))
+ use({...vp.project,objects:items,catalog:{blocks:catalog,names:{}}})
+ const {template}=await draft({action:'clipboard',area})
+ const args={op:'capture',area,items,catalog,flat:64,zones:[],old:[],name:'test'}
+ const captured=await compile(args)
+ const states=t=>t.blocks.filter((_,i)=>i%2).map(code=>t.palette[code])
+ assert.deepEqual(states(captured),['minecraft:oak_log[axis=y]',id+'[wet=false]'])
+ assert.deepEqual(states(captured),states(template))
+ for(const y of [-65,320])await assert.rejects(compile({...args,area:row(0,1,y)}),/维度高度/)
+})
+
 test('selection warns on actual assembly writes and keeps the manual layer through regeneration',async()=>{
  const {vp,apply,use,draft}=context()
  const plan=op=>use({...vp.project,objects:proposal(JSON.stringify({operations:[op]}),vp.project).objects})
@@ -130,6 +148,23 @@ test('ordinary copies can be cropped inside the empty gap of a move, even with e
  // A move can require only clears if the destination already matches.
  await apply({action:'move',area:row(5),target:at(0)})
  await assert.rejects(compile({op:'patch',items:[vp.project.objects.at(-1)],zones:[],old:[],area:row(5)}),/移动选区/)
+})
+
+test('move safety compares only its sparse writes with the final design, including later overrides',async()=>{
+ const {vp,apply}=context()
+ await apply({action:'fill',area:row(-5,-4),state:stone})
+ await apply({action:'move',area:row(-5,-4),target:at(5)})
+ const move=vp.project.objects.at(-1)
+ const patch=(items,zones=[])=>compile({op:'patch',items,zones,old:[]})
+ for(const zone of [row(-4),row(5,6)])for(const o of [move,{...move,selectionMove:undefined}]){
+  await assert.rejects(patch([o],[zone]),/移动选区.*保护区/)
+ }
+ assert.equal((await patch([move],[row(-3,4)])).count,4)
+ await apply({action:'clear',area:row(5,6)})
+ await assert.rejects(patch(vp.project.objects),/移动选区.*覆盖/)
+ await apply({action:'fill',area:row(5,6),state:stone})
+ const restored=await patch(vp.project.objects)
+ assert.deepEqual([restored.count,restored.air],[4,2])
 })
 
 test('protected writes, invalid coordinates, disconnected worlds and mid-read changes reject without a partial edit',async()=>{

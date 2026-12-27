@@ -49,6 +49,7 @@ async function connect(t,root,...flags){
  }
  const hello=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}})
  assert.equal(hello.serverInfo.name,'mcarcher')
+ assert.equal(hello.serverInfo.version,require('../package.json').version)
  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
  return {rpc,call,raw,stop}
 }

@@ -4,6 +4,7 @@ release/
 .qa/
 *.log
 *.mcs
+!docs/examples/v0.*.mcs
 *.mcs.bak
 *.mcarcher-lock
 .mcarcher-*.tmp

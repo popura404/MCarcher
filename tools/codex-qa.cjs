@@ -150,7 +150,7 @@ async function main(){
   await fs.writeFile(path.join(root,'config.toml'),configuration(settings),{flag:'wx',mode:0o600})
   const c=client(root,command,workspace)
   try{
-   const hello=await c.ask('initialize',{clientInfo:{name:'mcarcherqa',version:'0.2.0'},capabilities:{experimentalApi:true}})
+   const hello=await c.ask('initialize',{clientInfo:{name:'mcarcherqa',version:require('../package.json').version},capabilities:{experimentalApi:true}})
    assert.equal(await fs.realpath(hello.codexHome),root,'Codex 未采用隔离目录')
    c.initialized()
    const threadId=await openThread(c,workspace)

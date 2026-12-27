@@ -23,16 +23,20 @@ function id(p:Palette,state:string){
 function protectedAt(zones:Zone[],x:number,y:number,z:number){
  return zones.some(q=>hit(q,x,z)&&y>=q.minY&&y<=q.maxY)
 }
-function requireWholeMove(o:Item|undefined,area:Bounds){
+function requireWholeMove(o:Item|undefined,area:Bounds|undefined,verify:Emit){
  if(o?.kind!=='prefab'||!o.manual||o.hidden||o.selectionMove===false)return
- const b=bounds(o)
- if(within(area,b.minX,b.minY,b.minZ)&&within(area,b.maxX,b.maxY,b.maxZ))return
  // Old manual projections have no operation tag. A mix of air and solid
  // writes can represent a move, even after the user renamed the projection.
  const legacy=o.selectionMove===undefined
  if(legacy&&(!o.includeAir||!o.template.palette.some(isAir)||o.template.palette.every(isAir)))return
- const why=legacy?'旧版手动投影含清除和放置操作，可能来自移动选区':'移动选区不可分段导出'
- throw Error(why+'（'+o.id+'）。请同时包含源区和目标区，范围 '+[b.minX,b.minY,b.minZ].join(', ')+' 至 '+[b.maxX,b.maxY,b.maxZ].join(', '))
+ const b=bounds(o)
+ if(area&&(!within(area,b.minX,b.minY,b.minZ)||!within(area,b.maxX,b.maxY,b.maxZ))){
+  const why=legacy?'旧版手动投影含清除和放置操作，可能来自移动选区':'移动选区不可分段导出'
+  throw Error(why+'（'+o.id+'）。请同时包含源区和目标区，范围 '+[b.minX,b.minY,b.minZ].join(', ')+' 至 '+[b.maxX,b.maxY,b.maxZ].join(', '))
+ }
+ // A zone or a later manual edit can mask one end even in an uncropped
+ // export. Check the sparse writes themselves, never the empty gap.
+ design([o],verify)
 }
 function cost(o:Item){
  if(o.kind==='road')return (lengthOf(o)+o.points.length)*(o.width+2*o.sidewalk+4)*(1+(o.clearance||0)+(o.foundation||0))
@@ -52,7 +56,7 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   if(![area.minX,area.maxX,area.minY,area.maxY,area.minZ,area.maxZ].every(Number.isSafeInteger)||
      size.some(n=>n<1)||area.minX< -29999983||area.minZ< -29999983||area.maxX>29999983||area.maxZ>29999983)
    throw Error('提取范围无效或超过世界边界')
-  if(world&&(area.minY<world.minY||area.maxY>world.maxY))throw Error('提取范围超出维度高度')
+  if((world||flat!==undefined)&&(area.minY<(world?.minY??-64)||area.maxY>(world?.maxY??319)))throw Error('提取范围超出维度高度')
   const count=size.reduce((a,b)=>a*b)
   if(count<1||count>4194304)throw Error('选区过大，请分段保存投影（单个投影上限 419 万格）')
   const base=new Map<string,Chunk>()
@@ -75,7 +79,11 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
    }
   }
   const edits=new Map<string,string>()
-  design(items,(x,y,z,s)=>{if(!protectedAt(zones,x,y,z))edits.set([x,y,z].join(),s)},area)
+  // Match clipboard sampling for a map selection. Portable objects retain
+  // their authored states without consulting any underlying map.
+  design(items,(x,y,z,s)=>{
+   if(!protectedAt(zones,x,y,z))edits.set([x,y,z].join(),world||flat!==undefined?resolve(s):s)
+  },area)
   const template=captureTemplate(name,area,(x,y,z)=>{
    const state=edits.get([x,y,z].join())??(world?readBlock(base.get(key(x>>4,z>>4))!,x,y,z):
     flat===undefined?AIR:groundBlock(flat,y))
@@ -141,8 +149,13 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
     }
     // Only final writes count. Cropping an unrelated object in the gap of a
     // sparse move, or reading a previously applied move, must remain possible.
-    if(op==='patch'&&area&&!checkedMoves.has(source)){
-     requireWholeMove(items[source],area)
+    if(op==='patch'&&!checkedMoves.has(source)){
+     requireWholeMove(items[source],area,(x,y,z,expected)=>{
+      const k=[x,y,z].join(),final=coords.get(k)
+      if(final&&equal(table[final[3]],expected))return
+      const reason=final?'被后续修改覆盖':claimed?.has(k)?'已由其他对象接管':'位于保护区内'
+      throw Error('移动选区（'+items[source].id+'）在 '+k+' 的方块'+reason+'。为避免只施工一端，请核对源区和目标区后重新预检。')
+     })
      checkedMoves.add(source)
     }
     const external=!!(now&&prev&&!equal(prev.wanted,now)&&(!prev.observed||!equal(prev.observed,now)))

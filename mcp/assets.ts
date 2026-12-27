@@ -209,7 +209,7 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   const base=area&&!selected?world:undefined
   const history=base&&p.patches.length?indexHistory(p.patches):undefined
   const hiddenIds=new Set(hidden)
-  const capture=await compile({op:'capture',items,zones:p.zones,world:base?.info,old:[],area:box,name,
+  const capture=await compile({op:'capture',items,zones:p.zones,world:base?.info,old:[],area:box,name,catalog,
    flat:area&&!selected&&!world?p.ground:undefined},async coords=>{
    const chunks=await read(coords)
    if(!history)return chunks
@@ -239,7 +239,7 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   return {result:{...result,...summary,...(!dryRun?{path:a.path}:{}),mods:[...new Set(modIds.map(id=>id.split(':')[0]))]}}
  }
  const report=await compile({op:'patch',items,zones:p.zones,world:world?.info,old:world?p.patches:[],
-   hidden,single:selected,scene:selected&&world?p.objects:undefined,area,name,catalog,inspect:true},read)
+   hidden,single:selected,scene:selected?p.objects:undefined,area,name,catalog,inspect:true},read)
  signal.throwIfAborted()
  if('conflicts' in report&&report.conflicts){
   const {count,rows}=report.conflicts

@@ -1,8 +1,10 @@
 # 方域 MCarcher
 
+**v0.3.0** · [发布与验收记录](docs/开发进度.md) · [八区全景可编辑工程](docs/examples/v0.3-city.mcs) · [Java 1.20.1 游览存档](docs/examples/MCarcher-Districts-1.20.1.zip)
+
 方域 MCarcher 是面向 **Minecraft Java 版 1.20.1** 的地图设计项目，提供独立 MCP 服务和桌面编辑器。独立服务通过本地 stdio 接入 Codex 等 AI 客户端，支持读取大型存档、规划道路、生成建筑和编辑选区。桌面编辑器提供俯视、三维和漫游视图，支持模型预览、局部调整和设计提案复核。
 
-[MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [街区图册](docs/大陆街区图册.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md)
+[MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [街区图册](docs/大陆街区图册.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md) · [v0.3 至 v0.6 开发计划](docs/开发计划.md)
 
 [![方域桌面编辑器中的三维地图与建筑属性](docs/images/editor.png)](docs/桌面编辑器.md)
 

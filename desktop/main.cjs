@@ -1,6 +1,7 @@
 'use strict'
 const {app,BrowserWindow,ipcMain,dialog,Menu}=require('electron')
 const {Worker}=require('node:worker_threads')
+const {randomUUID}=require('node:crypto')
 const {readSkill,loadSkills,saveSkills}=require('../mcp/skill-files.cjs')
 const fs=require('node:fs/promises'), path=require('node:path'), z=require('node:zlib')
 const {promisify}=require('node:util')
@@ -100,6 +101,7 @@ const sources=new Set()
 let skillWrites=Promise.resolve()
 const agent=require('./agent.cjs').editorBridge(()=>win)
 let chunkPlan,chunkWrite=false,chunkRequest=0
+let patchTarget
 // A renderer can request a preview, but cannot choose the output path or
 // substitute a different rectangle, protection list or mode after preview.
 async function manageChunks({serial,rect,zones,action,mode,confirm}){
@@ -235,8 +237,28 @@ const api={
   if(projectFile===prior)projectFile=projectRef(dst,bytes)
   return dst
  },
+ // Choose the destination before the final world read. Never allow renderer
+ // input to replace the chosen path. The ticket is valid for a single write.
+ async choosePatch(){
+  patchTarget=undefined
+  const dst=await saveTarget('patch','build.json')
+  if(!dst)return null
+  patchTarget={dst,token:randomUUID()}
+  return patchTarget.token
+ },
+ async finishPatch({token,text}){
+  if(!patchTarget||patchTarget.token!==token){
+   if(text===undefined)return
+   throw Error('施工包保存位置已失效，请重新导出')
+  }
+  const {dst}=patchTarget
+  patchTarget=undefined
+  if(text===undefined)return
+  if(typeof text!=='string'||Buffer.byteLength(text)>64*1024*1024)throw Error('施工包无效或超过 64 MiB')
+  return write(dst,Buffer.from(text,'utf8'))
+ },
  async export({kind,name,bytes}){
-  if(!['patch','schem','summary','plan'].includes(kind))throw Error('不支持的格式')
+  if(!['schem','summary','plan'].includes(kind))throw Error('不支持的格式')
   const dst=await saveTarget(kind,name)
   if(!dst)return null
   return write(dst,typeof bytes==='string'?Buffer.from(bytes,'utf8'):bytes)
@@ -257,6 +279,7 @@ const api={
 let pickedFile
 ipcMain.handle('studio',async (e,op,p)=>{
  if(e.sender!==win.webContents)throw Error('窗口已关闭')
+ if(op==='world'||op==='setProject'||op==='manageChunks'&&p?.action==='delete')patchTarget=undefined
  if(chunkWrite&&['world','setProject','refresh'].includes(op))throw Error('请等待区块操作完成')
  if(['world','setProject','refresh'].includes(op)){chunkPlan=undefined;chunkRequest++}
  if(['chunks','masks','refresh','stats'].includes(op))return rpc(op,p)

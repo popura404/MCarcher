@@ -55,6 +55,7 @@ test('classic initialize, notification, discovery and ping across four revisions
   assert.equal(hello.result.protocolVersion,v)
   assert.deepEqual(hello.result.capabilities,{tools:{}})
   assert.ok(hello.result.serverInfo.name)
+  assert.equal(hello.result.serverInfo.version,require('../package.json').version)
   assert.deepEqual(ping,{jsonrpc:'2.0',id:1,result:{}})
   assert.deepEqual(list.result.tools,tools)
   assert.equal(result.result.isError,false)

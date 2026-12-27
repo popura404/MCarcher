@@ -106,6 +106,7 @@ test('editor stdio offers review tools offline without exposing the independent 
   const [hello,list,status,blocked] = await editorRpc(dir,
     ['tools/list'],['tools/call',{name:'studio_status'}],['tools/call',{name:'apply_design'}]);
   assert.equal(hello.result.serverInfo.name,'mcarcher-editor');
+  assert.equal(hello.result.serverInfo.version,require('../desktop/package.json').version);
   assert.match(hello.result.instructions,/submit_design/);
   assert.doesNotMatch(hello.result.instructions,/apply_design/);
   assert.equal(list.result.tools.length,16);

@@ -173,7 +173,23 @@ public final class StudioGameTests {
         var source = source(h);
         var srv = source.getServer();
         var commands = srv.getCommands().getDispatcher();
-        Path file = PatchFiles.forServer(srv).inbox().resolve("catalog.json");
+        var files = PatchFiles.forServer(srv);
+        Path file = files.inbox().resolve("catalog.json");
+        // Exercise replacement even on the first run in an empty test world.
+        if (Files.notExists(file)) {
+            files.writeCatalog(out -> out.beginObject().name("fixture").value(true).endObject());
+        }
+        byte[] snapshot = Files.readAllBytes(file);
+        try {
+            files.writeCatalog(out -> {
+                out.beginObject().name("fixture").value(false).endObject();
+                throw new IOException("simulated write failure");
+            });
+            h.fail("failed catalog write must propagate");
+        } catch (IOException expected) {
+            check(h, "simulated write failure".equals(expected.getMessage()), "unexpected write failure");
+            check(h, java.util.Arrays.equals(snapshot, Files.readAllBytes(file)), "old catalog must survive");
+        }
         long old = Files.exists(file) ? Files.getLastModifiedTime(file).toMillis() : -1;
         check(h, MapStudio.authorized(source), "server console must have access");
         check(h, !MapStudio.authorized(source.withPermission(2)), "permission level 2 is insufficient");

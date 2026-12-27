@@ -17,6 +17,7 @@ import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -112,7 +113,7 @@ record PatchFiles(Path configRoot, Path worldRoot) {
                 channel.force(true);
             }
             try {
-                if (replace) Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                if (replace) replaceCatalog(tmp, path);
                 else Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException unsupported) {
                 if (replace) Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
@@ -120,6 +121,25 @@ record PatchFiles(Path configRoot, Path worldRoot) {
             }
         } finally {
             Files.deleteIfExists(tmp);
+        }
+    }
+
+    // A concurrent reader can briefly deny replacement on Windows. Only retry
+    // publication of the public catalog. Never truncate it or retry history I/O.
+    private static void replaceCatalog(Path tmp, Path path) throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (AccessDeniedException denied) {
+                if (attempt == 5 || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw denied;
+                try {
+                    Thread.sleep(5L << attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("写入方块目录已中断。", interrupted);
+                }
+            }
         }
     }
 
