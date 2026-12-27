@@ -167,14 +167,15 @@ MCarcher 独立服务提供 [24 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 ## 技能与材料
 
-独立服务内置 15 份技能，默认启用 13 份。下列两份建筑预设默认关闭。`--skills facade-depth,china-millennium` 仅启用这两份预设。该选项替换默认列表，同时启用的其他技能需在同一列表中指定。
+独立服务内置 16 份技能，默认启用 13 份。下列三份建筑预设默认关闭。`--skills facade-depth,china-millennium,china-districts` 仅启用这三份预设。该选项替换默认列表，同时启用的其他技能需在同一列表中指定。
 
 | 预设 | 分类 | 适用场景 |
 |---|---|---|
 | [facade-depth](../skills/facade-depth/SKILL.md) | 外墙与屋顶 | 针对平直墙面设计退窗、跨层边框、入口雨棚和转角折檐，附三层阅览室 |
 | [china-millennium](../skills/china-millennium/SKILL.md) | 整栋建筑 | [17 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
+| [china-districts](../skills/china-districts/SKILL.md) | 整栋建筑 | [8 套连片街区](大陆街区图册.md)，含大厦与商业街、住宅小区、厂区和校园，每类各有两个年代的样例 |
 
-两份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块，指南列出方块小镇和末日装饰的可选材料。模板原点位于入口或前场地面。仅新建的默认家属楼具有上述联动关系，其他模板的独立外挑件仍需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
+三份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块。仅新建的千禧年默认家属楼具有上述联动关系，其他模板的独立外挑件仍需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
 
 `list_skills` 仅列出已启用的技能，支持按 `category`、`mod` 和 `query` 筛选。分类和模组标签来自技能元数据。`mod` 支持模组 ID、`vanilla`、`modded` 或 `unmarked`。`offset` 和 `limit` 控制分页，`verbose` 控制是否附带说明。导入模组不会自动启用技能。
 
@@ -206,12 +207,25 @@ MCarcher 独立服务提供 [24 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 无效的 `variant` 会触发错误。平面模板包括 `l-wing`、`h-wing`、`courtyard` 和 `u-wing`。其中 `h-wing` 和 `courtyard` 采用自定义结构，通行检查以实际方块和门洞为准。`school` 对应单栋教学楼，`campus` 对应整个校园。体育馆和广场的原点间距见[馆前组合示意](千禧年建筑.md#体育馆与广场的衔接)。
 
+### 大陆街区
+
+使用 `--skills china-districts` 单独启用。省略 `variant` 放置北苑会展城。其他七个编号分别为 `electronics`、`workers`、`garden`、`mill`、`industrial`、`middle`、`university`。一次请求放置一片，建议先试算并检查 `districtAudit` 和 `inspect_district`，再按返回的 `planId` 和当前 `revision` 应用。
+
+```json
+{"revision":"<revision>","template":"china-districts","variant":"mill","origin":{"x":0,"y":64,"z":-192}}
+```
+
+原点位于南侧大道中心线，建筑向北展开。相邻地块向东加 224 格、向北减 192 格。街道端部会重叠，相接时由路网合并。地块边界、楼高、连片工程和分批导出范围见[街区图册](大陆街区图册.md#拼接与分批施工)。
+
+读取 `{"name":"china-districts","part":"template","variant":"mill"}` 时按响应的 `nextOffset` 继续请求，将各页 `markdown` 依次拼接后解析 JSON。桌面 MCP 用 `part: "exercise"`，试算及提案用 `exercise: "china-districts"`。只需放置时可直接使用模板名和编号，省去分页读取。
+
 ### 自定义技能
 
 自定义技能位于工作区的 `skills/<name>/SKILL.md`，需在启动列表中显式启用。`name` 必须与目录名一致，仅含小写英文字母、数字和短横线。格式示例见[方块小镇道路规范](../skills/yuushya-roads/SKILL.md)。
 
 - **模板定义**　`mapstudio` 代码块定义默认模板，附加模板的代码块标签为 `mapstudio <编号>`，如 `mapstudio landmark`。编号遵循技能名格式，不得重复或使用 `default`。
-- **读取范围**　每个模板独立包含 `anchor` 和 `operations`。指南不包含模板代码块。
+- **读取范围**　每个展开后的模板独立包含 `anchor` 和 `operations`。指南不包含模板代码块。
+- **内置街区引用**　可用 `{"anchor":"center","district":"convention"}` 引用北苑会展城。其余七个 `district` 值与各自的 `variant` 一致。同一文档内每个街区只能引用一次。引用只接受这两个字段，不能传入路径或外部资源。读取模板时仍返回常规操作，放置时仍经过规划器校验。
 - **容量与更新**　单文件上限 128 KiB，最多启用 64 份自定义技能，总计不超过 4 MiB。文件更新在服务重启后生效。
 
 ### 资源导入

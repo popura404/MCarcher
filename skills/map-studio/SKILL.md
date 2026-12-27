@@ -32,6 +32,8 @@ description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、管理区�
 
 新放置的 `china-millennium` 默认家属楼用一条操作生成主体和两件投影，占 3 项操作额度。读到 `binding` 时用 `parentId` 定位主体，按主体 ID 改层、移动或旋转。规则 `cn-residence` 第 1 版限 25×13 住宅、居中入口。旧楼和其他变体没有自动绑定。
 
+已启用 `china-districts` 时，省略 `variant` 放置会展城，另有 `electronics`、`workers`、`garden`、`mill`、`industrial`、`middle` 和 `university`。原点是南侧大道中心线上的地面点，一次一片，向东拼接 X 加 224、向北拼接 Z 减 192。先检查落位范围与现有设计，再试算和巡检。连片工程按选区分批施工。
+
 遇到 `ASSEMBLY_UNSUPPORTED_EDIT` 时说明限制，保留整组。用户决定独立编辑时，独立服务可用 `manage_design` 的 `action=detach_group`、成员 id 和最新 revision 冻结当前几何。带联动的工程采用 `mc-map-studio-2`，旧客户端无法打开，建议另存副本。按成员 id 导出会包含整组，传 area 会裁剪，检查范围外旧位置和 warnings。
 
 ## 街区通行

@@ -2,7 +2,7 @@
 
 方域 MCarcher 是面向 **Minecraft Java 版 1.20.1** 的地图设计项目，提供独立 MCP 服务和桌面编辑器。独立服务通过本地 stdio 接入 Codex 等 AI 客户端，支持读取大型存档、规划道路、生成建筑和编辑选区。桌面编辑器提供俯视、三维和漫游视图，支持模型预览、局部调整和设计提案复核。
 
-[MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md)
+[MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [街区图册](docs/大陆街区图册.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md)
 
 [![方域桌面编辑器中的三维地图与建筑属性](docs/images/editor.png)](docs/桌面编辑器.md)
 
@@ -91,9 +91,19 @@ npm run desktop
 
 ## 设计技能与建筑模板
 
-[技能库](skills/)包含 15 份内置技能，其中 13 份提供可按坐标放置的模板。技能按类别和模组标签筛选，导入模组不会自动启用技能。`list_skills` 仅返回已启用技能的元数据，`read_skill` 支持按章节或模板编号读取。
+[技能库](skills/)包含 16 份内置技能，其中 14 份提供可按坐标放置的模板。技能按类别和模组标签筛选，导入模组不会自动启用技能。`list_skills` 仅返回已启用技能的元数据，`read_skill` 支持按章节或模板编号读取。
 
-[外墙凹凸](skills/facade-depth/SKILL.md)和[中国大陆千禧年建筑](skills/china-millennium/SKILL.md)默认关闭。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
+[外墙凹凸](skills/facade-depth/SKILL.md)、[中国大陆千禧年建筑](skills/china-millennium/SKILL.md)和[大陆街区](skills/china-districts/SKILL.md)默认关闭。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
+
+### 大陆街区 · 九十年代到千禧年
+
+[八区图册与调研出处](docs/大陆街区图册.md) · [Java 1.20.1 原版存档](docs/examples/MCarcher-Districts-1.20.1.zip)
+
+在桌面端打开 **技能与教程 → 大陆街区 → 八区全景**。两条东西向大道连接 105 栋楼和 4 间锯齿顶车间。用左侧 8 个书签跳转到各区地标，或按年代打开半幅城区。底部模板菜单可以单独放置一片。运行 `npm run districts -- ./district-samples` 可在新目录中生成全部 11 份可编辑工程。
+
+[![北排从棉纺厂经过会展城、电子街到工业园，南排为新村、中学、大学和花园小区](docs/images/districts/all-city.jpg)](docs/大陆街区图册.md)
+
+### 千禧年建筑
 
 [千禧年建筑图册](docs/千禧年建筑.md)收录 17 套模板，涵盖 L 形、H 形、回字形和 U 形建筑，以及校园、住宅小区、商住组团、厂房、体育馆、城市广场和双塔。模板仅依赖原版方块，指南附有方块小镇和末日装饰的可选材料。
 
