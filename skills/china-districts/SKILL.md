@@ -1,6 +1,6 @@
 ---
 name: china-districts
-description: 中国大陆 1990 年代和千禧年前后的连片街区，原版大厦、商业街、职工新村和花园小区，可分区拼接。
+description: 中国大陆 1990 年代和千禧年前后的连片街区，原版大厦、商业街、职工新村、花园小区、棉纺厂和电子工业园，可分区拼接。
 metadata:
   mapstudio-category: building
   mapstudio-mods: vanilla
@@ -15,6 +15,10 @@ metadata:
 ## 小区 · workers / garden
 
 机电新村 workers 四排住宅朝南，各巷有晒衣架、树池和门斗。晴岚花园 garden 按四个小院布局，多层瓦顶住宅面向中央水庭，两座小高层靠北，南面设商铺和会所。
+
+## 厂区 · mill / industrial
+
+江桥一棉 mill 四间锯齿顶车间沿南北方向开高窗，西侧设铁路专用线，东侧保留烟囱和水塔。海丰工业园 industrial 的六栋标准厂房按工序分排，货运专道与职工主路分设，东侧有宿舍、食堂和球场。
 
 ## 拼接与修改
 
@@ -34,4 +38,12 @@ metadata:
 
 ```mapstudio garden
 {"anchor":"center","district":"garden"}
+```
+
+```mapstudio mill
+{"anchor":"center","district":"mill"}
+```
+
+```mapstudio industrial
+{"anchor":"center","district":"industrial"}
 ```

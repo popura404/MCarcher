@@ -18,7 +18,30 @@ const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPla
 `)
 const name='china-districts',doc=presets.find(d=>d.name===name)
 const origin={x:-149,y:71,z:247}
-const reference={convention:12,electronics:16,workers:18,garden:16}
+const reference={convention:12,electronics:16,workers:18,garden:16,mill:8,industrial:14}
+
+// Prove a common ground-level route from the public pavement to every door.
+// Allow no jumps or shortcuts through buildings. The first two air cells
+// must be clear even at tree trunks, road medians and free-standing gates.
+function walk(objects,targets){
+ const w=280,d=240,start=w*220+140
+ const cells=new Uint8Array(w*d)
+ design(objects,(x,y,z,state)=>{
+  const i=(z-origin.z+220)*w+x-origin.x+140
+  const mask=1<<(y-origin.y-1)
+  if(state==='minecraft:air')cells[i]&=~mask
+  else cells[i]|=mask
+ },{...itemsBounds(objects),minY:origin.y+1,maxY:origin.y+2})
+ const queue=[start+7*w]
+ assert.equal(cells[queue[0]],0)
+ cells[queue[0]]=4
+ for(let i=0;i<queue.length;i++)for(const step of [-1,1,-w,w]){
+  const j=queue[i]+step,x=j%w-140,z=Math.floor(j/w)-220
+  if(x< -112||x>111||z< -182||z>8||cells[j])continue
+  cells[j]=4;queue.push(j)
+ }
+ for(const [x,z] of targets)assert.equal(cells[start+z*w+x],4,'unreachable from public street at '+[x,z])
+}
 
 test('the opt-in district shelf serves ordinary, paged operations with no implicit file or code loading',()=>{
  assert.ok(architectureLesson(doc))
@@ -76,6 +99,19 @@ for(const [key,n] of Object.entries(reference))test(key+' keeps all storeys, str
  assert.deepEqual(district.issues,[])
  assert.equal(district.summary.pass,n)
  assert.ok(district.complete)
+ const targets=district.buildings.map(({start})=>[start.x-origin.x,start.z-origin.z])
+ if(key==='mill')for(const x of [-77,-19])for(const z of [-141,-81]){
+  const lane=new Map()
+  design(p.objects,(a,y,b,state)=>lane.set([a-origin.x,y-origin.y,b-origin.z].join(),state),{
+   minX:origin.x+x-2,maxX:origin.x+x+2,minY:origin.y,maxY:origin.y+2,
+   minZ:origin.z+z-31,maxZ:origin.z+z+7})
+  for(let i=-2;i<=2;i++)for(let j=-31;j<=7;j++){
+   assert.ok(lane.get([x+i,0,z+j].join()))
+   for(const h of [1,2])assert.ok(!lane.has([x+i,h,z+j].join()))
+  }
+  targets.push([x,z-31])
+ }
+ walk(p.objects,targets)
  const streets=new Set()
  design(p.objects.filter(o=>o.kind==='road'),(x,y,z)=>streets.add(x+','+z))
  for(const z of [0,-2,2])for(let x=-112;x<112;x++)assert.ok(streets.has([origin.x+x,origin.z+z].join()))
