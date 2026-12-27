@@ -37,6 +37,7 @@ import {showDetour} from './detour-ui'
 import {showGrade} from './grade'
 import {showDistrict} from './district-ui'
 import {showPlanning} from './planning/panel'
+import {showStyles} from './style-ui/panel'
 import {manageChunks} from './chunk-ui'
 import {selectionActions,selectionDialog,selectionPanel,type SelectionClipboard} from './selection-ui'
 import {floorPanel,adjustFloor} from './floor-ui'
@@ -274,7 +275,7 @@ function inspector(){
  el.dataset.id=selected
  if(vp.original){el.innerHTML=section('原存档对照','<p>正在查看上次保存退出后的实际方块。设计草稿暂时隐藏。点击下方按钮或按 Q 返回编辑。</p>'+b('original','Eye','返回设计'));return}
  if(tool==='area'&&area){
-  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('街区规划',b('planDistrict','MapPinned','在选区内规划街区')+b('inspectDistrict','Footprints','巡检选区内的入口'))
+  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('街区规划',b('planDistrict','MapPinned','在选区内规划街区')+b('styleManager','Paintbrush','为选区套用风格')+b('inspectDistrict','Footprints','巡检选区内的入口'))
   return
  }
  if(tool==='brush'){
@@ -312,6 +313,7 @@ function inspector(){
   }else if(o.kind==='prefab')s+=propertyGroup('投影参数',field('旋转',select('rotation',o.rotation,{0:'0°',90:'90°',180:'180°',270:'270°'}))+field('镜像',check('mirror',o.mirror))+field('用空气清除原方块',check('includeAir',o.includeAir))+b('palette','Paintbrush','替换投影材质')+o.template.warnings.map(s=>'<p class="warn">'+esc(s)+'</p>').join(''))
   else s+=propertyGroup('地形尺寸','<p>源图 '+(o.sourceWidth??o.width)+' × '+(o.sourceDepth??o.depth)+' 像素</p>'+pair(fx('width','宽',o.width,1,1048576),fx('depth','深',o.depth,1,1048576))+field('采样',select('sampling',o.sampling||'linear',{linear:'双线性 · 平滑',nearest:'最近邻 · 保持台阶'}))+field('东西翻转',check('flipX',!!o.flipX))+field('南北翻转',check('flipZ',!!o.flipZ)))+propertyGroup('高度映射',pair(fx('min','黑点',o.min,-2048,2047),fx('max','白点',o.max,-2048,2047))+field('黑白反转',check('invert',o.invert))+field('低地填水',check('water',o.water))+(o.water?fx('sea','填水至 Y',o.sea,-2048,2047):'')+mat('material','表层',o.material)+'<p>以原地面 Y 为基准挖填。启用填水时所有低于水位的列都会填入水。</p>')
  }
+ if(o.kind==='road'||o.kind==='building')s+=section('工程风格',b('styleManager','Paintbrush','提取或套用风格'))
  if(!o.hidden&&(o.kind==='building'||o.kind==='prefab'))s+=section('街区通行',b('inspectDistrict','Footprints','街区巡检 · 入口到人行道'))
  const unit=linked(o)?'整组':'此对象'
  s+=propertyGroup('对象操作',pair(b('copy','Copy',linked(o)?'复制整组':'复制'),btn('delete','Trash2',linked(o)?'删除整组':'删除','','wide bordered danger'))+(o.kind!=='terrain'?b('captureItem','Library','存入投影库')+b('schem','FileOutput','导出 .schem'):'')+b('one','PackageOpen','仅导出'+unit+'施工包')+(!p.world?b('oneWorld','Map','用'+unit+'生成独立存档'):''))
@@ -1176,6 +1178,10 @@ async function act(command:string){
    })
   }
   case 'agent':return agent.open()
+  case 'styleManager':{
+   if(drag||draft.length)throw Error('请先完成当前绘制，再管理工程风格')
+   return showStyles(vp,()=>({project:p,selection:area,id:selected,version}),commit)
+  }
   case 'planDistrict':{
    if(drag||draft.length)throw Error('请先完成当前绘制，再规划街区')
    const revision=version,selection=area

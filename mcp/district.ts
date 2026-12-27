@@ -8,9 +8,9 @@ import {districtProject} from '../src/urban/stage'
 import type {DistrictCandidate} from '../src/urban/types'
 import {sampling} from './map'
 
-type Context={project:Project,world?:World,signal:AbortSignal}
+export type Context={project:Project,world?:World,signal:AbortSignal}
 
-async function refresh({world,project,signal}:Context){
+export async function refresh({world,project,signal}:Context){
  signal.throwIfAborted()
  if(!world){
   if(project.world)throw Error('请重新关联原存档后再规划')

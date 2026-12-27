@@ -1,0 +1,113 @@
+/* Keep the library, palette and affected-object list visible together.
+   They scroll independently so confirmation never moves off-screen. */
+dialog:has(#styleStudio){width:min(1240px,96vw);max-height:96vh}
+dialog:has(#styleStudio) .heading{padding:12px 17px}
+dialog:has(#styleStudio) .content{padding:0}
+#styleStudio{display:grid;grid-template-columns:clamp(217px,19vw,252px) minmax(0,1fr) minmax(350px,34%);grid-template-rows:minmax(0,1fr) auto;height:min(762px,calc(94vh - 52px))}
+#styleStudio h3{font-size:12px;color:var(--dim);font-weight:500;margin:0;display:flex;align-items:center;gap:7px}
+#styleStudio small{color:var(--dim);font-size:11px}
+#styleStudio .warn{color:var(--warn)}
+#styleStudio .ok{color:var(--ok)}
+#styleRail,#styleCenter,#styleRight{min-height:0;min-width:0;display:flex;flex-direction:column}
+#styleRail,#styleRight{background:#1a1f26}
+#styleCenter{border-inline:1px solid var(--line)}
+#styleRail{padding:15px 12px 0}
+#styleRail[inert]{opacity:.65}
+.styleRailActions,.styleCommands,.styleTitle,.styleScopeTabs,.styleScopeStats,#styleBar,#styleReviewButtons,#styleEditButtons{display:flex;align-items:center;gap:7px}
+.styleRailActions button{flex:1;height:31px;font-size:12px;padding-inline:7px}
+#styleSearch{margin:11px 0 4px}
+#styleList{margin:0 -6px;padding:0 6px 12px}
+#styleList h3{justify-content:space-between;margin:15px 6px 9px}
+#styleList p{padding:0 6px}
+.styleCard{display:flex;flex-direction:column;align-items:stretch;gap:9px;min-height:62px;height:auto;width:100%;padding:11px 12px;margin-bottom:5px;text-align:left;background:#232931;border:1px solid #303741}
+.styleCard.on{border-color:#5178aa;color:#d7e8ff}
+.styleCard>span:first-child{line-height:1.3;text-overflow:ellipsis;overflow:hidden}
+.styleStrip{display:flex;align-items:center;gap:4px}
+.styleStrip:empty{display:none}
+.styleStrip .swatch{width:20px;height:14px}
+#styleToolbar{padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+.styleTitle{justify-content:space-between;gap:12px}
+.styleTitle b{font-size:15px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.styleTitle small{flex:none}
+.styleCommands{margin-top:12px}
+.styleCommands button{font-size:12px;height:28px;padding:0 8px}
+.styleCommands button.danger{margin-left:auto}
+.styleCommands button svg{width:14px}
+#styleBody,.styleReference{padding:12px 18px 18px}
+.styleReference{overflow:auto}
+#styleStudio .styleTypes{margin:0 0 10px;color:#ccdcf2}
+#styleStudio .styleParams h3,#styleStudio .styleEditSection h3{font-size:13px;font-weight:600;color:var(--text);margin:15px 0 7px}
+.styleParams h3 svg{color:var(--a)}
+.styleParam{display:grid;grid-template-columns:73px minmax(0,1fr) auto;align-items:center;gap:8px;border-bottom:1px solid #363d47;min-height:36px;padding:7px 0}
+.styleParam>span:first-child{font-size:12px;color:var(--dim)}
+.styleParam small{display:block;margin:3px 0 0 22px;font-family:var(--nums);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text}
+.styleValue{display:flex;align-items:center;min-width:0;gap:7px}
+.styleValue span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.styleDefault{color:var(--dim)}
+.styleTargets{padding:15px;border-bottom:1px solid var(--line)}
+.styleScopeTabs{margin-bottom:12px}
+.styleScopeTabs b{margin-right:auto}
+.styleScopeTabs button{height:28px;font-size:12px}
+#styleFind{margin-bottom:7px}
+#styleRegion{color:#c2cfde;font-size:12px}
+#styleRange{font:12px/1.6 var(--nums);overflow-wrap:anywhere}
+#styleRegion label,.styleKinds label{display:flex;gap:6px;align-items:center;margin-top:7px}
+#styleStudio input[type=checkbox]{margin:0;cursor:pointer}
+#styleRegion p{margin-bottom:0}
+.styleScopeStats{margin-top:11px;min-height:22px;color:var(--dim);font-size:12px}
+.styleScopeStats b{color:var(--a)}
+#styleRestore{margin-left:auto;font-size:12px;color:var(--a);height:23px;padding:0 4px}
+.styleWarning{display:flex;align-items:flex-start;gap:7px;color:var(--warn);font-size:12px;margin:4px 0 10px;padding:8px 10px;border:1px solid #733e3c;background:#412d2e;border-radius:5px;line-height:1.6;overflow-wrap:anywhere;user-select:text}
+.styleWarning svg{margin-top:1px}
+.styleWarning small{display:block;font-family:var(--nums)}
+#styleReviewIssues{max-height:21vh;overflow:auto;padding:0 14px}
+#styleReviewIssues:not(:empty){padding-top:8px;border-bottom:1px solid var(--line)}
+#styleReviewIssues p{margin:0 0 9px}
+#styleResults{padding:0 14px}
+.styleObject{display:flex;align-items:flex-start;gap:10px;border-bottom:1px solid var(--line);padding:12px 0}
+#styleStudio .styleObject input{margin-top:2px;flex:none}
+.styleReason,.styleObject details{flex:1;min-width:0}
+.styleReason>div,.styleObject summary{display:flex;align-items:center;gap:7px;line-height:19px}
+.styleObject summary{cursor:pointer;list-style:none}
+.styleReason svg,.styleObject summary svg{width:15px;height:15px;color:var(--dim)}
+.styleObject summary>svg:last-child{margin-left:auto}
+.styleObject details[open] summary>svg:last-child{transform:rotate(180deg)}
+.styleReason span,.styleObject summary span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.styleReason small{display:block;margin-top:5px;overflow-wrap:anywhere}
+.styleDiff{font-size:12px;display:grid;grid-template-columns:52px minmax(0,1fr) 13px minmax(0,1fr);align-items:center;gap:7px;margin-top:9px}
+.styleDiff>span:first-child,.styleDiff>svg{color:var(--dim)}
+.styleDiff .swatch{width:12px;height:12px}
+.styleDiff .styleValue{gap:5px}
+.styleDiff>span:last-child{color:#b8d9ff}
+#stylePages{display:flex;align-items:center;justify-content:center;gap:10px;font-size:12px;border-top:1px solid var(--line)}
+#styleBar{grid-column:1/-1;justify-content:space-between;padding:12px 17px;border-top:1px solid var(--line);min-height:58px}
+#styleBar>div:first-child{flex:1;min-width:0}
+#styleStatus{line-height:1.5;max-height:40px;overflow:auto;overflow-wrap:anywhere;font-size:12px;color:var(--dim);user-select:text}
+#styleProgress{height:5px;width:100%;max-width:400px;accent-color:var(--a)}
+#styleStudio #viewProposal{margin:0}
+.styleKinds{display:flex;align-items:center;gap:15px;margin:6px 0 12px;flex-wrap:wrap;font-size:12px}
+.styleEditSection{padding-top:2px}
+.styleEditSection .field>span{width:57px}
+.styleMaterial{display:flex;align-items:center;gap:6px;padding:3px 0}
+.styleMaterial .field{flex:1}
+.styleMaterial.active .field>span{color:var(--a)}
+.styleMaterial input{font:12px var(--nums)}
+.styleMaterial button{height:29px;width:29px;padding:0;border:1px solid #454e5c}
+.styleMaterial.active button{border-color:var(--a)}
+.styleEditSection>.field{margin:3px 0 6px}
+.stylePickHead{padding:15px 14px 9px;border-bottom:1px solid var(--line)}
+#stylePickSearch{margin:11px 0 7px}
+#styleChoices{padding:7px}
+#styleChoices button{display:flex;width:100%;height:auto;min-height:47px;justify-content:flex-start;gap:12px;padding:7px;text-align:left;line-height:1.4}
+#styleChoices button>span{overflow:hidden;text-overflow:ellipsis}
+#styleChoices small{display:block;overflow:hidden;text-overflow:ellipsis;font-family:var(--nums)}
+#styleChoices .swatch{width:22px;height:22px}
+@media(max-width:1160px){
+ #styleStudio{grid-template-columns:210px minmax(0,1fr) 347px}
+ #styleRail{padding-inline:10px}
+ .styleTitle b{font-size:14px}
+ #styleToolbar,#styleBody,.styleReference,.styleTargets{padding-inline:13px}
+ .styleCommands{gap:3px}
+ #styleBar{padding:9px 13px}
+ #styleBar button{padding-inline:9px;font-size:12px}
+}

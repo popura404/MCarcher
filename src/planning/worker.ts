@@ -3,6 +3,7 @@ import {indexHistory,restorePreview} from '../baseline'
 import {key} from '../model'
 import {SceneIndex} from '../spatial'
 import {verifySite} from '../urban/evidence'
+import {previewStyle} from '../styles/preview'
 import {planDistrict} from '../urban/plan'
 import type {Batch,Request,Response,Start} from './protocol'
 
@@ -26,7 +27,7 @@ const read:SamplingContext['readChunks']=async(coords,detail)=>{
  return data
 }
 async function plan({project,world,op}:Start){
- const history=indexHistory(op.kind==='plan'?project.patches:[])
+ const history=indexHistory(op.kind==='verify'?[]:project.patches)
  const hidden=new Set(project.objects.filter(o=>o.hidden).map(o=>o.id))
  const ctx:SamplingContext={
   project,world,index:new SceneIndex(project.objects),readChunks:read,
@@ -38,6 +39,10 @@ async function plan({project,world,op}:Start){
  if(op.kind==='verify'){
   await verifySite(ctx,op.evidence,{onProgress})
   send({kind:'verified'})
+  return
+ }
+ if(op.kind==='style'){
+  send({kind:'style',preview:await previewStyle(ctx,op.request,{onProgress})})
   return
  }
  const candidate=await planDistrict(ctx,op.spec,{

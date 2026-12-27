@@ -22,7 +22,7 @@ function array(raw:unknown,max:number,name:string):unknown[]{
  if(!Array.isArray(raw)||raw.length>max)throw Error(name+'最多 '+max+' 项')
  return raw
 }
-function box(raw:unknown,name:string):Bounds{
+export function box(raw:unknown,name:string):Bounds{
  const a=fields(raw,['minX','minY','minZ','maxX','maxY','maxZ'],name)
  const minX=integer(a.minX,-EDGE,EDGE,name+'最小 X'),minY=integer(a.minY,-2048,2047,name+'最低 Y'),minZ=integer(a.minZ,-EDGE,EDGE,name+'最小 Z')
  const maxX=integer(a.maxX,minX,EDGE,name+'最大 X'),maxY=integer(a.maxY,minY,2047,name+'最高 Y'),maxZ=integer(a.maxZ,minZ,EDGE,name+'最大 Z')

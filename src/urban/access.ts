@@ -12,7 +12,6 @@ const labels={pass:'可达',fail:'入口或通路受阻',unknown:'通行情况�
 /** Validate the final combined blocks. Use compact groups so widely scattered
  * front doors stay under the sampler's 128-chunk and 500,000-cell ceilings. */
 export async function checkAccess(ctx:SamplingContext,spec:DistrictSpec,items:Item[],issues:PlanIssue[],options:PlanOptions={}):Promise<DistrictAccess>{
- const {signal,onProgress}=options
  const old=ctx.project.objects,combined=[...old,...items],next=districtCandidate(ctx,combined)
  const added=new Set(items.filter(o=>o.kind==='building').map(o=>o.id))
  const affected=new Set(affectedBuildings(old,combined,16,next.index))
@@ -21,8 +20,22 @@ export async function checkAccess(ctx:SamplingContext,spec:DistrictSpec,items:It
   o.kind==='building'&&(affected.has(o.id)||touches(bounds(o),spec.area))||
   o.kind==='prefab'&&!o.binding&&!o.manual&&touches(bounds(o),spec.area)
  ))
+ return compareAccess(ctx,next,added,entries,affected,saved,issues,options)
+}
+
+/** A palette edit cannot close the entrance to an adjacent, unselected home. */
+export function checkChangedAccess(ctx:SamplingContext,objects:Item[],issues:PlanIssue[],options:PlanOptions={}){
+ const next=districtCandidate(ctx,objects)
+ const affected=new Set(affectedBuildings(ctx.project.objects,objects,16,next.index))
+ const entries=objects.filter(o=>o.kind==='building'&&!o.hidden&&affected.has(o.id))
+ return compareAccess(ctx,next,new Set(),entries,affected,new Set(),issues,options)
+}
+
+async function compareAccess(ctx:SamplingContext,next:SamplingContext,added:Set<string>,entries:Item[],
+ affected:Set<string>,saved:Set<string>,issues:PlanIssue[],options:PlanOptions):Promise<DistrictAccess>{
+ const {signal,onProgress}=options
  const result:DistrictAccess={buildings:[],checked:0,passed:0,failed:0,unknown:0,notApplicable:0,incomplete:0}
- const byId=new Map(combined.map(o=>[o.id,o]))
+ const byId=new Map(next.project.objects.map(o=>[o.id,o]))
  const earlier=entries.filter(o=>o.kind==='building').map(o=>o.id)
  const auditIds=[...added,...entries.map(o=>o.id)]
  const total=earlier.length+auditIds.length

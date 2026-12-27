@@ -9,6 +9,7 @@ export const finishes:Record<Finish,string>={auto:'默认配色',warm:'暖木',c
 export const defaultTrim='minecraft:gray_concrete'
 export const architectureOptions={facade:FACADES,crown:CROWNS,use:FLOOR_USES,finish:FINISHES}
 export function validateArchitecture(b:Partial<Building>){
+ if(b.autoLayout!==undefined&&b.autoLayout!=='classic'&&b.autoLayout!=='program')throw Error('无效的自动陈设布局')
  for(const k of ['facade','crown','use','finish'] as const)
   if(b[k]!==undefined&&!(architectureOptions[k] as readonly unknown[]).includes(b[k]))throw Error('无效建筑参数 '+k)
  if(b.bay!==undefined&&(!Number.isInteger(b.bay)||b.bay<3||b.bay>9))throw Error('开间 bay 应为 3 至 9 格')
@@ -98,7 +99,7 @@ export function applyRecipe<T extends Building>(b:T,recipe:Recipe):T{
  if(b.floors>2&&recipe==='library')floorPlans[b.floors-1]={use:'cafe',finish:'cool',split:false,facade:'frame'}
  if(b.floors>3&&recipe==='atelier')floorPlans[1]={use:'meeting',finish:'warm',split:false}
  // Preserve both horizontal footprint and structural type, including warehouse voids.
- const {partition:_,floorPlans:__,...rest}=b
+ const {partition:_,floorPlans:__,autoLayout:___,...rest}=b
  return {...rest,...options[recipe],split:recipe==='garden'||recipe==='exchange',furnished:true,
     ...(Object.keys(floorPlans).length?{floorPlans}:{})} as T
 }

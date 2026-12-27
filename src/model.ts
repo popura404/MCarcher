@@ -3,6 +3,8 @@ import {validateHeightfield,sampleHeight,type Heightfield} from './heightfield'
 import {validateArchitecture,validatePlans,validateFitout} from './architecture'
 export {validatePlans} from './architecture'
 import {validateCatalogData} from './catalog-data'
+import {readStylePresets} from './styles/data'
+import type {StylePreset} from './styles/types'
 import {validateTemplate} from '../engine/prefabs.ts'
 import type {SceneObject,Point,Bounds,Emit,Template,Road,Building as EngineBuilding,Prefab} from '../engine/index.ts'
 import {projectFormat,validateAssemblies,type Assembly,type Binding} from './assembly-data'
@@ -19,6 +21,7 @@ export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied'}
 export type CatalogData={blocks:import('./registry').BlockInfo[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
 export interface Project{
  catalog?:CatalogData
+ stylePresets?:StylePreset[]
  format:'mc-map-studio-1'|'mc-map-studio-2';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number,projectFolder?:string};
  objects:Item[];zones:Zone[];library:Template[];marks:(Point&{name:string})[];patches:HistoryPatch[]
 }
@@ -123,12 +126,13 @@ function decode(str:string){
 export function serialize(p:Project,view:View){
  const format=projectFormat(p.objects)
  if(format==='mc-map-studio-2')validateAssemblies(p.objects,format)
+ const styles=p.stylePresets===undefined?{}:{stylePresets:readStylePresets(p.stylePresets)}
  const assets=new Map<Template,number>(),heights=new Map<Uint16Array,number>()
  function ref<T>(map:Map<T,number>,v:T){if(!map.has(v))map.set(v,map.size);return map.get(v)!}
  const library=p.library.map(t=>ref(assets,t))
  const objects=p.objects.map(o=>o.kind==='prefab'?{...o,template:ref(assets,o.template)}:
   o.kind==='terrain'?{...o,heights:ref(heights,o.heights)}:o)
- return JSON.stringify({...p,format,view,library,objects,assets:[...assets.keys()],heightmaps:[...heights.keys()].map(encode)})
+ return JSON.stringify({...p,...styles,format,view,library,objects,assets:[...assets.keys()],heightmaps:[...heights.keys()].map(encode)})
 }
 function checkBatch(batch:HistoryPatch){
  if(!batch||!Array.isArray(batch.palette)||batch.palette.length>65536||!Array.isArray(batch.changes)||!Array.isArray(batch.ids)||!['pending','applied'].includes(batch.status))throw Error('工程中的施工记录损坏')
@@ -143,6 +147,7 @@ export function parseProject(text:string):Project&{view:View}{
  if(!['mc-map-studio-1','mc-map-studio-2'].includes(p?.format)||typeof p.name!=='string'||!Array.isArray(p.objects)||!Array.isArray(p.marks)||!Array.isArray(p.library)||!Array.isArray(p.zones)||!Array.isArray(p.patches)||!Number.isInteger(p.ground)||Math.abs(p.ground)>4096)throw Error('工程格式错误')
  if(p.world&&(!p.world.path||!p.world.dimension||typeof p.world.path!=='string'||typeof p.world.dimension!=='string'||!Number.isInteger(p.world.dataVersion)))throw Error('关联存档信息无效')
  if(p.catalog!==undefined)validateCatalogData(p.catalog)
+ if(p.stylePresets!==undefined)p.stylePresets=readStylePresets(p.stylePresets)
  const assets=p.assets||[]
  const heightmaps=(p.heightmaps||[]).map(decode)
  const unpack=(t:Template|number)=>typeof t==='number'?assets[t]:t

@@ -55,4 +55,8 @@ export function dialog(title:string,body:string,label='',ok?:()=>any,extra=''){
 }
 export const styles={warehouse:'工业仓库',residential:'住宅楼',shop:'沿街商铺'}
 export const materials:Record<string,string>={}
+for(const [id,name] of Object.entries({
+ light_gray_stained_glass:'淡灰色染色玻璃',ochre_froglight:'赭黄蛙明灯',polished_blackstone:'磨制黑石',
+ andesite:'安山岩',red_terracotta:'红色陶瓦',polished_diorite:'磨制闪长岩',smooth_quartz:'平滑石英块'
+}))materials['minecraft:'+id]=name
 for(const [id,n] of Object.entries({black_concrete:'沥青黑',gray_concrete:'灰色混凝土',light_gray_concrete:'浅灰混凝土',white_concrete:'白色混凝土',yellow_concrete:'黄色混凝土',orange_concrete:'橙色混凝土',red_concrete:'红色混凝土',cyan_concrete:'青色混凝土',blue_concrete:'蓝色混凝土',orange_terracotta:'橙色陶瓦',terracotta:'陶瓦',white_terracotta:'白色陶瓦',bricks:'红砖',smooth_stone:'平滑石',stone:'石头',stone_bricks:'石砖',smooth_sandstone:'平滑砂岩',deepslate_tiles:'深板岩瓦',polished_andesite:'磨制安山岩',polished_basalt:'磨制玄武岩',glass:'玻璃',light_blue_stained_glass:'浅蓝色玻璃',oak_planks:'橡木板',spruce_planks:'云杉木板',iron_block:'铁块',grass_block:'草方块',sand:'沙子',dirt:'泥土',gravel:'砂砾',sea_lantern:'海晶灯',air:'空气'}))materials['minecraft:'+id]=n

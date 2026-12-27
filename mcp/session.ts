@@ -16,6 +16,7 @@ import {entryReview} from '../src/district-plan'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
 import {DistrictReviews} from './district'
+import {changePreset,stylePage,StyleReviews} from './styles'
 
 type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
 const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
@@ -44,6 +45,7 @@ export async function createSession(opts:Options){
  const undo:Project[]=[],redo:Project[]=[]
  const plans=new Map<string,Prepared>()
  const districts=new DistrictReviews()
+ const styleReviews=new StyleReviews()
  let patchPreviews=new PatchPreviews()
  let catalog:Project['catalog'],names:Record<string,string>=defaults
  function labels(){
@@ -57,6 +59,7 @@ export async function createSession(opts:Options){
   counter++
   plans.clear()
   districts.clear()
+  styleReviews.clear()
   patchPreviews=new PatchPreviews()
  }
  function commit(next:Project,barrier=false){
@@ -240,6 +243,7 @@ export async function createSession(opts:Options){
   const ctx={project,world,signal,input:disk.input,output:disk.output}
   switch(name){
    case 'studio_status':return status()
+   case 'list_styles':return stylePage(project,a)
    case 'read_map':return nearby(a)
    case 'edit_selection':{
     const {action,area,revision:expected,dryRun:preview,...fields}=a
@@ -290,6 +294,20 @@ export async function createSession(opts:Options){
     return {path:file.relative,bytes:savedFile.bytes,format:projectFormat(project.objects),dirty:false}
    }
    case 'manage_design':return manage(a)
+   case 'edit_style':{
+    const {next,result}=changePreset(project,a)
+    if(next!==project)commit(next)
+    return result
+   }
+   case 'preview_style':return styleReviews.preview(ctx,{ref:a.ref,target:a.target,excludeIds:a.excludeIds},checkRevision)
+   case 'cancel_style':return styleReviews.cancel(a.previewId)
+   case 'apply_style':{
+    const {next,result}=await styleReviews.accept(ctx,a.previewId,a.confirm)
+    checkRevision()
+    styleReviews.get(a.previewId)
+    commit(next)
+    return result
+   }
    case 'delete_chunks':return chunks(a,true,signal)
    case 'plan_district':{
     const {revision:_,...params}=a

@@ -297,6 +297,7 @@ export function designBuilding(vp:Viewport,project:Project,original:Building,sta
   if(pane==='base'){
    if(value===undefined&&!['trim','partition'].includes(k))throw Error('请选择建筑材料')
    const changed={...b,[k]:value}
+   if(k==='use'||k==='finish')delete changed.autoLayout
    write(changed)
   }else changeLevel({...floor(),[k]:value})
  }

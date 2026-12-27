@@ -11,7 +11,7 @@ export const savedView=(vp:Viewport)=>documentView??vp.view
 
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;district?:boolean;cut?:number;locate?:Point}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
  const changes=changed.filter(o=>o.kind!=='prefab'||!o.binding)
@@ -23,7 +23,8 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  const shell=document.createElement('section')
  const targets=changes.map((o,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(o.name.slice(0,40))+'</option>').join('')
  shell.id='mapPreview'
- shell.innerHTML='<div class="previewBar"><b>'+(options.district?'街区预览':options.building?'建筑预览':'提案预览')+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
+ const title=options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
+ shell.innerHTML='<div class="previewBar"><b>'+title+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
   '<i class="sep"></i>'+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+
   '<div class="previewNote"><b id="previewState"></b><span id="previewKeys"></span><span id="previewLoading"></span></div>'+
@@ -92,7 +93,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   vp.update(prior?p:draft,true)
  }
  function compare(){
-  control('before').innerHTML=icon(prior?'EyeOff':'Eye')+(prior?(options.building?'返回草稿':'返回提案'):'查看原设计')
+  control('before').innerHTML=icon(prior?'EyeOff':'Eye')+(prior?(options.style?'试用风格':options.building?'返回草稿':'返回提案'):'查看原设计')
   control('before').classList.toggle('on',prior)
   $('previewState').textContent=(prior?'原设计':'预览中 · 未应用')+(point?'　定位 '+[point.x,point.y,point.z].join(', '):'')
   vp.update(prior?p:draft)

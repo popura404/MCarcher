@@ -79,6 +79,9 @@ export interface Building extends Common, Point {
   crown?:Crown
   use?:FloorUse
   finish?:Finish
+  /** A style change may recolor automatic furniture without selecting a
+   * different layout. Absent on older and manually configured buildings. */
+  autoLayout?:'classic'|'program'
   partition?:string
   /** Signed offset of the main door from its default local x-coordinate. */
   doorOffset:number

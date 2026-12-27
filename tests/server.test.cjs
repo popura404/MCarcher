@@ -57,6 +57,46 @@ const road={type:'road.add',name:'滨河大道',points:[[-16,64,0],[24,64,0]],wi
 const shop={type:'building.add',style:'shop',x:1,y:64,z:-20,width:13,depth:13,floors:2}
 const settings={timeout:45000}
 
+test('standalone style tools keep preset and object changes separate, with explicit consent over stdio',settings,async t=>{
+ const root=await sandbox(t),{call,rpc}=await connect(t,root)
+ const {tools}=await rpc('tools/list')
+ for(const [name,readOnly] of [['list_styles',true],['edit_style',false],['preview_style',true],['apply_style',false],['cancel_style',false]])
+  assert.equal(tools.find(tool=>tool.name===name).annotations.readOnlyHint,readOnly)
+ const {revision:start}=await call('studio_status')
+ const added=await call('apply_design',{revision:start,operations:[road,shop]})
+ const [id,shopId]=added.ids
+ const {styles}=await call('list_styles')
+ const ref={id:styles[0].id,revision:styles[0].revision}
+ const copy=await call('edit_style',{revision:added.revision,action:'copy',ref,name:'老街'})
+ const revision=copy.revision
+ const request={revision,ref:{id:copy.style.id,revision:1},target:{id}}
+ const before=await call('studio_status')
+ const p=await call('preview_style',request)
+ assert.ok(p.ready)
+ assert.deepEqual(p.affected,[id])
+ assert.equal(p.changes[0].after.material,styles[0].road.material)
+ assert.equal('points' in p.changes[0].after,false)
+ assert.deepEqual(await call('studio_status'),before)
+ await assert.rejects(call('apply_style',{revision,previewId:p.previewId}),/confirm/)
+ await assert.rejects(call('apply_style',{revision,previewId:p.previewId,confirm:false}),/confirm/)
+ await call('cancel_style',{revision,previewId:p.previewId})
+ await assert.rejects(call('apply_style',{revision,previewId:p.previewId,confirm:true}),/过期/)
+ const r=await call('preview_style',request)
+ const accepted=await call('apply_style',{revision,previewId:r.previewId,confirm:true})
+ assert.ok(accepted.applied)
+ assert.equal((await call('studio_status')).undo,before.undo+1)
+ const painted=await call('read_object',{id})
+ assert.equal(painted.material,styles[0].road.material)
+ assert.deepEqual(painted.points,road.points)
+ const extracted=await call('edit_style',{action:'extract',revision:accepted.revision,objectId:shopId,name:'老街商铺'})
+ assert.deepEqual(extracted.style.appliesTo,['shop'])
+ const deleted=await call('edit_style',{revision:extracted.revision,action:'delete',ref:request.ref})
+ assert.ok(deleted.changed)
+ assert.equal((await call('read_object',{id})).material,painted.material)
+ await assert.rejects(call('preview_style',{...request,revision:deleted.revision}),/已删除/)
+ assert.deepEqual(await fs.readdir(root),[])
+})
+
 test('standalone neighborhood preview, explicit confirmation, cancellation and single undo over stdio',settings,async t=>{
  const root=await sandbox(t),{call,rpc}=await connect(t,root)
  const {tools}=await rpc('tools/list')

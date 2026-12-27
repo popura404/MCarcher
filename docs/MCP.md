@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-MCarcher 独立服务提供 [27 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
+MCarcher 独立服务提供 [32 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
 
 ## 连接与状态
 
@@ -112,6 +112,29 @@ MCarcher 独立服务提供 [27 个 MCP 工具](../mcp/tools.cjs)，支持在进
 - 返回的 `districtId` 绑定当前工程和本次试算结果。对象的 `objectId` 可供 `inspect_district` 使用，传入 `revision`、`districtId`、`ids` 和 `includePath: true` 核对主入口到人行道的通路。地块和道路的局部编号只用于本次规划关系。查看 `issues`、`access`、`shortfall` 和 `ready` 后再决定是否接受。
 - 放弃时调用 `cancel_district` 并提供 `revision`、`districtId`。接受时调用 `apply_district`，除上述两个参数外还必须明确传入 `confirm: true`。每个会话仅暂存最近 4 个街区候选，版本变化或重启即失效。普通设计的 `planId` 不可混用。
 - 确认时重读参与分析的原始区块，数据变化则重新试算。整片只产生一条撤销记录。用 `manage_design` 的 `undo` 或 `redo` 回退或恢复，`save_project` 另行保存。对关联世界仍需独立预检、导出施工包及游戏内确认。
+
+## 管理工程风格
+
+`list_styles` 分页读取内置示例和最多 256 个工程预设。顶层 `revision` 是工程版本字符串，嵌套在 `ref` 里的 `revision` 是风格修订号。改名和更新会增加修订号。预设是可复用的外观参数，实际对象独立保存套用后的值。
+
+| 工具 | 参数与结果 |
+| --- | --- |
+| `edit_style` | 传工程 `revision` 和 `action`。新建用 `create` 加 `draft`，从可见道路或建筑提取用 `extract` 加 `objectId` 和 `name`。复制和改名用 `copy` 或 `rename` 加 `ref` 和 `name`。更新用 `update` 加 `ref` 和完整 `draft`，删除用 `delete` 加 `ref`。内置风格仅可复制 |
+| `preview_style` | 传工程 `revision`、`ref` 和 `target`，后者只填 `id` 或 `area`。可另传 `excludeIds`。检查 `affected`、`materials`、`issues`、`skipped` 与 `changes`。每轮最多涉及 4,096 个对象，变更、问题和跳过明细各展示前 128 条 |
+| `apply_style` | 仅接受 `ready` 为真的预览。带工程 `revision`、`previewId` 和 `confirm: true`，复核底图后一次写入草稿 |
+| `cancel_style` | 传工程 `revision` 和 `previewId`。会话只留最近四份风格预览。取消、工程版本变更或服务重启后需重新生成 |
+
+以下请求可用于 `preview_style`。单体试用时可改用 `"target":{"id":"old-street"}`。回退和重做使用 `manage_design`，另行调用 `save_project` 保存。
+
+```json
+{
+  "revision":"当前工程版本",
+  "ref":{"id":"industrial-90s","revision":1},
+  "target":{"area":{"minX":-112,"maxX":111,"minY":-64,"maxY":319,"minZ":-96,"maxZ":95}}
+}
+```
+
+新建和更新的 `draft` 须有 `name`、`appliesTo` 和适用的 `building` 或 `road`。支持字段见[风格类型](../src/styles/types.ts)。例如 `{"name":"砖砌车间","appliesTo":["warehouse"],"building":{"wall":"minecraft:bricks","facade":"masonry","finish":"industrial"}}`。未知模组材质可写入预设，套用前必须能在当前方块目录验证。
 
 ## 街区通行巡检
 

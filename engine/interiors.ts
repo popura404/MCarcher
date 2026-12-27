@@ -32,6 +32,11 @@ const finishes={
   industrial:palette('polished_andesite','waxed_cut_copper','smooth_stone','polished_deepslate','polished_blackstone','yellow_wool','pearlescent_froglight[axis=y]')
 }
 type Materials=typeof finishes.warm[number]
+/** Classic furnishings share the same desks, seats and partition colors.
+ * The old layout already determines their positions and facing. */
+export function interiorPalette(scheme:Scheme,rotation:number):Readonly<Materials>{
+  return finishes[scheme][quarter(rotation)]
+}
 const books='minecraft:bookshelf',screen='minecraft:black_concrete',pillow='minecraft:white_wool'
 const goods=['minecraft:red_wool','minecraft:honeycomb_block','minecraft:lime_wool','minecraft:light_blue_wool']
 

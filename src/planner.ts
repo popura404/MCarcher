@@ -301,6 +301,7 @@ function candidate(o:Data,kind:string,p:Project,materials:Record<string,string>,
       depth:n('depth',11,BUILD_LIMIT,d.depth),floors,doorOffset:n('doorOffset',-256,256,d.doorOffset),
       furnished:flag('furnished',d.furnished),split:flag('split',d.split),wall:mat('wall',d.wall),
       roof:mat('roof',d.roof),floor:mat('floor',d.floor),glass:mat('glass',d.glass)})
+    if(o.use!==undefined&&building.use!==d.use||o.finish!==undefined&&building.finish!==d.finish)delete building.autoLayout
     return o.assembly===undefined?building:{...building,assembly:newAssembly(o.assembly,uid)}
   }
   if(kind==='prefab'){

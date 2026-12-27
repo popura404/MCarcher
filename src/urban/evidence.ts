@@ -26,14 +26,15 @@ async function fingerprint(raw:Raw){
 }
 
 export function watchSite(source:SamplingContext,signal?:AbortSignal){
- const {project,world}=source,{objects,zones,ground,patches,catalog}=project,serial=world?.serial
+ const {project,world}=source,{objects,zones,ground,patches,catalog,stylePresets}=project,serial=world?.serial
  const seen=new Map<string,Evidence[number]>()
  let invalid=false
  function check(){
   signal?.throwIfAborted()
   if(invalid||source.project!==project||source.world!==world||world?.serial!==serial||project.objects!==objects||
-     project.zones!==zones||project.ground!==ground||project.catalog!==catalog||project.patches!==patches)
-   throw Error('街区规划期间工程或底图已变化，请重新规划')
+     project.zones!==zones||project.ground!==ground||project.catalog!==catalog||project.patches!==patches||
+     project.stylePresets!==stylePresets)
+   throw Error('试算期间工程或底图已变化，请重新预览')
  }
  const ctx:SamplingContext={
   project,world,get index(){check();return source.index},

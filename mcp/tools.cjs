@@ -9,6 +9,14 @@ const x=int(-29999983,29999983),z=x,y=int(-4096,4096),path=str(1024),id=str(128)
 const revision={...str(160),description:'Current revision from studio_status or the last result.'}
 const box={minX:x,minY:y,minZ:z,maxX:x,maxY:y,maxZ:z}
 const area={...obj(box,Object.keys(box)),description:'Inclusive XYZ box.'}
+const ref=obj({id,revision:int(1,Number.MAX_SAFE_INTEGER)},['id','revision'])
+const material=str(256)
+const styleDraft=obj({
+ name:str(80),appliesTo:array(one('road','warehouse','residential','shop'),4),
+ building:obj({wall:material,roof:material,floor:material,glass:material,trim:material,partition:material,
+  facade:one('classic','frame','ribbon','masonry','loggia'),finish:one('auto','warm','cool','industrial')}),
+ road:obj({material,sidewalkMaterial:material,markingMaterial:material,lampMaterial:material,poleMaterial:material,plinthMaterial:material})
+},['name','appliesTo'])
 const layer=one('world','design','combined')
 const chunk=int(-1874999,1874998)
 const rect={minCx:chunk,maxCx:chunk,minCz:chunk,maxCz:chunk}
@@ -31,6 +39,17 @@ function tool(name,description,properties={},required=[],write=false,destructive
 }
 const tools=[
  tool('studio_status','Start here. Get revision, draft state, world extent, chunkEdits permission, counts and cache stats. Starts empty unless configured.'),
+ tool('list_styles','List built-in and project palette presets with material checks and style revision numbers. Use {id, revision} as ref.',{offset,limit}),
+ tool('edit_style','Edit project presets only. create: draft. extract: objectId and name. copy or rename: ref and name. update: ref and full draft. delete: ref. Already styled objects are independent.',{
+  revision,action:one('create','extract','copy','rename','update','delete'),draft:styleDraft,ref,objectId:id,name:str(80)
+ },['revision','action'],true),
+ tool('preview_style','Review appearance changes in a private draft. Choose exactly one target: id or inclusive area. Exclude individual object IDs. Returns previewId, affected IDs, and up to 128 details per list.',{
+  revision,ref,target:obj({id,area}),excludeIds:{...array(id,4096),minItems:0}
+ },['revision','ref','target']),
+ tool('apply_style','Apply one reviewed style with explicit confirmation. Preserves geometry and linked fixtures. No file writes.',{
+  revision,previewId:str(64),confirm:{...bool,enum:[true]}
+ },['revision','previewId','confirm'],true),
+ tool('cancel_style','Discard one appearance preview without changing the project.',{revision,previewId:str(64)},['revision','previewId'],true),
  tool('open_project','Switch to a new flat draft, .mcs project or linked Java world (read-only by default). Refresh rereads the world without dropping edits. Paths are workspace relative. worldPath can relocate a linked .mcs.',{
   revision,mode:one('new','open','world','refresh'),path,worldPath:path,name:str(128),ground:int(-63,316),dimension:str(128),discard:bool
  },['mode','revision'],true,true),

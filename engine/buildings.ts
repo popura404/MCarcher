@@ -1,6 +1,6 @@
 import type { Bounds,Building,Emit,DetailBox } from './model.ts'
 import { AIR, limitInt, makeBuilding, point, quarter, FLOOR_HEIGHT } from './model.ts'
-import { makeInterior } from './interiors.ts'
+import { interiorPalette, makeInterior } from './interiors.ts'
 import { makeFacade } from './facades.ts'
 import { inverseXZ, transformState, transformXZ } from './states.ts'
 
@@ -127,6 +127,7 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
   const northDoor=divider+Math.min(3,officeWidth-4)
   const layouts:FloorLayout[]=[]
   const furnishings:(ReturnType<typeof makeInterior>|undefined)[]=[]
+  const classicColors:(ReturnType<typeof interiorPalette>|undefined)[]=[]
   const partitions:string[]=[],flooring:string[]=[]
   const details:(DetailBox[]|undefined)[]=[]
   const facade=b.facade&&b.facade!=='classic'||b.crown&&b.crown!=='classic'||
@@ -146,9 +147,15 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
       }
       if(visible.length)details[f]=visible
     }
-    if(use!=='auto'||finish!=='auto')furnishings[f]=makeInterior(b,plan,layouts[f],f,use,finish)
+    // Historically choosing a finish also switched the automatic furnishing
+    // algorithm. A style preset recolors the existing algorithm instead.
+    // Explicit per-level finishes and named uses retain their own behavior.
+    const layout=use==='auto'&&settings?.finish===undefined?b.autoLayout:undefined
+    if(layout==='classic'){
+      if(finish!=='auto')classicColors[f]=interiorPalette(finish,b.rotation)
+    }else if(layout==='program'||use!=='auto'||finish!=='auto')furnishings[f]=makeInterior(b,plan,layouts[f],f,use,finish)
     const partition=settings?.partition??b.partition
-    partitions[f]=partition?oriented(partition):furnishings[f]?.partition??wall
+    partitions[f]=partition?oriented(partition):furnishings[f]?.partition??classicColors[f]?.partition??wall
     flooring[f]=settings?.floor?oriented(settings.floor):floor
   }
   // Openings are structural. The storefront keeps the legacy entry coordinates.
@@ -228,6 +235,7 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
     const room=furnishings[f]
     if(room)return room.at(x,z,sy)
     if(sy>2)return AIR
+    const colors=classicColors[f]
     // Reserve the new through aisle and the corridor from the stair landing.
     // Never put the shop counter or a bookcase across a moved doorway.
     if(layout.split&&(x===layout.doorX||z>=layout.frontZ&&z<sz-1))return AIR
@@ -235,7 +243,7 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
       if(gap(x,entry-1,entry+doorW+1))return AIR
       if(z>=2&&z<sz-1&&x%4===2&&x>=2&&x<sx-1)return 'minecraft:bookshelf'
       if(z===sz+1&&x>1&&x<sx-2&&sy===1)
-        return x===2?'minecraft:crafting_table':'minecraft:polished_diorite'
+        return x===2?'minecraft:crafting_table':colors?.desk??'minecraft:polished_diorite'
       return AIR
     }
     // Keep both door approaches, the landings and the north/south aisle open.
@@ -244,8 +252,8 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
     if(x===divider+1&&sz>=6&&z>=sz&&z<sz+3&&officeWidth>=8)return 'minecraft:bookshelf'
     if(x<=divider+1||x>=w-2||z>=sz-3||z<1)return AIR
     if(x===sx||x===sx+1)return AIR
-    if(z%4===1&&sy===1)return x%4===1?'minecraft:crafting_table':'minecraft:oak_planks'
-    if(z%4===2&&x%3===1&&sy===1)return chair
+    if(z%4===1&&sy===1)return x%4===1?'minecraft:crafting_table':colors?.desk??'minecraft:oak_planks'
+    if(z%4===2&&x%3===1&&sy===1)return colors?.south??chair
     if(!warehouse&&x===2&&sy===1&&z%4===3)return 'minecraft:bookshelf'
     return AIR
   }
