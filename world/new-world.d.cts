@@ -3,7 +3,7 @@ type Patch={format:string,dimension:string,dataVersion:number,palette:string[],c
 type Block={id:string,defaultState:string,blockEntity:boolean,properties:Record<string,string[]>}
 type Destination={dryRun:true,parent?:string,folder?:never}|{dryRun?:false,parent:string,folder?:string}
 export function createFlatWorld(options:Destination & {
-  name:string,ground:number,patch:string|Patch,modBlocks?:Block[],
+  name:string,ground:number,patch:string|Patch|readonly (string|Uint8Array)[],modBlocks?:Block[],
   spawn?:Pick<Spawn,'x'|'z'>&{y?:number},spawnRadius?:number,signal?:AbortSignal
 }):Promise<{
   /** Empty when dryRun is true. */

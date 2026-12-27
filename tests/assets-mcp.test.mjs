@@ -59,6 +59,22 @@ test('asset pipeline imports 16-bit heights and reuses a bounded schematic with 
  await assert.rejects(importAsset(ctx,{kind:'heightmap',path:'terrain.png',x:29_999_983,width:2}))
 })
 
+test('an explicit flat area exports its ground, but an isolated object leaves untouched cells empty',async t=>{
+ const ctx=await session(t)
+ const obj=await terrain(ctx)
+ const area={minX:-2,maxX:-1,minZ:-1,maxZ:-1,minY:63,maxY:64}
+ for(const selected of [false,true]){
+  const file=selected?'object.schem':'area.schem'
+  await exportDesign(ctx,{format:'schem',path:file,area,...(selected?{id:obj.id}:{})})
+  const {project}=await importAsset(ctx,{kind:'template',path:file})
+  const t=project.library[0]
+  const at=i=>t.palette[t.blocks[2*i+1]]
+  assert.equal(at(0),selected?'minecraft:air':'minecraft:dirt')
+  assert.equal(at(2),selected?'minecraft:air':'minecraft:grass_block[snowy=false]')
+  assert.equal(at(3),'minecraft:stone')
+ }
+})
+
 test('local mod archives add labels only; registered state definitions come from a Forge catalog',async t=>{
  const ctx=await session(t)
  await fs.writeFile(await ctx.input('road.jar'),archive([

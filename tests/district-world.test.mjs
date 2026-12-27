@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {open,writeFile} from 'node:fs/promises'
 import path from 'node:path'
-import {gunzipSync,inflateSync} from 'node:zlib'
+import {gzipSync,gunzipSync,inflateSync} from 'node:zlib'
+import {openWorld} from '../world/index.cjs'
 import {centralDir,readRaw} from '../world/jar.cjs'
 import nbt from '../world/nbt.cjs'
 import {maskFromHeader} from '../world/region.cjs'
@@ -11,9 +12,10 @@ import {temporary} from '../world/test/fixtures.cjs'
 import {buildDistrictWorld} from '../tools/district-world.mjs'
 import {bundle} from './bundle.mjs'
 
-const {districtProject,design,stateResolver}=bundle(`
+const {districtProject,design,stateResolver,serialize,createSession}=bundle(`
  export {districtProject} from './src/districts/projects'
- export {design} from './src/model'
+ export {design,serialize} from './src/model'
+ export {createSession} from './mcp/session'
  export {stateResolver} from './src/registry'
 `)
 
@@ -78,7 +80,7 @@ test('the downloadable vanilla world matches every designed cell in the joined c
  await verify(file)
 })
 
-test('the sample can be rebuilt from eight bounded exports with no missing road seams',async()=>{
+test('automatic chunk batches rebuild the entire sample with no missing road seams',async()=>{
  const tmp=await temporary()
  try{
   const file=path.join(tmp.dir,'rebuilt.zip')
@@ -86,4 +88,34 @@ test('the sample can be rebuilt from eight bounded exports with no missing road 
   const handle=await open(file)
   try{await verify(handle)}finally{await handle.close()}
  }finally{await tmp.cleanup()}
+})
+
+test('MCP exports an edited full-city .mcs with hidden objects and protected pavement',async t=>{
+ const tmp=await temporary()
+ let session
+ t.after(async()=>{await session?.close();await tmp.cleanup()})
+ const {project,view}=districtProject('all')
+ project.objects.find(o=>o.id==='mill-1').hidden=true
+ project.zones.push({id:'keep',name:'keep',minX:215,maxX:215,minZ:-185,maxZ:-185,minY:64,maxY:64})
+ await writeFile(path.join(tmp.dir,'edited.mcs'),gzipSync(serialize(project,view)))
+ session=await createSession({root:tmp.dir,project:'edited.mcs',enabled:[]})
+ const signal=new AbortController().signal
+ const {revision}=await session.call('studio_status',{},signal)
+ const out=await session.call('export_design',{revision,format:'world',path:'city'},signal)
+ assert.equal(out.valid,true)
+ assert.ok(out.batches>1&&out.count>2_000_000&&out.count<2_284_338)
+ assert.ok(out.skipped>0)
+ assert.equal(out.changes,out.count)
+ assert.equal(out.revision,revision)
+ assert.equal(out.records,undefined)
+ const world=await openWorld(path.join(tmp.dir,'city'))
+ try{
+  const at=async(x,y,z)=>{
+   const c=await world.getChunk(x>>4,z>>4,true)
+   return c?blockAt(c,x,y,z):undefined
+  }
+  assert.ok([undefined,'minecraft:air'].includes(await at(-71,81,-233)))
+  assert.equal(await at(215,64,-185),'minecraft:grass_block[snowy=false]')
+  assert.equal(await at(216,64,-185),'minecraft:smooth_stone')
+ }finally{await world.close()}
 })

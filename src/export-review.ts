@@ -1,12 +1,13 @@
 import {escapeHtml as esc} from './api'
 import type {HistoryPatch,World,Point} from './model'
+import type {WorldReport} from './compile-worker'
 import {dialog,btn,close,modal} from './ui'
 type Problem=Point&{state:string,count:number}
 export type Report={
  text:string;count:number;chunks:number;history:HistoryPatch[];air:number;replace:number;restored:number;skipped:number;deferred:number;problems:Problem[]
 }
 const count=(n:number)=>n.toLocaleString('zh-CN')
-export function showReview(report:Report,world:World|undefined,scope:string,save:()=>Promise<boolean>,focus:(q:Point)=>void){
+export function showReview(report:Report|WorldReport,world:World|undefined,scope:string,save:()=>Promise<boolean>,focus:(q:Point)=>void){
  const r=report
  const stats=(title:string,n:number,cls='')=>'<div class="'+cls+'"><small>'+title+'</small><b>'+count(n)+'</b></div>'
  const blocked=r.problems.length>0
@@ -24,7 +25,7 @@ export function showReview(report:Report,world:World|undefined,scope:string,save
   (world?'<p>已核对存档原值，游戏内将再次检查。':'<p class="warn">没有关联存档，无法核实已有方块。请仅在空白测试世界使用，检查地面高度和清空范围。')+
   (r.skipped?' 保护区内跳过 '+count(r.skipped)+' 次写入。':'')+'</p>'+
   issues+
-  (!blocked?'<p>将文件存到目标实例的 <code>config/mapstudio/</code>。在世界备份副本上执行下方命令，若改名请替换 build。</p><div class="code">/mapstudio check build<br>/mapstudio apply build</div><small>JSON 约 '+(r.text.length/1048576).toFixed(2)+' MiB · '+(world?'保存工程可保留本次施工对照':'施工前请备份世界')+'</small>':'')
+  (!blocked&&'text' in r?'<p>将文件存到目标实例的 <code>config/mapstudio/</code>。在世界备份副本上执行下方命令，若改名请替换 build。</p><div class="code">/mapstudio check build<br>/mapstudio apply build</div><small>JSON 约 '+(r.text.length/1048576).toFixed(2)+' MiB · '+(world?'保存工程可保留本次施工对照':'施工前请备份世界')+'</small>':'')
  dialog('导出施工包',msg,blocked?'关闭':'另存为 JSON',async()=>blocked||await save())
  modal.querySelectorAll<HTMLButtonElement>('[data-do^="locateProblem:"]').forEach((b,i)=>{
   b.onclick=()=>{close();focus(r.problems[i])}

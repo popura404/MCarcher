@@ -72,7 +72,7 @@ const tools=[
   revision,kind:one('heightmap','template','mods','catalog'),path,paths:array(path,63),name:str(128),
   x,y,z,min:y,max:y,sea:y,water:bool,invert:bool,flipX:bool,flipZ:bool,width:int(1,65536),depth:int(1,65536),sampling:one('nearest','linear'),material:str(256)
  },['revision','kind','path'],true),
- tool('export_design','Create a NEW world from a flat project, Forge patch .json or .schem. Use dryRun to check without writing. verify checks applied patch history after refresh. Save .mcs after patch/verify. Never writes into existing worlds.',{
+ tool('export_design','Create a NEW world (automatically batched), Forge patch .json or .schem. Preview patches with dryRun and keep the same revision, area and object group. Include both ends of moves. On previewStale, preview again and review before writing. verify checks applied patch history after refresh. Save .mcs after patch/verify. Never writes into existing worlds.',{
   revision,format:one('world','patch','schem','verify'),path,dryRun:bool,area,id,name:str(128)
  },['revision','format'],true)
 ]

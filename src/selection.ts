@@ -289,6 +289,8 @@ export async function editSelection(vp:SamplingContext,req:SelectionRequest,sign
   }
   template.blocks.push(i,slot)
  }
- const item=valid({...makePrefab(uid(),box.minX,box.minY,box.minZ,template,{includeAir:true}),manual:true})
+ // The move's entire source and destination fit exactly in this prefab's bounds.
+ // Explicit false distinguishes a copy with air from an unmarked legacy move.
+ const item=valid({...makePrefab(uid(),box.minX,box.minY,box.minZ,template,{includeAir:true}),manual:true,selectionMove:moving})
  return finish([item])
 }

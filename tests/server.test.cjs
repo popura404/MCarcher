@@ -217,6 +217,21 @@ test('moving a linked selection across negative chunk coordinates edits only the
  const patch=await call('export_design',{revision:result.revision,format:'patch',dryRun:true})
  assert.equal(patch.valid,true)
  assert.deepEqual([patch.count,patch.air,patch.chunks],[4,2,2])
+ const fileName='moved.json'
+ const args={revision:result.revision,format:'patch'}
+ for(const crop of [area,preview.destination])for(const choice of [{},{id:result.ids[0]}]){
+  const part={...args,...choice,area:crop}
+  await assert.rejects(call('export_design',{...part,dryRun:true}),/移动选区.*源区.*目标区/)
+  await assert.rejects(call('export_design',{...part,dryRun:false,path:fileName}),/移动选区.*源区.*目标区/)
+ }
+ await assert.rejects(fs.stat(path.join(root,fileName)),{code:'ENOENT'})
+ assert.equal((await call('studio_status')).revision,result.revision)
+ const full={...args,area:{...area,maxY:80}}
+ assert.equal((await call('export_design',{...full,dryRun:true})).count,4)
+ const written=await call('export_design',{...full,dryRun:false,path:fileName})
+ assert.deepEqual([written.valid,written.count,written.air],[true,4,2])
+ const {changes,palette}=JSON.parse(await fs.readFile(path.join(root,fileName),'utf8'))
+ assert.deepEqual(changes.map(([x,y,z,n])=>[x,y,z,palette[n]]).sort(),points.map(p=>[...p,p[1]===79?air:stone]).sort())
  assert.deepEqual(await fs.readFile(file),original)
 })
 

@@ -2,6 +2,7 @@
 
 const fs=require('node:fs/promises');
 const path=require('node:path');
+const {gunzipSync}=require('node:zlib');
 const {levelData,blockTag,chunkEncoder,prepareRegion,regionData}=require('./anvil-write.cjs');
 const {validValue,propertyPair}=require('./state-properties.cjs');
 const EDGE=29999983, MAX_CHUNKS=8192, MAX_REGISTRY=100000, MiB=1024*1024;
@@ -102,7 +103,11 @@ function stateTable(modBlocks){
     }
     return ids.get(signature);
   }
-  return {resolve,palette};
+  function trim(size){
+    for(const [state,index] of ids)if(index>=size)ids.delete(state);
+    palette.length=size;
+  }
+  return {resolve,palette,trim};
 }
 
 function flatLayers(ground){
@@ -122,27 +127,31 @@ function chunkFor(chunks,x,z){
   return chunks.get(key);
 }
 
+function landingY(chunk,col,y,{base,palette}){
+  // No collision guesses for unknown shapes, even outside the nominal
+  // two-block clearance around the proposed spawn.
+  if(chunk.modColumns?.[col])return;
+  const state=h=>palette[chunk.edits.get((h+64)*256+col)??base[h+64]];
+  if(y>=-63&&y<=318&&state(y-1).floor&&!state(y).mask&&!state(y+1).mask)return y;
+  for(let h=319;h>=-64;h--){
+    const surface=state(h);
+    if(surface.mask)return h<=317&&surface.floor?h+1:undefined;
+  }
+}
+
 // Keep the supplied feet position where possible. When it would be inside
 // a roof, water, air or an excavation, find a safe landing without changing
 // any of the design's blocks. A spare flat chunk is a last resort.
 function spawnPoint(at,plan){
-  const {ground,base,palette,chunks}=plan;
-  const {x,y=ground+1,z}=at;
-  if(!inWorld(x)||!inWorld(z)||!integer(y,-64,319))throw Error('出生点超出主世界范围');
+  const {ground,chunks}=plan;
+  const {x,y,z}=at;
   function landing(x,z){
     if(!inWorld(x)||!inWorld(z))return;
     const chunk=chunks.get(chunkKey(x>>4,z>>4));
     if(!chunk)return {x,y:ground+1,z};
     const col=(z&15)*16+(x&15);
-    // No collision guesses for unknown shapes, even when a block is below
-    // or above the nominal two-block clearance around the proposed spawn.
-    if(chunk.modColumns?.[col])return;
-    const state=h=>palette[chunk.edits.get((h+64)*256+col)??base[h+64]];
-    if(y>=-63&&y<=318&&state(y-1).floor&&!state(y).mask&&!state(y+1).mask)return {x,y,z};
-    for(let h=319;h>=-64;h--){
-      const surface=state(h);
-      if(surface.mask)return h<=317&&surface.floor?{x,y:h+1,z}:undefined;
-    }
+    const feet=chunk.body?chunk.landings[col]:landingY(chunk,col,y,plan);
+    if(feet!==undefined)return {x,y:feet,z};
   }
   for(let r=0;r<=16;r++){
     for(let a=-r;a<=r;a++){
@@ -161,9 +170,12 @@ function spawnPoint(at,plan){
   throw Error('没有可用出生点，请改选工程旁的平坦位置');
 }
 
-function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0}){
-  if(typeof name!=='string'||!name.trim()||name.length>128||/[\x00-\x1f\x7f]/.test(name))throw Error('世界名称须为 1 至 128 个可见字符');
-  if(!integer(ground,-63,317))throw Error('独立世界地面 Y 须为 -63 到 317，预留基岩层和出生空间');
+function readPatch(patch){
+  if(patch instanceof Uint8Array){
+    if(patch.byteLength>64*MiB)throw Error('施工包超过 64 MiB');
+    try{patch=gunzipSync(patch,{maxOutputLength:64*MiB}).toString('utf8');}
+    catch(error){throw Error('分区施工包解压失败或超过 64 MiB',{cause:error});}
+  }
   if(typeof patch==='string'){
     if(Buffer.byteLength(patch)>64*MiB)throw Error('施工包超过 64 MiB');
     try{patch=JSON.parse(patch);}catch{throw Error('施工包 JSON 格式无效');}
@@ -172,14 +184,11 @@ function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0}){
     throw Error('需要面向 Java 1.20.1 主世界的平地工程施工包');
   if(!Array.isArray(patch.changes)||!integer(patch.changes.length,1,500000))throw Error('新世界需要 1 至 50 万处施工方块');
   if(!Array.isArray(patch.palette)||!integer(patch.palette.length,1,65536))throw Error('施工包调色板无效');
-  const {resolve,palette}=stateTable(modBlocks);
-  const layers=flatLayers(ground),base=new Uint32Array(384).fill(resolve('minecraft:air'));
-  let top=0;
-  for(const layer of layers){
-    base.fill(resolve(layer.id),top,top+layer.height);
-    top+=layer.height;
-  }
-  const table=Array.from(patch.palette,resolve),chunks=new Map();
+  return patch;
+}
+
+function addPatch(patch,{chunks,palette},resolve){
+  const table=Array.from(patch.palette,resolve),batch=[];
   for(const row of patch.changes){
     if(!Array.isArray(row)||row.length!==5||row[4]!==-1)throw Error('仅接受独立平地工程，请勿导入关联现有存档的施工包');
     const [x,y,z,next]=row;
@@ -187,6 +196,8 @@ function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0}){
     if(!integer(next,0,table.length-1))throw Error('施工包引用了无效方块索引');
     const chunk=chunkFor(chunks,x,z);
     if(chunks.size>MAX_CHUNKS)throw Error('单次独立世界最多支持 8192 个施工区块，请缩小范围');
+    if(chunk.body)throw Error('分区施工包的区块重叠：'+[chunk.cx,chunk.cz]);
+    if(!chunk.edits.size)batch.push(chunk);
     const pos=(y+64)*256+(z&15)*16+(x&15);
     if(chunk.edits.has(pos))throw Error('施工包有重复位置：'+[x,y,z]);
     chunk.edits.set(pos,table[next]);
@@ -195,19 +206,63 @@ function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0}){
       chunk.modColumns[pos&255]=1;
     }
   }
-  const plan={name:name.trim(),ground,base,palette,layers,chunks,now:Date.now(),changes:patch.changes.length};
-  const [x,,z]=patch.changes[0];
-  plan.spawn=spawnPoint(spawn??{x,z},plan);
-  chunkFor(chunks,plan.spawn.x,plan.spawn.z);
+  return batch;
+}
+
+function planWorld({name,ground,spawn,patch,modBlocks,spawnRadius=0,signal}){
+  if(typeof name!=='string'||!name.trim()||name.length>128||/[\x00-\x1f\x7f]/.test(name))throw Error('世界名称须为 1 至 128 个可见字符');
+  if(!integer(ground,-63,317))throw Error('独立世界地面 Y 须为 -63 到 317，预留基岩层和出生空间');
+  if(!integer(spawnRadius,0,12))throw Error('出生点预生成半径须为 0 至 12 个区块');
+  const parts=Array.isArray(patch)?patch:[patch];
+  if(!integer(parts.length,1,MAX_CHUNKS))throw Error('独立世界需要 1 至 8192 个分区施工包');
+  const {resolve,palette,trim}=stateTable(modBlocks);
+  const layers=flatLayers(ground),base=new Uint32Array(384).fill(resolve('minecraft:air'));
+  let top=0;
+  for(const layer of layers){
+    base.fill(resolve(layer.id),top,top+layer.height);
+    top+=layer.height;
+  }
+  const chunks=new Map(),baseSize=palette.length;
+  const plan={name:name.trim(),ground,base,palette,layers,chunks,now:Date.now(),changes:0};
+  const encode=chunkEncoder(plan);
+  let compressed=0;
+  for(const [index,part] of parts.entries()){
+    signal?.throwIfAborted();
+    if(Array.isArray(patch)&&typeof part!=='string'&&!(part instanceof Uint8Array))
+      throw Error('分区施工包须为 JSON 文本或 gzip 数据');
+    const data=readPatch(part);
+    const batch=addPatch(data,plan,resolve);
+    plan.changes+=data.changes.length;
+    if(index===0){
+      const [firstX,,firstZ]=data.changes[0];
+      const {x,y=ground+1,z}=spawn??{x:firstX,z:firstZ};
+      if(!inWorld(x)||!inWorld(z)||!integer(y,-64,319))throw Error('出生点超出主世界范围');
+      spawn={x,y,z};
+    }
+    // The last (or only) batch goes directly to prepare. Earlier batches
+    // retain only compressed Anvil bodies and landing heights in the 3x3
+    // search window. Reuse the flat-layer palette and encoder each time.
+    if(index===parts.length-1)break;
+    for(const chunk of batch){
+      const {cx,cz}=chunk,body=encode(chunk);
+      compressed+=body.length;
+      if(compressed>256*MiB)throw Error('独立存档预计超过 256 MiB，请分区缩小设计范围');
+      const record={cx,cz,body};
+      if(Math.abs(cx-(spawn.x>>4))<=1&&Math.abs(cz-(spawn.z>>4))<=1)
+        record.landings=Array.from({length:256},(_,col)=>landingY(chunk,col,spawn.y,plan));
+      chunks.set(chunkKey(cx,cz),record);
+    }
+    trim(baseSize);
+  }
+  plan.spawn=spawnPoint(spawn,plan);
   // Optional editing space around spawn only, never a bounding rectangle
   // extending to arbitrary project coordinates.
-  if(!integer(spawnRadius,0,12))throw Error('出生点预生成半径须为 0 至 12 个区块');
   for(let dz=-spawnRadius;dz<=spawnRadius;dz++)for(let dx=-spawnRadius;dx<=spawnRadius;dx++){
     const x=plan.spawn.x+dx*16,z=plan.spawn.z+dz*16;
     if(inWorld(x)&&inWorld(z))chunkFor(chunks,x,z);
   }
-  if(spawnRadius&&chunks.size>MAX_CHUNKS)throw Error('加上出生点预生成范围后超过 8192 个区块，请缩小半径');
-  return plan;
+  if(chunks.size>MAX_CHUNKS)throw Error('加上出生点预生成范围后超过 8192 个区块，请缩小半径或修改出生点');
+  return {plan,encode};
 }
 
 async function destination(parent){
@@ -226,7 +281,7 @@ async function destination(parent){
   return root;
 }
 
-function prepare(plan){
+function prepare(plan,encode){
   const groups=new Map();
   for(const chunk of plan.chunks.values()){
     const rx=chunk.cx>>5,rz=chunk.cz>>5,key=chunkKey(rx,rz);
@@ -234,10 +289,10 @@ function prepare(plan){
     groups.get(key).chunks.push(chunk);
   }
   const level=levelData(plan);
-  const encode=chunkEncoder(plan),regions=[];
+  const regions=[];
   let bytes=level.length;
   for(const group of groups.values()){
-    const region=prepareRegion(group,encode);
+    const region=prepareRegion(group,chunk=>chunk.body??encode(chunk));
     bytes+=region.length;
     if(bytes>256*MiB)throw Error('独立存档预计超过 256 MiB，请分区缩小设计范围');
     regions.push(region);
@@ -311,7 +366,7 @@ async function writeExclusive(root,plan,prepared,folder,signal){
 }
 
 /**
- * Convert a standalone mc-map-patch-1 into a fresh Java 1.20.1 save.
+ * Convert one or more standalone mc-map-patch-1 batches into a fresh Java 1.20.1 save.
  * All changes must have original index -1. No existing world is used as a
  * template. The superflat generator and emitted sections share one layer plan.
  * Run this CPU-heavy encoder in an I/O worker, outside the UI thread.
@@ -325,15 +380,15 @@ async function writeExclusive(root,plan,prepared,folder,signal){
  * @param {number} options.ground Surface grass block Y, inclusive -63..317.
  * @param {{x:number,z:number,y?:number}} [options.spawn] Desired feet location.
  * @param {number} [options.spawnRadius] Optional radius in chunks, 0 through 12.
- * @param {string|{format:string,dimension:string,dataVersion:number,palette:string[],changes:number[][]}} options.patch
+ * @param {string|{format:string,dimension:string,dataVersion:number,palette:string[],changes:number[][]}|Array<string|Uint8Array>} options.patch Single patch or chunk-disjoint JSON/gzipped JSON batches.
  * @param {Array<{id:string,defaultState:string,blockEntity:boolean,properties:Record<string,string[]>}>} [options.modBlocks] Explicit Forge 1.20.1 registry records. Vanilla entries are ignored.
  * @returns {Promise<{path:string,name:string,ground:number,spawn:{x:number,y:number,z:number},changes:number,chunks:number,regions:number,bytes:number}>}
  */
 async function createFlatWorld(options){
   options?.signal?.throwIfAborted();
   const root=options?.dryRun===true?undefined:await destination(options?.parent);
-  const plan=planWorld(options);
-  const prepared=prepare(plan);
+  const {plan,encode}=planWorld(options);
+  const prepared=prepare(plan,encode);
   const dir=root===undefined?'':await writeExclusive(root,plan,prepared,options.folder,options.signal);
   return {path:dir,name:plan.name,ground:plan.ground,spawn:plan.spawn,changes:plan.changes,
     chunks:plan.chunks.size,regions:prepared.regions.length,bytes:prepared.bytes};

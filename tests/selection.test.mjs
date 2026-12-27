@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
 
-const {editSelection,fresh,serialize,parseProject,initialView,SceneIndex,readAgentBlocks,proposal}=bundle(`
+const {editSelection,fresh,serialize,parseProject,initialView,SceneIndex,readAgentBlocks,proposal,compile,bounds}=bundle(`
 export {proposal} from './src/planner'
+export {compile} from './src/compile-worker'
 export * from './src/selection.ts'
 export * from './src/model.ts'
 export * from './src/spatial.ts'
@@ -27,6 +28,23 @@ function context(){
  const states=async(...xs)=>(await readAgentBlocks(vp,{points:xs.map(x=>[x,80,0])})).blocks.map(b=>b.state)
  return {vp,draft,apply,use,states}
 }
+
+test('flat area capture agrees with clipboard through bedrock, subsoil, protection and explicit air',async()=>{
+ const {vp,draft,apply}=context()
+ const {ground}=vp.project
+ const area={...row(0,2,ground),minY:-64,maxY:ground+1}
+ await apply({action:'clear',area:row(1,1,ground)})
+ await apply({action:'fill',area:row(2,2,ground),state:stone})
+ vp.project.zones.push({...row(2,2,ground),name:'protected',id:'keep'})
+ const {template}=await draft({action:'clipboard',area})
+ const args={op:'capture',items:vp.project.objects,area,old:[],zones:vp.project.zones,name:'flat'}
+ const captured=await compile({...args,flat:ground})
+ const states=t=>t.blocks.filter((_,i)=>i%2).map(code=>t.palette[code])
+ assert.deepEqual(states(captured),states(template))
+ assert.equal(states(captured)[0],'minecraft:bedrock')
+ assert.deepEqual(states(captured).slice(-6),['minecraft:grass_block[snowy=false]',air,'minecraft:grass_block[snowy=false]',air,air,air])
+ assert.ok(states(await compile({...args,items:[]})).every(s=>s===air))
+})
 
 test('selection warns on actual assembly writes and keeps the manual layer through regeneration',async()=>{
  const {vp,apply,use,draft}=context()
@@ -72,6 +90,46 @@ test('overlap reads the original cells, skips sparse air and clears only positio
  assert.deepEqual(await states(-1,0,1,2),[air,blue,air,red])
  await apply({action:'copy',area:row(0,1),target:at(1)})
  assert.deepEqual(await states(0,1,2),[blue,blue,red])
+})
+
+test('patch crops must keep both ends of a move after renaming, saving and rotating it',async()=>{
+ const {vp,apply}=context()
+ await apply({action:'fill',area:row(-2,-1),state:stone})
+ await apply({action:'move',area:row(-2,-1),target:at(7)})
+ const original=vp.project.objects.at(-1)
+ original.name='改名后'
+ const patch=(items,area)=>compile({op:'patch',items,zones:[],old:[],area})
+ const saved=serialize(vp.project,initialView())
+ const moved=parseProject(saved).objects.at(-1)
+ for(const crop of [row(-2,-1),row(7,8),row(-1,7)])
+  await assert.rejects(patch([moved],crop),/移动选区.*源区.*目标区/)
+ const rotated={...moved,x:3,z:11,rotation:90,mirror:true}
+ await assert.rejects(patch([rotated],{...bounds(rotated),maxZ:12}),/移动选区/)
+ const full=await patch([rotated],bounds(rotated))
+ assert.deepEqual([full.count,full.air],[4,2])
+ // Older projects did not distinguish manual moves from manual copies.
+ const legacy=JSON.parse(saved)
+ delete legacy.objects.at(-1).selectionMove
+ const old=parseProject(JSON.stringify(legacy)).objects.at(-1)
+ await assert.rejects(patch([old],row(-2,-1)),/旧版.*手动投影/)
+ assert.equal((await patch([old],row(-2,8))).count,4)
+ original.selectionMove='yes'
+ assert.throws(()=>parseProject(serialize(vp.project,initialView())),/移动标记/)
+})
+
+test('ordinary copies can be cropped inside the empty gap of a move, even with explicit air',async()=>{
+ const {vp,apply}=context()
+ await apply({action:'fill',area:row(-5),state:stone})
+ await apply({action:'move',area:row(-5),target:at(5)})
+ await apply({action:'fill',area:row(1),state:glass})
+ await apply({action:'copy',area:row(5,6),target:at(0),includeAir:true})
+ const {objects}=parseProject(serialize(vp.project,initialView()))
+ const patch=area=>compile({op:'patch',items:objects,zones:[],old:[],area})
+ assert.equal((await patch(row(0))).count,1)
+ assert.equal((await patch(row(1))).air,1)
+ // A move can require only clears if the destination already matches.
+ await apply({action:'move',area:row(5),target:at(0)})
+ await assert.rejects(compile({op:'patch',items:[vp.project.objects.at(-1)],zones:[],old:[],area:row(5)}),/移动选区/)
 })
 
 test('protected writes, invalid coordinates, disconnected worlds and mid-read changes reject without a partial edit',async()=>{

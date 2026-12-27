@@ -322,6 +322,57 @@ const sampleBlock={
   blockEntity:false
 };
 
+test('disjoint compressed and plain batches share one save and resolve the spawn across a seam',async t=>{
+  const {args,folder,patch}=await fixture(t);
+  const west={...patch,changes:[[15,65,0,0,-1]]};
+  const east={...patch,palette:[sampleBlock.id],changes:[[16,65,1,0,-1]]};
+  const other={...patch,palette:['minecraft:bricks'],changes:[[-1,65,0,0,-1]]};
+  const zip=input=>new Uint8Array(zlib.gzipSync(JSON.stringify(input)));
+  const options={...args,patch:[zip(west),JSON.stringify(east),zip(other)],modBlocks:[sampleBlock]};
+  const preview=await createFlatWorld({...options,parent:undefined,dryRun:true,spawn:undefined});
+  assert.equal(preview.path,'');
+  assert.deepEqual(preview.spawn,{x:15,y:66,z:0});
+  assert.deepEqual(await fs.readdir(folder),[]);
+
+  // The requested modded column cannot be used. Its first safe neighbour
+  // belongs to another batch, whose blocks have already been compressed.
+  const out=await createFlatWorld({...options,spawn:{x:16,z:1},folder:'combined'});
+  assert.deepEqual(out.spawn,preview.spawn);
+  for(const result of [preview,out]){
+    assert.deepEqual([result.changes,result.chunks,result.regions],[3,3,2]);
+  }
+  const w=await openWorld(out.path);
+  try{
+    assert.deepEqual(w.info.spawn,out.spawn);
+    const [a,b,c]=await w.getChunks([[0,0],[1,0],[-1,0]],true);
+    assert.equal(blockAt(a,15,65,0),'minecraft:stone_bricks');
+    assert.equal(blockAt(b,16,65,1),sampleBlock.defaultState);
+    assert.equal(blockAt(c,-1,65,0),'minecraft:bricks');
+    assert.deepEqual(heightAt(await readRawChunk(out.path,0,0),15),[65,65,65,65]);
+    assert.equal(Object.hasOwn(await readRawChunk(out.path,1,0),'Heightmaps'),false);
+  }finally{await w.close();}
+  await assert.rejects(createFlatWorld({...options,folder:'combined'}),{code:'EEXIST'});
+});
+
+test('batch validation rejects chunk overlap, malformed input and oversize spawn before publication',async t=>{
+  const {args,folder,patch}=await fixture(t);
+  const first=JSON.stringify(patch);
+  const attempt=(parts,extra)=>createFlatWorld({...args,patch:parts,...extra});
+  await assert.rejects(attempt([]),/分区施工包/);
+  await assert.rejects(attempt([first,patch]),/JSON/);
+  await assert.rejects(attempt([first,new Uint8Array([1,2,3])]),/解压/);
+  await assert.rejects(attempt([first,JSON.stringify({...patch,changes:[[15,66,8,0,-1]]})]),/区块重叠/);
+  await assert.rejects(attempt([first,JSON.stringify({...patch,changes:[[-1,66,8,0,0]]})]),/独立平地/);
+  await assert.rejects(attempt([first,JSON.stringify({...patch,palette:[sampleBlock.id]})]),/未注册/);
+  const changes=Array.from({length:8191},(_,i)=>[(i+1)*16,64,0,0,-1]);
+  const last=JSON.stringify({...patch,changes});
+  await assert.rejects(attempt([first,last],{spawn:{x:-16,z:0},spawnRadius:0}),/8192/);
+  await assert.rejects(attempt([first,last],{spawnRadius:1}),/8192/);
+  changes.push([8192*16,64,0,0,-1]);
+  await assert.rejects(attempt([first,JSON.stringify({...patch,changes})]),/8192/);
+  assert.deepEqual(await fs.readdir(folder),[]);
+});
+
 test('mod export fills defaults, avoids modded spawn columns and defers only affected heightmaps',async t=>{
   const {args,patch}=await fixture(t);
   const fakeVanilla={id:'minecraft:grass_block',defaultState:'minecraft:grass_block[snowy=true]',

@@ -8,6 +8,8 @@ import {verifyHistory} from './verify'
 import type {Emit} from '../engine/model.ts'
 import {isAir} from '../engine/states.ts'
 import {breaksDoor,type Clash,type Confirmed} from './conflicts'
+import {groundBlock} from './eyedropper'
+import {gzipText,worldBatches} from './world-batches'
 const CUTOFF=500000
 type Query={op:string;items:Item[];scene?:Item[];zones:Zone[];world?:Pick<World,'minY'|'maxY'|'dimension'>;old:HistoryPatch[];name:string;area?:Bounds;catalog?:BlockInfo[];single?:boolean;hidden?:string[];flat?:number;inspect?:boolean;confirmed?:Confirmed}
 type Palette=Map<string,number>
@@ -20,6 +22,17 @@ function id(p:Palette,state:string){
 }
 function protectedAt(zones:Zone[],x:number,y:number,z:number){
  return zones.some(q=>hit(q,x,z)&&y>=q.minY&&y<=q.maxY)
+}
+function requireWholeMove(o:Item|undefined,area:Bounds){
+ if(o?.kind!=='prefab'||!o.manual||o.hidden||o.selectionMove===false)return
+ const b=bounds(o)
+ if(within(area,b.minX,b.minY,b.minZ)&&within(area,b.maxX,b.maxY,b.maxZ))return
+ // Old manual projections have no operation tag. A mix of air and solid
+ // writes can represent a move, even after the user renamed the projection.
+ const legacy=o.selectionMove===undefined
+ if(legacy&&(!o.includeAir||!o.template.palette.some(isAir)||o.template.palette.every(isAir)))return
+ const why=legacy?'旧版手动投影含清除和放置操作，可能来自移动选区':'移动选区不可分段导出'
+ throw Error(why+'（'+o.id+'）。请同时包含源区和目标区，范围 '+[b.minX,b.minY,b.minZ].join(', ')+' 至 '+[b.maxX,b.maxY,b.maxZ].join(', '))
 }
 function cost(o:Item){
  if(o.kind==='road')return (lengthOf(o)+o.points.length)*(o.width+2*o.sidewalk+4)*(1+(o.clearance||0)+(o.foundation||0))
@@ -64,7 +77,8 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   const edits=new Map<string,string>()
   design(items,(x,y,z,s)=>{if(!protectedAt(zones,x,y,z))edits.set([x,y,z].join(),s)},area)
   const template=captureTemplate(name,area,(x,y,z)=>{
-   const state=edits.get([x,y,z].join())??(world?readBlock(base.get(key(x>>4,z>>4))!,x,y,z):AIR)
+   const state=edits.get([x,y,z].join())??(world?readBlock(base.get(key(x>>4,z>>4))!,x,y,z):
+    flat===undefined?AIR:groundBlock(flat,y))
    if(!state)throw Error('选区缺少方块状态，无法提取 '+[x,y,z].join())
    return state
   })
@@ -72,7 +86,7 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
   return template
  }
  if(items.reduce((n,o)=>n+cost(o),0)>4800000&&!area)throw Error('生成范围较大，请先圈选分段施工，工程总面积不受此限制')
- if(area&&dims(area).reduce((a,b)=>a*b)>8000000&&items.reduce((n,o)=>n+cost(o),0)>4800000)throw Error('本次范围过大，请缩小选区或高度')
+ if(op!=='worldBatch'&&area&&dims(area).reduce((a,b)=>a*b)>8000000&&items.reduce((n,o)=>n+cost(o),0)>4800000)throw Error('本次范围过大，请缩小选区或高度')
  const owners=new Map(items.map((o,i)=>[o.id,i]))
  let owner=0
  const emit:Emit=(x,y,z,s)=>{
@@ -107,6 +121,7 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
  const table=[...states.keys()]
  const ids=[...byChunk.keys()]
  const rows:Clash[]=[]
+ const checkedMoves=new Set<number>()
  let conflicts=0,first='',air=0,replace=0,restored=0
  for(let i=0;i<ids.length;i+=24){
   const group=ids.slice(i,i+24)
@@ -124,6 +139,12 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
      if(prev&&!equal(state,prev.original))tracked.push([x,y,z,target,id(palette,prev.original),target,source])
      continue
     }
+    // Only final writes count. Cropping an unrelated object in the gap of a
+    // sparse move, or reading a previously applied move, must remain possible.
+    if(op==='patch'&&area&&!checkedMoves.has(source)){
+     requireWholeMove(items[source],area)
+     checkedMoves.add(source)
+    }
     const external=!!(now&&prev&&!equal(prev.wanted,now)&&(!prev.observed||!equal(prev.observed,now)))
     const broken=(state.includes('_door[')||now?.includes('_door['))&&breaksDoor(now?resolve(now):AIR,state,dy=>{
      const other=coords.get([x,y+dy,z].join())
@@ -140,7 +161,7 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
     changes.push([x,y,z,id(patchPalette,state),now?id(patchPalette,now):-1])
     if(now)tracked.push([x,y,z,target,id(palette,external?now:(prev?.original??now)),id(palette,now),source])
     else if(flat!==undefined){
-     const before=y>flat?AIR:y===flat?'minecraft:grass_block[snowy=false]':y===-64?'minecraft:bedrock':y>=flat-3?'minecraft:dirt':'minecraft:stone'
+     const before=groundBlock(flat,y)
      if(!equal(state,before))tracked.push([x,y,z,target,id(palette,before),target,source])
     }
     if(changes.length>CUTOFF)throw Error('单包超过 50 万处修改，请按选区分批')
@@ -167,10 +188,42 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
  if(text.length>64*1024*1024)throw Error('施工包超过 64 MiB，请分区导出')
  return {text,count:changes.length,problems:[...problems.values()],air,skipped,deferred,replace,restored,chunks:ids.length,history:[...keep,{ids:[...owners.keys()],status:'pending' as const,changes:tracked,palette:[...palette.keys()]}]}
 }
+type WorldInput=Pick<Query,'items'|'zones'|'area'|'catalog'|'name'>&{flat:number}
+export type WorldReport=Awaited<ReturnType<typeof compileWorld>>
+export async function compileWorld(input:WorldInput,linkable=false,signal?:AbortSignal){
+ const {items,zones,area,catalog,name,flat}=input
+ const plan=worldBatches(items,zones,area,signal)
+ const patches:Uint8Array<ArrayBuffer>[]=[],records:Uint8Array<ArrayBuffer>[]=[]
+ const modIds=new Set<string>()
+ const problems=new Map<string,{state:string,x:number,y:number,z:number,count:number}>()
+ let count=0,chunks=0,air=0,bytes=0
+ for(const box of plan.boxes){
+  signal?.throwIfAborted()
+  const part=await compile({op:'worldBatch',items,zones,area:box,catalog,flat,name,old:[]})
+  if(!('text' in part)||!part.text||!part.history)throw Error('未生成有效分区施工包')
+  count+=part.count;chunks+=part.chunks;air+=part.air
+  for(const issue of part.problems){
+   const prev=problems.get(issue.state)
+   if(prev)prev.count+=issue.count
+   else problems.set(issue.state,issue)
+  }
+  const batch=part.history[0]
+  for(const state of batch.palette)if(!state.startsWith('minecraft:'))modIds.add(state.split('[')[0])
+  const packed=await gzipText(part.text)
+  bytes+=packed.byteLength
+  if(bytes>256*1024*1024)throw Error('分区数据超过 256 MiB，请缩小生成范围')
+  patches.push(packed)
+  if(linkable)records.push(await gzipText(JSON.stringify(batch)))
+ }
+ if(chunks!==plan.chunks)throw Error('分区编译区块数与设计不符，已停止生成')
+ return {patches,records,modIds:[...modIds],count,chunks,air,skipped:plan.skipped,
+  deferred:0,replace:0,restored:0,problems:[...problems.values()]}
+}
 if(typeof self!=='undefined')self.onmessage=async({data})=>{
  if(data.reply){answer(data.reply);return}
  try{
-  const result=data.op==='import'?await importTemplate(data.bytes,data.name):await compile(data)
+  const result=data.op==='import'?await importTemplate(data.bytes,data.name):
+   data.op==='world'?await compileWorld(data,!data.single):await compile(data)
   postMessage({result})
  }catch(e){postMessage({error:(e as Error).message})}
 }

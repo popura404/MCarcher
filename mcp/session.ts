@@ -14,6 +14,7 @@ import {inspectRoad} from './road'
 import {auditDistrict} from '../src/district-audit'
 import {entryReview} from '../src/district-plan'
 import {importAsset,exportDesign} from './assets'
+import {PatchPreviews} from './patch-previews'
 
 type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
 const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
@@ -41,6 +42,7 @@ export async function createSession(opts:Options){
  let saved=project
  const undo:Project[]=[],redo:Project[]=[]
  const plans=new Map<string,Prepared>()
+ let patchPreviews=new PatchPreviews()
  let catalog:Project['catalog'],names:Record<string,string>=defaults
  function labels(){
   if(catalog!==project.catalog){
@@ -52,6 +54,7 @@ export async function createSession(opts:Options){
  function advance(){
   counter++
   plans.clear()
+  patchPreviews=new PatchPreviews()
  }
  function commit(next:Project,barrier=false){
   advanceIndex(project,next)
@@ -305,7 +308,7 @@ export async function createSession(opts:Options){
     return result
    }
    case 'export_design':{
-    const {project:next,result}=await exportDesign(ctx,a)
+    const {project:next,result}=await exportDesign({...ctx,patchPreviews},a)
     if(next){commit(next,true);return {...result,saveRequired:true}}
     return result
    }

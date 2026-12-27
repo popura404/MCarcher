@@ -11,10 +11,11 @@ import {groupItems,groupRoot,itemsBounds} from '../src/assembly'
 import {verifyHistory} from '../src/verify'
 import {validateCatalogData} from '../src/catalog-data'
 import {loadCatalog,stateResolver,baseBlocks} from '../src/registry'
-import {compile} from '../src/compile-worker'
+import {compile,compileWorld} from '../src/compile-worker'
+import {PatchPreviews} from './patch-previews'
 
 type Context={
- project:Project,world?:WorldHandle,signal:AbortSignal,
+ project:Project,world?:WorldHandle,signal:AbortSignal,patchPreviews?:PatchPreviews,
  input:(relative:string)=>Promise<string>,output:(relative:string)=>Promise<string>
 }
 type Args=Record<string,any>
@@ -208,7 +209,8 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   const base=area&&!selected?world:undefined
   const history=base&&p.patches.length?indexHistory(p.patches):undefined
   const hiddenIds=new Set(hidden)
-  const capture=await compile({op:'capture',items,zones:p.zones,world:base?.info,old:[],area:box,name},async coords=>{
+  const capture=await compile({op:'capture',items,zones:p.zones,world:base?.info,old:[],area:box,name,
+   flat:area&&!selected&&!world?p.ground:undefined},async coords=>{
    const chunks=await read(coords)
    if(!history)return chunks
    return chunks.map(c=>{
@@ -224,6 +226,18 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   if(!dryRun)await writeNew(await ctx.output(a.path),data,signal)
   return {result:{format,dryRun,...(!dryRun?{path:a.path}:{}),bounds:box,bytes:data.byteLength,warnings:[...warnings,...capture.warnings]}}
  }
+ if(format==='world'){
+  const {patches,modIds,problems,records:_,...stats}=await compileWorld({items,zones:p.zones,area,name,catalog,flat:p.ground},false,signal)
+  signal.throwIfAborted()
+  const result={format,dryRun,...stats,batches:patches.length,valid:!problems.length,warnings}
+  if(problems.length)return {result:{...result,issues:problems.slice(0,12),issueCount:problems.length}}
+  const dest=dryRun?undefined:await ctx.output(a.path)
+  const location=dest?{parent:path.dirname(dest),folder:path.basename(dest)}:{dryRun:true as const}
+  const used=new Set(modIds)
+  const modBlocks=catalog?.filter(b=>used.has(b.id))
+  const {path:outputPath,...summary}=await createFlatWorld({...location,name,ground:p.ground,patch:patches,modBlocks,signal})
+  return {result:{...result,...summary,...(!dryRun?{path:a.path}:{}),mods:[...new Set(modIds.map(id=>id.split(':')[0]))]}}
+ }
  const report=await compile({op:'patch',items,zones:p.zones,world:world?.info,old:world?p.patches:[],
    hidden,single:selected,scene:selected&&world?p.objects:undefined,area,name,catalog,inspect:true},read)
  signal.throwIfAborted()
@@ -236,13 +250,10 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
  if(deferred)warnings.push(deferred+' 格由其他设计接管，本包不修改。请通过对应对象或整个工程导出。')
  const result={format,dryRun,count,skipped,deferred,replace,air,restored,chunks,valid:!problems.length,warnings}
  if(problems.length)return {result:{...result,issues:problems.slice(0,12),issueCount:problems.length}}
- if(format==='world'){
-  const target=dryRun?undefined:await ctx.output(a.path)
-  const dest=target?{parent:path.dirname(target),folder:path.basename(target)}:{dryRun:true as const}
-  const used=new Set(history.flatMap(h=>h.palette).map(state=>state.split('[')[0]).filter(id=>!id.startsWith('minecraft:')))
-  const modBlocks=catalog?.filter(b=>used.has(b.id))
-  const {path:_,...summary}=await createFlatWorld({...dest,name,ground:p.ground,patch:text,modBlocks,signal})
-  return {result:{...result,...summary,...(!dryRun?{path:a.path}:{}),mods:[...new Set([...used].map(id=>id.split(':')[0]))]}}
+ if(world){
+  const previews=ctx.patchPreviews??=new PatchPreviews()
+  const stale=previews.check(target?groupRoot(p.objects,target).id:undefined,area,text,dryRun)
+  if(stale)return {result:{format,dryRun,...stale,warnings:[...warnings,'施工范围内的存档方块自预检后发生变化。请重新预检并核对改动后再导出。']}}
  }
  if(!dryRun)await writeNew(await ctx.output(a.path),text,signal)
  return {result:{...result,bytes:Buffer.byteLength(text),...(!dryRun?{path:a.path}:{})},

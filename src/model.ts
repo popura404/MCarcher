@@ -12,7 +12,7 @@ export type {Point,Bounds,Chunk,Template,Road}
 export type Building=EngineBuilding&{assembly?:Assembly}
 export type World= WorldInfo & {regions:[number,number][],serial:number,path:string}
 export type Terrain=Point & Heightfield & {kind:'terrain',id:string,name:string,sea:number,water:boolean,material:string}
-export type Item=(Road|Building|Prefab&{binding?:Binding}|Terrain)&{locked?:boolean;hidden?:boolean;manual?:boolean}
+export type Item=(Road|Building|Prefab&{binding?:Binding;selectionMove?:boolean}|Terrain)&{locked?:boolean;hidden?:boolean;manual?:boolean}
 export type Zone=Bounds&{name:string;id:string}
 export type ChangeSet={palette:string[],changes:number[][]}
 export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied'}
@@ -61,7 +61,10 @@ export function valid(o:Item):Item{
  }else{
   coord(o)
   if(o.kind!=='terrain'&&![0,90,180,270].includes(o.rotation))throw Error('无效建筑朝向')
-  if(o.kind==='prefab')checkAsset(o.template)
+  if(o.kind==='prefab'){
+   if(o.selectionMove!==undefined&&(!o.manual||typeof o.selectionMove!=='boolean'))throw Error('选区移动标记无效')
+   checkAsset(o.template)
+  }
   else if(o.kind==='building'){
    if(!['warehouse','residential','shop'].includes(o.style))throw Error('无效建筑类型')
    if(![o.depth,o.width,o.floors,o.doorOffset].every(Number.isInteger)||o.width<11||o.depth<11||o.depth>512||o.width>512||o.floors<1||o.floors>48)throw Error('有效建筑尺寸为 11–512 格、1–48 层')

@@ -27,6 +27,8 @@ for(const {id} of baseBlocks)materials[id]??=id.slice(10).replaceAll('_',' ')
 import {encodeFile,decodeFile,releaseProject} from './files'
 import type {Verification} from './verify'
 import {showReview,type Report} from './export-review'
+import type {WorldReport} from './compile-worker'
+import {unpackHistory} from './world-batches'
 import {showConflicts} from './conflict-ui'
 import type {Clashes,Confirmed} from './conflicts'
 import {nearestJoin,moveJunction,connect,type Join} from './network'
@@ -822,7 +824,7 @@ async function run(data:any):Promise<any>{
      else resolve(d.result)
     }catch(e){reject(e)}
    }
-   worker.postMessage({...data,catalog:data.op==='patch'||data.op==='verify'?[...catalog.values()]:undefined,world:w?{dimension:w.dimension,minY:w.minY,maxY:w.maxY}:undefined})
+   worker.postMessage({...data,catalog:['patch','verify','world'].includes(data.op)?[...catalog.values()]:undefined,world:w?{dimension:w.dimension,minY:w.minY,maxY:w.maxY}:undefined})
   })
  }finally{worker.terminate();busy=false;$('toast').hidden=true}
 }
@@ -838,7 +840,8 @@ function capture(o?:Item){
  if(!o&&p.world&&!vp.world)throw Error('关联存档未连接，请先重新关联后再提取地图选区。')
  if(!o&&(box.minY<(vp.world?.minY??-64)||box.maxY>(vp.world?.maxY??319)))throw Error('选区超出当前维度高度，请调整 Y 范围。')
  dialog('存入投影库',field('名称',input('tpl',o?.name||'区域投影'))+'<p>保存 '+dims(box).join(' × ')+' 格内的方块与朝向。容器内容和复杂机器数据不参与复制。</p>','提取投影',async()=>{
-  const t:Template=await run({op:'capture',isolated:!!o,area:box,name:val('tpl')||'投影',zones:p.zones,items})
+  const t:Template=await run({op:'capture',isolated:!!o,flat:!o&&!p.world?p.ground:undefined,
+   area:box,name:val('tpl')||'投影',zones:p.zones,items})
   tab='library';commit({...p,library:[...p.library,t]},'提取投影')
   toast('已保存 '+t.name+' · '+t.blocks.length/2+' 格')
  })
@@ -885,16 +888,16 @@ async function createWorld(only?:Item){
  const items=only?portableItems(only):p.objects.filter(o=>!o.hidden)
  if(!items.length)throw Error('请先添加或显示设计对象')
  const rev=version,q=only?center(itemsBounds(items)):centerPoint()
- const r=await run({op:'patch',items,zones:p.zones,old:[],flat:p.ground}) as Report
+ const r=await run({op:'world',items,zones:p.zones,single:!!only,name:p.name,flat:p.ground}) as WorldReport
  if(r.problems.length){
   showReview(r,undefined,'独立世界',async()=>false,pos=>{Object.assign(v(),pt(pos.x,pos.y,pos.z),{zoom:16});mode('map')})
   return
  }
- const modIds=new Set(r.history.flatMap(h=>h.palette).map(s=>s.split('[')[0]).filter(id=>!id.startsWith('minecraft:')))
- const modBlocks=[...modIds].map(id=>catalog.get(id)!)
+ const modBlocks=r.modIds.map(id=>catalog.get(id)!)
  if(modBlocks.some(b=>!b||b.blockEntity))throw Error('缺少模组方块的 Forge 目录或涉及方块实体')
  const spaces=[...new Set(modBlocks.map(m=>m.id.split(':')[0]))]
  const info='<p>生成 Java 版 1.20.1 超平坦世界。地面 Y = '+p.ground+'，共 '+r.chunks+' 个施工区块，'+r.count.toLocaleString()+' 处操作。</p>'+
+ (r.patches.length>1?'<p>已按区块分为 '+r.patches.length+' 批，将合并到同一个新存档。</p>':'')+
  (only?'<p>仅生成 '+esc(only.name)+' 及其联动构件。保留当前平地工程。</p>':'')+
  field('世界名称',input('worldName',(only?.name??p.name).slice(0,128),'text','maxlength="128"'))+
  pair(fx('x','出生 X',q.x),fx('z','出生 Z',q.z))+
@@ -908,16 +911,18 @@ async function createWorld(only?:Item){
   if(version!==rev||busy)throw Error('工程状态有变化，请重新生成')
   busy=true
   try{
-   const out=await invoke('newWorld',{name,spawn,spawnRadius:num('spawnRadius'),ground:p.ground,patch:r.text,modBlocks:modBlocks.length?modBlocks:undefined})
+   const out=await invoke('newWorld',{name,spawn,spawnRadius:num('spawnRadius'),ground:p.ground,patch:r.patches,modBlocks:modBlocks.length?modBlocks:undefined})
    if(!out)return false
    if(only){
     dialog('已生成 MC 存档','<p class="code">'+esc(out.path)+'</p><p>出生位置　'+xy(out.spawn)+'。当前工程未改变。</p>','完成')
     return false
    }
    dialog('已生成 MC 存档','<p class="code">'+esc(out.path)+'</p><p>共 '+out.chunks+' 个区块 · '+(out.bytes/1048576).toFixed(2)+' MiB<br>出生位置　'+xy(out.spawn)+'</p><p>关联后会保留可编辑对象，并以此存档为底图进行后续施工。请另存工程。关闭此窗口可继续编辑原平地工程。</p>','关联新存档续编',async()=>{
+    const patches=await unpackHistory(r.records)
     const w=await invoke<World>('world',{dir:out.path})
+    if(version!==rev)throw Error('工程状态有变化，已保留生成的存档，请重新关联')
     const next={...p,name,world:{path:w.path,name:w.name,dimension:w.dimension,dataVersion:w.dataVersion},
-     patches:r.history.map(h=>({...h,status:'applied' as const}))}
+     patches}
     reset(next,w,{...v()});mark(true)
     toast('已关联新世界，请按 Ctrl+S 保存可续编工程')
    })
@@ -1010,7 +1015,7 @@ function openCity(key:City){
   close()
   reset(project,undefined,view)
   tab='marks';render()
-  toast('左侧书签可定位各街区。整片工程请按选区分批导出施工包。',false,6500)
+  toast('左侧书签可定位各街区。生成存档会自动分批合并，导出施工包请按选区分批。',false,6500)
  })
 }
 function skillLibrary(){
