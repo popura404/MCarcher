@@ -6,7 +6,8 @@ import {scanMods} from '../world/mods.cjs'
 import {createFlatWorld} from '../world/new-world.cjs'
 import type {World as WorldHandle} from '../world/index.cjs'
 import {bounds,dims,key,touches,uid,valid,type Bounds,type CatalogData,type Project,type Terrain} from '../src/model'
-import {indexHistory,restorePreview} from '../src/baseline'
+import {indexHistory,restorePreview,within} from '../src/baseline'
+import {groupItems,groupRoot,itemsBounds} from '../src/assembly'
 import {verifyHistory} from '../src/verify'
 import {validateCatalogData} from '../src/catalog-data'
 import {loadCatalog,stateResolver,baseBlocks} from '../src/registry'
@@ -163,8 +164,9 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
  }
  const area:Bounds|undefined=a.area
  const selected=id!==undefined
- const items=p.objects.filter(o=>!o.hidden&&(!selected||o.id===id))
- if(selected&&!items.length)throw Error('找不到可见对象')
+ const target=selected?p.objects.find(o=>o.id===id&&!o.hidden):undefined
+ if(selected&&!target)throw Error('找不到可见对象')
+ const items=target?groupItems(p.objects,target):p.objects.filter(o=>!o.hidden)
  if(world){
   // Refresh before comparing against a game that may have saved since open.
   await world.invalidate()
@@ -186,12 +188,21 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   return {result:{format,dryRun,...stats},...(!dryRun?{project:{...p,patches}}:{})}
  }
  const hidden=p.objects.filter(o=>o.hidden).map(o=>o.id)
- const name=label(a.name??(selected?items[0].name:p.name))
+ const name=label(a.name??(target?groupRoot(p.objects,target).name:p.name))
+ const warnings:string[]=[]
+ if(area&&selected){
+  const b=itemsBounds(items)
+  if(!within(area,b.minX,b.minY,b.minZ)||!within(area,b.maxX,b.maxY,b.maxZ))
+   warnings.push('选区裁剪了部分对象或联动构件。')
+  const ids=new Set(items.map(o=>o.id))
+  if(format==='patch'&&p.patches.some(h=>h.changes.some(([x,y,z,,,,i])=>ids.has(h.ids[i??0])&&!within(area,x,y,z))))
+   warnings.push('选区外的旧位置保留施工历史，请按需另行导出。')
+ }
  if(format==='schem'){
   if(!area&&!selected&&items.length!==1)throw Error('导出投影须指定对象 id 或矩形 area')
-  const box=area??bounds(items[0])
+  const box=area??itemsBounds(items)
   assertArea(box)
-  if(selected&&!touches(box,bounds(items[0])))throw Error('选区与目标对象不相交')
+  if(selected&&!items.some(o=>touches(box,bounds(o))))throw Error('选区与目标对象不相交')
   // An explicit object is portable in isolation. A world selection captures
   // underlying blocks too, restoring edited positions on private copies only.
   const base=area&&!selected?world:undefined
@@ -211,18 +222,18 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   if(!('blocks' in capture))throw Error('无法提取投影')
   const data=await exportSchem(capture)
   if(!dryRun)await writeNew(await ctx.output(a.path),data,signal)
-  return {result:{format,dryRun,...(!dryRun?{path:a.path}:{}),bounds:box,bytes:data.byteLength,warnings:capture.warnings}}
+  return {result:{format,dryRun,...(!dryRun?{path:a.path}:{}),bounds:box,bytes:data.byteLength,warnings:[...warnings,...capture.warnings]}}
  }
  const report=await compile({op:'patch',items,zones:p.zones,world:world?.info,old:world?p.patches:[],
-   hidden,single:selected,area,name,catalog,inspect:true},read)
+   hidden,single:selected,scene:selected&&world?p.objects:undefined,area,name,catalog,inspect:true},read)
  signal.throwIfAborted()
  if('conflicts' in report&&report.conflicts){
   const {count,rows}=report.conflicts
-  return {result:{format,dryRun,valid:false,conflicts:count,examples:rows.slice(0,8)}}
+  return {result:{format,dryRun,valid:false,conflicts:count,examples:rows.slice(0,8),warnings}}
  }
  if(!('text' in report)||!report.text||!report.history)throw Error('未生成有效施工包')
  const {text,count,skipped,replace,air,restored,chunks,problems,history}=report
- const result={format,dryRun,count,skipped,replace,air,restored,chunks,valid:!problems.length}
+ const result={format,dryRun,count,skipped,replace,air,restored,chunks,valid:!problems.length,warnings}
  if(problems.length)return {result:{...result,issues:problems.slice(0,12),issueCount:problems.length}}
  if(format==='world'){
   const target=dryRun?undefined:await ctx.output(a.path)

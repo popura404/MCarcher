@@ -1,6 +1,7 @@
 import {invoke,escapeHtml as esc,$} from './api'
 import {modal,materials,dialog,btn,check,get,icon,select,toast,fail} from './ui'
 import {pt,center,type Project,type Bounds} from './model'
+import {changedItems} from './assembly'
 import {cleanName} from './planner'
 import {SPOTLIGHT} from './skills'
 import {isPreset} from './skill-presets'
@@ -179,7 +180,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     if(!current().includes(ticket)||state().p!==p)throw Error(stale)
     if(!report.valid)throw Error(report.issues.join('，'))
    }
-   const changes=chosen.objects.filter((o,i)=>o!==p.objects[i])
+   const changes=changedItems(p.objects,chosen.objects)
    submit({...p,objects:chosen.objects},chosen.id,'MCP · '+ticket.title)
    ticket.status=chosen.notes.length===ticket.report.operations.length?'accepted':'partial'
    ticket.acceptedIds=changes.map(o=>o.id)

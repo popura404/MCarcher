@@ -2,6 +2,8 @@ import {type Building,type FloorPlan,type DetailBox,FLOOR_HEIGHT} from '../engin
 import {canonicalState,transformState} from '../engine/states.ts'
 import {floorLayout} from '../engine/buildings.ts'
 import {valid,type Project,type Item} from './model'
+import {groupItems,updateGroup} from './assembly'
+import {checkLinkedPlacement,linked} from './editor-assembly'
 import {facades,crowns,uses,finishes,recipes,defaultTrim,copyLabels,applyRecipe,changeFloor,copyLevels,type Recipe,type CopyPart} from './architecture'
 import {type BuildingAudit} from './building-audit'
 import {type BuildingDrawing,type Side} from './building-drawing'
@@ -343,7 +345,8 @@ export function designBuilding(vp:Viewport,project:Project,original:Building,sta
   }else if(key==='preview'){
    if(vp.project!==project)throw Error('工程已经改变，请重新打开整楼设计')
    const show={...b,hidden:false}
-   const objects:Item[]=project.objects.map(o=>o===original?show:o)
+   const objects:Item[]=updateGroup(project,show)
+   if(linked(show))checkLinkedPlacement(project,groupItems(objects,show),vp.world)
    previewProposal(vp,project,objects,{building:true,cut:pane!=='base'&&mode!=='roof'?b.y+level*5+4:undefined})
   }
  }

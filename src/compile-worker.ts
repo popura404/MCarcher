@@ -2,12 +2,14 @@ import {design,bounds,dims,hit,lengthOf,readBlock,key,type Item,type Zone,type W
 import {AIR,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
 import {mergeBaseline,within} from './baseline'
+import {otherOwners} from './patch-owners'
+import {itemsBounds} from './assembly'
 import {verifyHistory} from './verify'
 import type {Emit} from '../engine/model.ts'
 import {isAir} from '../engine/states.ts'
 import {breaksDoor,type Clash,type Confirmed} from './conflicts'
 const CUTOFF=500000
-type Query={op:string;items:Item[];zones:Zone[];world?:Pick<World,'minY'|'maxY'|'dimension'>;old:HistoryPatch[];name:string;area?:Bounds;catalog?:BlockInfo[];single?:boolean;hidden?:string[];flat?:number;inspect?:boolean;confirmed?:Confirmed}
+type Query={op:string;items:Item[];scene?:Item[];zones:Zone[];world?:Pick<World,'minY'|'maxY'|'dimension'>;old:HistoryPatch[];name:string;area?:Bounds;catalog?:BlockInfo[];single?:boolean;hidden?:string[];flat?:number;inspect?:boolean;confirmed?:Confirmed}
 type Palette=Map<string,number>
 let answer:(arg:(Chunk|null)[])=>void
 const ask=(coords:number[][])=>new Promise<(Chunk|null)[]>(resolve=>{answer=resolve;postMessage({ask:coords})})
@@ -24,7 +26,7 @@ function cost(o:Item){
  if(o.kind==='prefab')return o.template.blocks.length/2
  return dims(bounds(o)).reduce((a,b)=>a*b)
 }
-export async function compile({op,items,zones,world,old,name,area,catalog,single,hidden,flat,inspect,confirmed}:Query,read=ask){
+export async function compile({op,items,scene,zones,world,old,name,area,catalog,single,hidden,flat,inspect,confirmed}:Query,read=ask){
  if(op==='verify')return verifyHistory(old,read,catalog)
  const resolve=stateResolver(catalog)
  const equal=(a:string,b:string)=>a===b||resolve(a)===resolve(b)
@@ -83,12 +85,14 @@ export async function compile({op,items,zones,world,old,name,area,catalog,single
  design(items,emit,area||undefined)
  const names=[...states.keys()]
  if(schem){
-  const o=items[0],b=bounds(o)
+  const b=area??itemsBounds(items)
   return exportSchem(captureTemplate(name,b,(x,y,z)=>{
     const row=coords.get([x,y,z].join());return row?names[row[3]]:AIR
   }))
  }
- const {prior:previous,keep}=mergeBaseline(old,coords,owners,{area,single,zones,hidden},s=>id(states,s))
+ const claimed=single&&scene?otherOwners(scene,coords,owners,old,area):undefined
+ if(claimed)for(const pos of claimed)if(coords.delete(pos))skipped++
+ const {prior:previous,keep}=mergeBaseline(old,coords,owners,{area,single,zones,hidden,claimed},s=>id(states,s))
  const byChunk=new Map<string,number[][]>()
  for(const r of coords.values()){
   const k=key(r[0]>>4,r[2]>>4)

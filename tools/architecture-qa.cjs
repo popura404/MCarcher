@@ -102,6 +102,57 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  await action('close');await close()
  console.log('Whole building, facade, roof, level range, preview isolation, undo/redo passed')
 
+ await lesson('china-millennium')
+ const name=await loc('#name').innerText()
+ const group=await save(name)
+ const [root,front,east]=group.data.objects,ids=group.data.objects.map(o=>o.id)
+ assert.equal(group.data.format,'mc-map-studio-2')
+ assert.deepEqual(root.assembly.slots,{front:front.id,east:east.id})
+ await action('obj:'+front.id)
+ assert.equal(await loc('#inspector [data-field=floors]').inputValue(),'6')
+ await set('floors','3')
+ await open();await preview('residence-linked');await action('close');await close()
+ await action('map');await action('focus');await settle()
+ const box=await loc('#layer').boundingBox(),x=box.x+box.width/2,z=box.y+box.height/2
+ await page.mouse.move(x,z);await page.mouse.down()
+ await page.mouse.move(x+102,z+60,{steps:6});await page.mouse.up()
+ const moved=(await save(name)).data.objects
+ assert.deepEqual(moved.map(o=>o.id),ids)
+ assert.notEqual(moved[0].x,root.x)
+ assert.equal(moved[0].floors,3)
+ for(const i of [1,2]){
+  assert.equal(moved[i].x-group.data.objects[i].x,moved[0].x-root.x)
+  assert.equal(moved[i].z-group.data.objects[i].z,moved[0].z-root.z)
+ }
+ await action('undo');await action('undo')
+ assert.equal(await loc('#inspector [data-field=floors]').inputValue(),'6')
+ await action('redo');await action('redo')
+ await page.keyboard.press('t')
+ const turned=(await save(name)).data.objects
+ assert(turned.every(o=>o.rotation===90))
+ await choose(group.file);await page.keyboard.press('Control+Shift+O')
+ await settle()
+ await action('lock:'+east.id)
+ assert.equal(await page.locator('#layers .entry.active .visible[title=解锁]').count(),3)
+ await action('lock:'+front.id)
+ await action('hide:'+east.id)
+ assert.equal(await page.locator('#layers .entry.muted').count(),3)
+ await action('hide:'+root.id)
+ await action('copy')
+ const copied=(await save(name)).data.objects
+ assert.equal(copied.length,6)
+ assert(copied.slice(3).every(o=>!ids.includes(o.id)))
+ assert(copied.slice(4).every(o=>o.binding.parentId===copied[3].id))
+ await action('delete');await action('obj:'+front.id)
+ await action('detachGroup');await action('accept');await close()
+ assert.equal(await loc('[data-do=detachGroup]').count(),0)
+ await action('undo')
+ assert.equal((await save(name)).data.objects.length,3)
+ await action('captureItem');await action('accept');await close()
+ const saved=(await save(name)).data
+ const t=saved.assets[saved.library[0]]
+ assert.deepEqual([t.width,t.height,t.depth],[16,18,26])
+ console.log('Linked residence, child selection, drag, floors, whole-group undo, rotation, reopen, flags, copy, detach and capture passed')
  }
  await lesson('interior-design')
  await open();await press('floor:1');await ready()
@@ -146,9 +197,11 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
   const outline=await loc('#archGhost').boundingBox()
   assert.equal(outline.width,4*scale-1)
   assert.equal(outline.height,scale-1)
-  if(!valid)await shot('workshop-conflict')
   assert.equal(await loc('#archGhost').evaluate(e=>e.classList.contains('invalid')),!valid)
   await page.mouse.up();await ready()
+  // Chromium may release pointer capture when taking a screenshot on Windows.
+  // Capture the resulting placement alert after completing the drag.
+  if(!valid)await shot('workshop-conflict')
  }
  await dragPiece(6,15,22,9,false)
  if(!await loc('#dialogError').innerText())throw Error('No placement alert '+JSON.stringify(await page.evaluate(()=>window.trace.slice(-16))))

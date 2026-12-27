@@ -1,5 +1,7 @@
 import {bounds,touches,type Bounds,type Item,type Project} from './model'
 import {proposal,filterProposal} from './planner'
+import {changedItems} from './assembly'
+import {checkLinkedPlacement,linked} from './editor-assembly'
 import {dialog,check,get,materials,modal,icon,fail} from './ui'
 import type {Viewport} from './viewport'
 import {previewProposal} from './proposal-preview'
@@ -7,7 +9,8 @@ import {$,escapeHtml as esc} from './api'
 
 type Model=ReturnType<typeof proposal>
 function planMap(project:Project,model:Model){
- const edits=model.objects.filter((o,i)=>o!==project.objects[i])
+ const edits=changedItems(project.objects,model.objects)
+ const changed=new Set(edits.map(o=>o.id))
  const extents=edits.map(bounds)
  const x0=Math.min(...extents.map(b=>b.minX)),x1=Math.max(...extents.map(b=>b.maxX))+1
  const z0=Math.min(...extents.map(b=>b.minZ)),z1=Math.max(...extents.map(b=>b.maxZ))+1
@@ -26,7 +29,7 @@ function planMap(project:Project,model:Model){
  for(const o of project.objects)if(!o.hidden){
   const b=bounds(o)
   if(!touches(b,range))continue
-  if(o.kind!=='terrain'&&extents.some((t,i)=>edits[i].id!==o.id&&touches(b,t)))overlap=true
+  if(o.kind!=='terrain'&&!changed.has(o.id)&&extents.some(t=>touches(b,t)))overlap=true
   if(n++<180)body+=draw(o,'#748994',.24)
  }
  for(const b of project.zones)if(touches(b,range))body+=rect(b,'#ff9791',.25)
@@ -36,15 +39,29 @@ function planMap(project:Project,model:Model){
  (overlap?'<p class="warn">部分范围与现有设计相交。应用后请检查交接位置。</p>':'')
 }
 export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|undefined,accept:(chosen:Model,selectedText:string)=>void|Promise<void>,title='复核 AI 提案'){
- const first=proposal(text,p,area,materials)
+ const world=vp.world
+ function prepare(input:string){
+  const model=proposal(input,p,area,materials)
+  checkLinkedPlacement(p,changedItems(p.objects,model.objects),world)
+  return model
+ }
+ const first=prepare(text)
  const rows=first.notes.map((s,i)=>'<label>'+check('op'+i,true)+'<span>'+esc(s)+'</span></label>').join('')
  const pick=()=>first.notes.map((_,i)=>i).filter(i=>get('op'+i).checked)
  const selectedText=()=>{
   const indices=pick()
   return indices.length===first.notes.length?text:filterProposal(text,indices)
  }
- const chosen=(input=selectedText())=>input===text?first:proposal(input,p,area,materials)
- const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section><p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
+ // Replaying a filtered proposal assigns fresh IDs. Share one immutable
+ // candidate between the map, the preview and the final acceptance.
+ let cached={input:text,model:first}
+ const chosen=(input=selectedText())=>{
+  if(vp.project!==p||vp.world!==world)throw Error('工程已变化，请重新复核')
+  if(cached.input!==input)cached={input,model:input===text?first:prepare(input)}
+  return cached.model
+ }
+ const notice=first.objects.some(linked)&&!p.objects.some(linked)?'<p class="warn">联动建筑将使用新版工程格式，旧版客户端无法打开。首次保存时请另存新文件。</p>':''
+ const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section>'+notice+'<p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
  dialog(title,content,'应用 '+first.notes.length+' 项设计',async()=>{
   const input=selectedText()
   const options=$('aiReview').querySelectorAll<HTMLInputElement>('input')

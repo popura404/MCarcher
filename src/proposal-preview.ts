@@ -1,5 +1,6 @@
 import type {Viewport} from './viewport'
 import {bounds,limit,type Bounds,type Item,type Project,type View} from './model'
+import {changedItems,groupBounds,itemsBounds} from './assembly'
 import {escapeHtml as esc,$} from './api'
 import {icon,modal} from './ui'
 
@@ -12,14 +13,11 @@ export const savedView=(vp:Viewport)=>documentView??vp.view
  * document history and selected design IDs never become preview state. */
 export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;cut?:number}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
- const changes=objects.filter((o,i)=>o!==p.objects[i])
+ const changed=changedItems(p.objects,objects)
+ const changes=changed.filter(o=>o.kind!=='prefab'||!o.binding)
  if(!changes.length)throw Error('请先勾选一项改动')
- const footprints=changes.map(bounds)
- const extent={...footprints[0]}
- for(const b of footprints){
-  for(const k of ['minX','minY','minZ'] as const)extent[k]=Math.min(extent[k],b[k])
-  for(const k of ['maxX','maxY','maxZ'] as const)extent[k]=Math.max(extent[k],b[k])
- }
+ const footprints=changes.map(o=>o.kind==='building'&&o.assembly?groupBounds(objects,o):bounds(o))
+ const extent=itemsBounds(changed)
  const initial={view:vp.view,original:vp.original,overlay:vp.overlay,progress:vp.onProgress,world:vp.world}
  const draft:Project={...p,objects}
  const shell=document.createElement('section')

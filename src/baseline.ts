@@ -1,7 +1,7 @@
 import {hit,type Bounds,type HistoryPatch,type Zone} from './model'
 export type Prior={wanted:string,original:string,observed?:string,owner:string}
 export type CellMap=Map<string,number[]>
-export type Scope={single?:boolean,hidden?:string[],area?:Bounds,zones:Zone[]}
+export type Scope={single?:boolean,hidden?:string[],area?:Bounds,zones:Zone[],claimed?:Set<string>}
 export const within=(b:Bounds,x:number,y:number,z:number)=>hit(b,x,z)&&y>=b.minY&&y<=b.maxY
 /** Each position gets one owner and three states. The original predates the
  * first patch, the observed state is from the most recent disk read, and the
@@ -20,7 +20,7 @@ export function mergeBaseline(old:HistoryPatch[],coords:CellMap,owners:Map<strin
    }
    const k=x+','+y+','+z
    const designed=coords.has(k)
-   if(!designed&&(hidden.has(owner)||scope.single&&!owners.has(owner))){
+   if(scope.claimed?.has(k)||!designed&&(hidden.has(owner)||scope.single&&!owners.has(owner))){
     remaining.push(row);continue
    }
    const original=batch.palette[base],wanted=batch.palette[goal]

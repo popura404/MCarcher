@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
-const {stateResolver,compile,makeRoad,makeBuilding,pt,makePrefab,fresh,serialize,parseProject,initialView,design,proposal,summary,baseBlocks}=bundle(`
+const {stateResolver,compile,makeRoad,makeBuilding,pt,makePrefab,fresh,serialize,parseProject,initialView,design,proposal,summary,baseBlocks,readBlock}=bundle(`
 export * from './src/model.ts'
 export * from './src/registry.ts'
 export * from './src/planner.ts'
@@ -16,13 +16,16 @@ function simulation(){
   const palette=[air,grass]
   const ground={y:4,blocks:new Uint16Array(4096)}
   ground.blocks.fill(1,0,256)
+  const sections=new Map([[4,ground]])
   for(const [pos,s] of states){
    const [x,y,z]=pos.split(',').map(Number)
-   if(x>>4!==cx||z>>4!==cz||y>>4!==4)continue
+   if(x>>4!==cx||z>>4!==cz)continue
+   const sy=y>>4
+   if(!sections.has(sy))sections.set(sy,{y:sy,blocks:new Uint16Array(4096)})
    if(!palette.includes(s))palette.push(s)
-   ground.blocks[(y&15)*256+(z&15)*16+(x&15)]=palette.indexOf(s)
+   sections.get(sy).blocks[(y&15)*256+(z&15)*16+(x&15)]=palette.indexOf(s)
   }
-  return {cx,cz,palette,sections:[ground],blockEntities:[],partial:false}
+  return {cx,cz,palette,sections:[...sections.values()],blockEntities:[],partial:false}
  })
  const apply=r=>{
   const {changes,palette}=JSON.parse(r.text)
@@ -33,9 +36,55 @@ function simulation(){
   }
  }
  const patch=(items,old=[],extra={})=>compile({op:'patch',items,old,zones:[],world,...extra},read)
- return {states,apply,patch}
+ const at=async(x,y,z)=>readBlock((await read([[x>>4,z>>4]]))[0],x,y,z)
+ return {states,apply,patch,at}
 }
 const road=(width,id='road',z=0)=>makeRoad(id,[pt(-30,64,z),pt(30,64,z)],{width,markings:false,sidewalk:0})
+
+test('single assembly patches restore originals across sections and respect later ownership',async()=>{
+ const {states,patch,at,apply}=simulation()
+ const original='minecraft:bricks',pos='-6,91,2'
+ states.set(pos,original)
+ const p=fresh()
+ p.objects=proposal(JSON.stringify({operations:[{type:'building.add',x:-12,y:64,z:-12,width:25,depth:13,
+  style:'residential',floors:6,assembly:{recipe:'cn-residence',version:1}}]}),p).objects
+ const [root]=p.objects
+ const edit=set=>proposal(JSON.stringify({operations:[{type:'edit',id:root.id,set}]}),p).objects
+ const first=await patch(p.objects)
+ apply(first)
+ assert.equal(await at(-6,91,2),'minecraft:light_blue_stained_glass')
+ const verified=await patch([],first.history,{op:'verify'})
+ assert.equal(verified.different+verified.waiting+verified.unavailable,0)
+ assert.ok(verified.applied>0)
+ assert.ok(verified.patches.every(h=>h.status==='applied'))
+ const short=edit({floors:3}),opts={single:true,scene:short}
+ const next=await patch(short,verified.patches,opts)
+ assert.ok(next.restored>0)
+ const data=JSON.parse(next.text)
+ assert.ok(data.changes.some(([x,y,z,n])=>[x,y,z].join()===pos&&data.palette[n]===original))
+ const retry=await patch(short,next.history,opts)
+ assert.deepEqual(JSON.parse(retry.text),data)
+ states.set(pos,'minecraft:gold_block')
+ await assert.rejects(patch(short,verified.patches,opts),/外部修改/)
+ const manual=makePrefab('manual',-6,91,2,{width:1,height:1,depth:1,palette:['minecraft:gold_block'],
+  name:'覆盖',blocks:[0,0],warnings:[]},{manual:true})
+ const skip=await patch(short,verified.patches,{single:true,scene:[{...manual,manual:true},...short]})
+ assert.ok(!JSON.parse(skip.text).changes.some(r=>r.slice(0,3).join()===pos))
+ assert.ok(skip.history.some(h=>h.changes.some(r=>r.slice(0,3).join()===pos)))
+ const zone={minX:-6,maxX:-6,minY:91,maxY:91,minZ:2,maxZ:2}
+ const protectedPatch=await patch(short,verified.patches,{...opts,zones:[zone]})
+ assert.ok(protectedPatch.history.some(h=>h.changes.some(r=>r.slice(0,3).join()===pos)))
+ states.set(pos,'minecraft:light_blue_stained_glass')
+ apply(retry)
+ assert.equal(await at(-6,91,2),original)
+ assert.equal(await at(10,85,1),air)
+ const moved=edit({floors:3,x:120,z:150})
+ const move=await patch(moved,retry.history,{single:true,scene:moved})
+ apply(move)
+ assert.equal(await at(-6,79,1),air)
+ assert.match(await at(126,79,163),/smooth_stone_slab/)
+ assert.equal(await at(-6,91,2),original)
+})
 test('Forge defaults expand omitted properties, never a wildcard',()=>{
  const resolve=stateResolver()
  assert.equal(baseBlocks.length,1003)

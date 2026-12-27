@@ -56,6 +56,45 @@ const road={type:'road.add',name:'滨河大道',points:[[-16,64,0],[24,64,0]],wi
 const shop={type:'building.add',style:'shop',x:1,y:64,z:-20,width:13,depth:13,floors:2}
 const settings={timeout:45000}
 
+test('selecting a child exports the full group, with explicit cropping and no unrelated designs',settings,async t=>{
+ const root=await sandbox(t)
+ const {call,stop}=await connect(t,root,'--skills','china-millennium')
+ const start=await call('studio_status')
+ const {ids:[id,front,east],revision}=await call('apply_design',{revision:start.revision,
+  template:'china-millennium',origin:{x:0,y:64,z:0}})
+ const saved=await call('save_project',{revision,path:'linked.mcs'})
+ assert.equal(saved.format,'mc-map-studio-2')
+ await stop()
+ const {call:again}=await connect(t,root,'--project','linked.mcs')
+ let rev=(await again('studio_status')).revision
+ const request=async(name,args)=>{
+  const out=await again(name,{revision:rev,...args})
+  rev=out.revision
+  return out
+ }
+ await request('apply_design',{operations:[{type:'edit',id,set:{floors:3}},
+  {type:'structure.add',x:0,y:65,z:1,boxes:[[0,0,0,0,1,0,'minecraft:bricks']]}]})
+ const exported=await request('export_design',{format:'schem',id:front,path:'whole.schem'})
+ assert.deepEqual(exported.bounds,{minX:-12,maxX:13,minY:64,maxY:81,minZ:-12,maxZ:3})
+ const byRoot=await request('export_design',{format:'schem',id,dryRun:true})
+ assert.deepEqual(byRoot.bounds,exported.bounds)
+ const area={minX:13,maxX:13,minY:79,maxY:79,minZ:-8,maxZ:-8}
+ const clipped=await request('export_design',{format:'schem',id,area,path:'clip.schem'})
+ assert.deepEqual(clipped.bounds,area)
+ assert.ok(clipped.warnings.some(w=>w.includes('裁剪')))
+ for(const [path,expected] of [['whole.schem',[26,18,16]],['clip.schem',[1,1,1]]]){
+  const asset=await request('import_asset',{kind:'template',path})
+  assert.deepEqual([asset.width,asset.height,asset.depth],expected)
+ }
+ await request('export_design',{format:'world',id:east,path:'single'})
+ await request('open_project',{mode:'world',path:'single',discard:true})
+ const {blocks}=await again('read_blocks',{layer:'world',points:[[0,65,0],[0,65,1],[-6,79,1],[13,79,-8],[-6,91,2]]})
+ assert.match(blocks[0].state,/oak_door/)
+ assert.equal(blocks[1].state,'minecraft:air')
+ for(const b of blocks.slice(2,4))assert.match(b.state,/smooth_stone_slab/)
+ assert.equal(blocks[4].state,'minecraft:air')
+})
+
 test('selection preview and inspect are read-only, extra fields and unversioned writes fail closed',settings,async t=>{
  const root=await sandbox(t),{rpc,call}=await connect(t,root)
  const spec=(await rpc('tools/list')).tools.find(tool=>tool.name==='edit_selection')

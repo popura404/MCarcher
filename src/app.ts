@@ -18,6 +18,8 @@ import {depotExample} from './proposal-example'
 import {chooseBlock} from './blocks-ui'
 import {paletteDialog} from './palette-ui'
 import {replaceSlot} from './palette'
+import {changedItems,groupRoot,groupItems,groupBounds,copyGroup,updateGroup,removeGroup,detachGroup,itemsBounds} from './assembly'
+import {checkLinkedPlacement,linked,movedFootprint} from './editor-assembly'
 import {validateCatalogData} from './catalog-data'
 import {baseBlocks,loadCatalog,type BlockInfo} from './registry'
 for(const {id} of baseBlocks)materials[id]??=id.slice(10).replaceAll('_',' ')
@@ -53,13 +55,21 @@ let catalog=new Map<string,BlockInfo>(),busy=false
 let ai={url:'http://127.0.0.1:11434/v1/chat/completions',model:'',key:'',prompt:''}
 type Snapshot={p:Project,selected:string,label:string}
 const undos:Snapshot[]=[],redos:Snapshot[]=[]
-let selectionCache:{objects:Item[],id:string,item?:Item}|undefined
+let selectionCache:{objects:Item[],id:string,item?:Item,box?:Bounds}|undefined
+function rootAt(id:string){
+ const o=p.objects.find(o=>o.id===id)
+ return o&&groupRoot(p.objects,o)
+}
 function current(){
  if(!selected){selectionCache=undefined;return}
  if(selectionCache?.objects!==p.objects||selectionCache.id!==selected){
   selectionCache={objects:p.objects,id:selected,item:p.objects.find(o=>o.id===selected)}
  }
  return selectionCache.item
+}
+function selectionBox(o:Item){
+ if(selectionCache?.objects===p.objects&&selectionCache.item===o)return selectionCache.box??=groupBounds(p.objects,o)
+ return groupBounds(p.objects,o)
 }
 const v=()=>vp.view
 const centerPoint=()=>pt(v().x,vp.at(v().x,v().z)??v().y,v().z)
@@ -77,7 +87,7 @@ const fx=(k:string,label:string,n:number,lo?:number,hi?:number)=>field(label,num
 const roadLights:Record<string,string>={lampMaterial:'minecraft:sea_lantern',poleMaterial:'minecraft:polished_basalt[axis=y]',plinthMaterial:'minecraft:polished_andesite'}
 const mat=(k:string,label:string,s:string)=>field(label,'<button class="mat" data-do="mat:'+k+'" title="'+esc(s)+'">'+badge(s)+'<span>'+esc(materials[s]||materials[s.split('[')[0]]||s.split(':').pop())+'</span></button>')
 const fmt=(s:string)=>s.replace(/[<>:"/\\|?*]/g,'_').slice(0,75)
-let auto=0,projectSession=1,saving=false,autoRunning=false
+let auto=0,projectSession=1,saving=false,autoRunning=false,legacyFile=false
 async function autosave(){
  if(!dirty||saving)return
  if(autoRunning){auto=window.setTimeout(()=>void autosave(),1000);return}
@@ -125,9 +135,10 @@ function reset(next:Project,w?:World,view?:View,file?:string,models=false){
  survey.clear()
  levelId='';surveyReturn=undefined;brushMode='add';brushY=limit(Math.floor(view?.y??next.ground)+1,-2048,2047)
  releaseProject();clipboard=undefined;projectSession++;version++;p=next;selected='';tab='objects';node=0;area=undefined;tool='select';draft=[];anchor=undefined;drag=undefined
- if(view?.selected&&p.objects.some(o=>o.id===view.selected)){
-  selected=view.selected;node=Number.isInteger(view.node)?view.node!:0
+ if(view?.selected){
+  selected=rootAt(view.selected)?.id??'';node=Number.isInteger(view.node)?view.node!:0
  }
+ legacyFile=!!file&&p.format==='mc-map-studio-1'
  const session=projectSession
  undos.length=redos.length=0;hasFile=!!file;void invoke('setProject',{file:file||null,linked:!!w,sources:next.catalog?.sources||[]}).then(()=>{
   if(session===projectSession&&models&&!vp.decorations.enabled){vp.setDecorations(true);render()}
@@ -141,12 +152,13 @@ function add(o:Item){
 function update(o:Item,label='调整对象'){
  const prev=p.objects.find(t=>t.id===o.id)
  if(!prev)return
- if(prev.locked&&o.locked&&prev.hidden===o.hidden)throw Error('对象已锁定，请先解锁')
- valid(o);commit({...p,objects:p.objects.map(t=>t.id===o.id?o:t)},label)
+ const objects=updateGroup(p,o)
+ if(linked(o)&&o.locked===prev.locked&&o.hidden===prev.hidden)checkLinkedPlacement(p,groupItems(objects,o),vp.world)
+ commit({...p,objects},label)
 }
 function setSelected(id='',focus=false){
- selected=id;node=0;const o=current()
- if(focus&&o)vp.focus(bounds(o))
+ selected=id?rootAt(id)?.id??'':'';node=0;const o=current()
+ if(focus&&o)vp.focus(selectionBox(o))
  render();vp.invalidate(false,false)
 }
 function switchTool(name:string){
@@ -234,9 +246,9 @@ function sidebar(){
    if(!q&&list.length&&foldedLayers.has(k))return
    for(const o of list){
     if(o.id===selected)active=rows.length
-    rows.push(()=>row('obj:'+o.id,objIcon(o),o.name,
+    rows.push(()=>row('obj:'+o.id,objIcon(o),o.kind==='prefab'&&o.binding?'联动 · '+o.name:o.name,
      ico('lock:'+o.id,o.locked?'Lock':'LockOpen',o.locked?'解锁':'锁定',o.locked?'visible':'')+ico('hide:'+o.id,o.hidden?'EyeOff':'Eye',o.hidden?'显示':'隐藏',o.hidden?'visible':''),
-     (o.id===selected?'active ':'')+(o.hidden?'muted':'')))
+     (o.id===selected||o.kind==='prefab'&&o.binding?.parentId===selected?'active ':'')+(o.hidden?'muted':'')))
    }
    if(!list.length)rows.push('<div class="group sub">使用上方工具开始绘制</div>')
   })
@@ -272,6 +284,10 @@ function inspector(){
   return
  }
  let s=section('',btns(icon(objIcon(o))+input('name',o.name,'text','maxlength="80"')+ico('focus','Scan','聚焦')+ico('lock:'+o.id,o.locked?'Lock':'LockOpen',o.locked?'解锁':'锁定'))+'<p class="code">'+(o.kind==='road'?'约 '+lengthOf(o)+' 格 · '+o.points.length+' 个节点':dims(bounds(o)).join(' × ')+' 格')+'</p>')
+ if(o.kind==='building'&&o.assembly){
+  const parts=groupItems(p.objects,o).flatMap(t=>t.kind==='prefab'&&t.binding?['<p>'+esc(t.binding.slot)+' · '+esc(t.name)+'</p>']:[])
+  s+=propertyGroup('联动构件 · '+parts.length,parts.join('')+'<p>整组 '+dims(selectionBox(o)).join(' × ')+' 格。移动、旋转、楼层、显示和锁定同步。单独编辑构件前请先解除关联。</p>'+(o.locked?'':b('detachGroup','Scissors','解除整组关联')))
+ }
  if(o.kind==='building'&&o.id===levelId&&!o.locked){
   levelIndex=limit(levelIndex,0,o.floors-1)
   s+=floorPanel(o,levelIndex)
@@ -291,7 +307,8 @@ function inspector(){
   }else if(o.kind==='prefab')s+=propertyGroup('投影参数',field('旋转',select('rotation',o.rotation,{0:'0°',90:'90°',180:'180°',270:'270°'}))+field('镜像',check('mirror',o.mirror))+field('用空气清除原方块',check('includeAir',o.includeAir))+b('palette','Paintbrush','替换投影材质')+o.template.warnings.map(s=>'<p class="warn">'+esc(s)+'</p>').join(''))
   else s+=propertyGroup('地形尺寸','<p>源图 '+(o.sourceWidth??o.width)+' × '+(o.sourceDepth??o.depth)+' 像素</p>'+pair(fx('width','宽',o.width,1,1048576),fx('depth','深',o.depth,1,1048576))+field('采样',select('sampling',o.sampling||'linear',{linear:'双线性 · 平滑',nearest:'最近邻 · 保持台阶'}))+field('东西翻转',check('flipX',!!o.flipX))+field('南北翻转',check('flipZ',!!o.flipZ)))+propertyGroup('高度映射',pair(fx('min','黑点',o.min,-2048,2047),fx('max','白点',o.max,-2048,2047))+field('黑白反转',check('invert',o.invert))+field('低地填水',check('water',o.water))+(o.water?fx('sea','填水至 Y',o.sea,-2048,2047):'')+mat('material','表层',o.material)+'<p>以原地面 Y 为基准挖填。启用填水时所有低于水位的列都会填入水。</p>')
  }
- s+=propertyGroup('对象操作',pair(b('copy','Copy','复制'),btn('delete','Trash2','删除','','wide bordered danger'))+(o.kind!=='terrain'?b('captureItem','Library','存入投影库')+b('schem','FileOutput','导出 .schem'):'')+b('one','PackageOpen','仅导出此对象施工包'))
+ const unit=linked(o)?'整组':'此对象'
+ s+=propertyGroup('对象操作',pair(b('copy','Copy',linked(o)?'复制整组':'复制'),btn('delete','Trash2',linked(o)?'删除整组':'删除','','wide bordered danger'))+(o.kind!=='terrain'?b('captureItem','Library','存入投影库')+b('schem','FileOutput','导出 .schem'):'')+b('one','PackageOpen','仅导出'+unit+'施工包')+(!p.world?b('oneWorld','Map','用'+unit+'生成独立存档'):''))
  el.innerHTML=s;el.scrollTop=before
 }
 $('inspector').addEventListener('change',e=>{
@@ -395,7 +412,7 @@ layer.onpointerdown=e=>{
  else if(tool==='select'){
   if(o?.kind==='road'&&!o.hidden)handle=o.points.findIndex(t=>{const p=screen(t);return Math.hypot(p.x-sx,p.y-sy)<14})
   if(handle>=0){node=handle;render()}
-  else{o=hitTest(sx,sy);setSelected(o?.id)}
+  else{setSelected(hitTest(sx,sy)?.id);o=current()}
   if(!o||o.locked)type='pan'
  }else if(tool==='building'||tool==='area')anchor=q
  drag={sx,sy,button:e.button,start:q,view:{...v()},type,handle,o,moved:false}
@@ -506,7 +523,7 @@ layer.ondblclick=e=>{
   if(tool==='road')finishRoad()
   else if(v().mode==='map'&&v().zoom<1.5&&(tool==='select'||tool==='pan')){
    Object.assign(v(),surveyTarget(v(),vp.pick(e.offsetX,e.offsetY)));render();vp.invalidate()
-  }else if(current()&&tool==='select'){vp.focus(bounds(current()!));render()}
+  }else if(current()&&tool==='select'){vp.focus(selectionBox(current()!));render()}
  }catch(e){fail(e)}
 }
 function zoom(f:number,sx=vp.W/2,sy=vp.H/2){
@@ -604,7 +621,8 @@ vp.overlay=(g)=>{
    }
   }
   else{
-   const b=bounds(o),height=a.mode==='map'?b.minY:Math.min(a.cut??b.maxY,b.maxY)
+   const root=drag?.o??o,b=movedFootprint(selectionBox(root),root,drag?.ghost)
+   const height=a.mode==='map'?b.minY:Math.min(a.cut??b.maxY,b.maxY)
    rect(b,outline,drag?.ghost?'#5e9fff47':'#62acff19',!!drag?.ghost,height)
    if(a.mode==='3d'){
     rect(b,outline,'',true)
@@ -693,13 +711,15 @@ function chooseMaterial(k:string,brush=false){
 async function save(as=false){
  if(saving){toast('工程正在保存');return false}
  const id=version,sid=projectSession,name=fmt(p.name)
+ const hasLinks=p.objects.some(linked)
+ if(legacyFile&&hasLinks)as=true
  saving=true
  try{
   const bytes=await encodeFile(p,{...savedView(vp),selected,node,models:vp.decorations.enabled})
   if(sid!==projectSession)return false
   const res=await invoke('project',{bytes,name,as})
   if(!res||sid!==projectSession)return false
-  hasFile=true
+  hasFile=true;legacyFile=!hasLinks
   if(id===version)mark(false)
   toast(id===version?'工程已保存 · '+res:'已保存上一版，仍有新修改')
   return id===version
@@ -803,13 +823,19 @@ async function run(data:any):Promise<any>{
   })
  }finally{worker.terminate();busy=false;$('toast').hidden=true}
 }
+function portableItems(o:Item){
+ const items=groupItems(p.objects,o)
+ if(items.some(t=>t.hidden))throw Error('请先显示要导出的对象')
+ return items
+}
 function capture(o?:Item){
- const box=o?bounds(o):area
+ const items=o?portableItems(o):p.objects
+ const box=o?itemsBounds(items):area
  if(!box)throw Error('请先框选要提取的范围')
  if(!o&&p.world&&!vp.world)throw Error('关联存档未连接，请先重新关联后再提取地图选区。')
  if(!o&&(box.minY<(vp.world?.minY??-64)||box.maxY>(vp.world?.maxY??319)))throw Error('选区超出当前维度高度，请调整 Y 范围。')
  dialog('存入投影库',field('名称',input('tpl',o?.name||'区域投影'))+'<p>保存 '+dims(box).join(' × ')+' 格内的方块与朝向。容器内容和复杂机器数据不参与复制。</p>','提取投影',async()=>{
-  const t:Template=await run({op:'capture',isolated:!!o,area:box,name:val('tpl')||'投影',zones:o?[]:p.zones,items:o?[{...o,hidden:false}]:p.objects})
+  const t:Template=await run({op:'capture',isolated:!!o,area:box,name:val('tpl')||'投影',zones:p.zones,items})
   tab='library';commit({...p,library:[...p.library,t]},'提取投影')
   toast('已保存 '+t.name+' · '+t.blocks.length/2+' 格')
  })
@@ -818,16 +844,16 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
  const w=vp.world
  if(p.world&&!w)throw Error('工程未连接原存档，请重新打开工程并允许读取关联世界')
  if(w&&w.dataVersion!==3465)throw Error('此版本的 Forge 施工包只面向 Java 版 1.20.1，请在相同版本的存档上操作')
- const items=which==='one'?[current()!]:p.objects.filter(o=>!o.hidden)
+ const one=current()
+ const items=which==='one'?(one?portableItems(one):[]):p.objects.filter(o=>!o.hidden)
  if((!items.length||!items[0])&&(!w||!p.patches.length||which==='one'))throw Error('请先添加或显示要施工的对象')
- if(which==='one'&&items[0].hidden)throw Error('请先显示这个对象')
  const areaOnly=which==='crop'?area:undefined
  if(which==='crop'&&!areaOnly)throw Error('请先框选要施工的区域')
  const base=version
  if(w){await invoke('refresh',{serial:w.serial})}
  if(version!==base)throw Error('设计刚刚发生变化，请重新导出')
  const hidden=p.objects.filter(o=>o.hidden).map(o=>o.id)
- const r=await run({op:'patch',items,zones:p.zones,old:p.patches,hidden,single:which==='one',area:areaOnly,inspect:!!w,confirmed}) as Report|{conflicts:Clashes}
+ const r=await run({op:'patch',items,zones:p.zones,old:p.patches,hidden,single:which==='one',scene:which==='one'?p.objects:undefined,area:areaOnly,inspect:!!w,confirmed}) as Report|{conflicts:Clashes}
  if('conflicts' in r){
   showConflicts(r.conflicts,q=>{
    cursor=pt(q.x,q.y,q.z)
@@ -840,7 +866,7 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
   })
   return
  }
- const scope=which==='one'?items[0].name:areaOnly?'当前选区':'全部可见对象'
+ const scope=which==='one'?one!.name+(items.length>1?' · 整组':''):areaOnly?'当前选区':'全部可见对象'
  showReview(r,w,scope,async()=>{
   if(version!==base)throw Error('工程已变更，请重新导出')
   const dst=await invoke('export',{kind:'patch',name:'build.json',bytes:r.text})
@@ -850,12 +876,12 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
   return true
  },q=>{Object.assign(v(),pt(q.x,q.y,q.z),{zoom:16});mode('map');cursor=pt(q.x,q.y,q.z);showCoords()})
 }
-async function createWorld(){
+async function createWorld(only?:Item){
  if(p.world)throw Error('独立世界仅用于平地工程。关联存档请导出施工包')
  if(p.ground< -63||p.ground>317)throw Error('请将平地高度设在 -63 到 317 之间')
- const items=p.objects.filter(o=>!o.hidden)
+ const items=only?portableItems(only):p.objects.filter(o=>!o.hidden)
  if(!items.length)throw Error('请先添加或显示设计对象')
- const rev=version,q=centerPoint()
+ const rev=version,q=only?center(itemsBounds(items)):centerPoint()
  const r=await run({op:'patch',items,zones:p.zones,old:[],flat:p.ground}) as Report
  if(r.problems.length){
   showReview(r,undefined,'独立世界',async()=>false,pos=>{Object.assign(v(),pt(pos.x,pos.y,pos.z),{zoom:16});mode('map')})
@@ -866,7 +892,8 @@ async function createWorld(){
  if(modBlocks.some(b=>!b||b.blockEntity))throw Error('缺少模组方块的 Forge 目录或涉及方块实体')
  const spaces=[...new Set(modBlocks.map(m=>m.id.split(':')[0]))]
  const info='<p>生成 Java 版 1.20.1 超平坦世界。地面 Y = '+p.ground+'，共 '+r.chunks+' 个施工区块，'+r.count.toLocaleString()+' 处操作。</p>'+
- field('世界名称',input('worldName',p.name,'text','maxlength="128"'))+
+ (only?'<p>仅生成 '+esc(only.name)+' 及其联动构件。保留当前平地工程。</p>':'')+
+ field('世界名称',input('worldName',(only?.name??p.name).slice(0,128),'text','maxlength="128"'))+
  pair(fx('x','出生 X',q.x),fx('z','出生 Z',q.z))+
   fx('spawnRadius','出生点预生成半径 · 区块',8,0,12)+
  (spaces.length?'<p class="warn">含 '+modBlocks.length+' 种模组方块，来自 '+esc(spaces.join('、'))+'。请保持与目录相同的模组及依赖版本，缺少模组时打开世界可能丢失方块。</p>'+field('已备齐所需模组',check('modReady',false)):'<p>仅使用原版普通方块，可直接用原版 Java 1.20.1 打开。</p>')+
@@ -880,6 +907,10 @@ async function createWorld(){
   try{
    const out=await invoke('newWorld',{name,spawn,spawnRadius:num('spawnRadius'),ground:p.ground,patch:r.text,modBlocks:modBlocks.length?modBlocks:undefined})
    if(!out)return false
+   if(only){
+    dialog('已生成 MC 存档','<p class="code">'+esc(out.path)+'</p><p>出生位置　'+xy(out.spawn)+'。当前工程未改变。</p>','完成')
+    return false
+   }
    dialog('已生成 MC 存档','<p class="code">'+esc(out.path)+'</p><p>共 '+out.chunks+' 个区块 · '+(out.bytes/1048576).toFixed(2)+' MiB<br>出生位置　'+xy(out.spawn)+'</p><p>关联后会保留可编辑对象，并以此存档为底图进行后续施工。请另存工程。关闭此窗口可继续编辑原平地工程。</p>','关联新存档续编',async()=>{
     const w=await invoke<World>('world',{dir:out.path})
     const next={...p,name,world:{path:w.path,name:w.name,dimension:w.dimension,dataVersion:w.dataVersion},
@@ -938,16 +969,11 @@ function place(t:Template){
 }
 function review(text:string,lesson?:SkillDoc){
  reviewProposal(vp,text,p,area,options=>{
-  const changed=options.objects.filter((o,i)=>o!==p.objects[i])
+  const changed=changedItems(p.objects,options.objects)
   tool='select';area=undefined;tab='objects';commit({...p,objects:options.objects},lesson?'练习 · '+lesson.title:'AI 提案',lesson?changed[0].id:options.id)
   const o=current()
   if(o){
-   const extents=bounds(o)
-   if(lesson)for(const item of changed){
-    const b=bounds(item)
-    for(const k of ['minX','minY','minZ'] as const)extents[k]=Math.min(extents[k],b[k])
-    for(const k of ['maxX','maxY','maxZ'] as const)extents[k]=Math.max(extents[k],b[k])
-   }
+   const extents=lesson?itemsBounds(changed):selectionBox(o)
    vp.focus(extents);render()
   }
   if(lesson&&architectureLesson(lesson))toast('已放置练习。选中建筑后点“整楼设计”，可查看立面、楼层和通行检查。',false,5500)
@@ -1093,6 +1119,7 @@ async function act(command:string){
  switch(cmd){
   case 'help':return help()
   case 'newWorld':return createWorld()
+  case 'oneWorld':if(o)return createWorld(o);return
   case 'uncut':return slice(null)
   case 'panels':{
    const compact=document.body.classList.toggle('panels-hidden')
@@ -1165,10 +1192,10 @@ async function act(command:string){
    vp.invalidate();render();return
   }
   case 'plus':case 'minus':zoom(cmd==='plus'?1.26:1/1.26);return
-  case 'focus':if(area)vp.focus(area);else if(o)vp.focus(bounds(o));else return act('spawn');render();return
+  case 'focus':if(area)vp.focus(area);else if(o)vp.focus(selectionBox(o));else return act('spawn');render();return
   case 'obj':tool='select';area=undefined;draft=[];return setSelected(arg)
   case 'hide':case 'lock':{
-   const t=p.objects.find(x=>x.id===arg)
+   const t=rootAt(arg)
    if(t)update(cmd==='lock'?{...t,locked:!t.locked}:{...t,hidden:!t.hidden},cmd==='lock'?'锁定状态':'切换可见')
    return
   }
@@ -1221,7 +1248,7 @@ async function act(command:string){
    if(o?.kind!=='building'||o.locked)return
    levelId=o.id
    levelIndex=v().cut===null?Math.min(o.floors-1,1):limit(Math.floor((v().cut!-o.y)/5),0,o.floors-1)
-   vp.focus(bounds(o))
+   vp.focus(selectionBox(o))
    slice(o.y+levelIndex*5+4)
    $('inspector').scrollTop=0;return
   }
@@ -1239,16 +1266,23 @@ async function act(command:string){
  }
  if(!o)return
  if(cmd==='schem'){
-  const bytes=await run({op:'schem',items:[{...o,hidden:false}],zones:[],old:[],name:o.name})
+  const bytes=await run({op:'schem',items:portableItems(o),zones:p.zones,old:[],name:o.name})
   if(await invoke('export',{kind:'schem',bytes,name:fmt(o.name)+'.schem'}))toast('已导出建筑投影')
   return
  }
  if(cmd==='copy'){
-  const t=shift(o,4,0,4)
-  add({...t,id:uid(),locked:false,hidden:false,name:t.name+' 副本'});return
+  const copies=copyGroup(p,o)
+  checkLinkedPlacement(p,copies,vp.world)
+  tab='objects';node=0;tool='select';area=undefined;draft=[];anchor=undefined
+  commit({...p,objects:[...p.objects,...copies]},'复制 '+o.name,copies[0].id)
+  return
  }
  if(o.locked)throw Error('请先解锁对象')
- if(cmd==='delete'){commit({...p,objects:p.objects.filter(x=>x!==o)},'删除 '+o.name,'');return}
+ if(cmd==='delete'){commit({...p,objects:removeGroup(p,o)},'删除 '+o.name,'');return}
+ if(cmd==='detachGroup'){
+  dialog('解除整组关联','<p>将 '+esc(o.name)+' 的联动构件保留为独立投影。当前位置和材质不变，以后调整楼层或位置只改变主体。可用 Ctrl+Z 撤销。</p>','解除关联',()=>commit({...p,objects:detachGroup(p,o)},'解除整组关联'))
+  return
+ }
  if(cmd==='rotate'&&(o.kind==='building'||o.kind==='prefab')){update({...o,rotation:(o.rotation+90)%360});return}
  if(o.kind!=='road')return
  if(cmd==='frontage')return showFrontage(o,p,items=>{tab='objects';node=0;commit({...p,objects:[...p.objects,...items]},'沿街排布',items[0].id)})
@@ -1328,7 +1362,7 @@ const agent=mapAgent(vp,()=>({p,selected,version,area,busy}),(next,focus,label)=
  if(vp.original){vp.original=false;vp.update(p,true)}
  commit(next,label,focus)
  const o=current()
- if(o)vp.focus(bounds(o))
+ if(o)vp.focus(selectionBox(o))
  render()
 })
 window.studio.closeAfterSave(async()=>{try{if(await save())window.close()}catch(e){fail(e)}})
