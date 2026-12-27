@@ -4,7 +4,12 @@ export interface Bounds { minX:number; minY:number; minZ:number; maxX:number; ma
 export type Clip = Partial<Bounds>
 /** source is optional. The desktop compiler uses it to track which design
  * owns the last write at a position, without duplicating geometry rules. */
-export type Emit = ((x:number, y:number, z:number, state:string) => void) & {source?:(id:string)=>void}
+export type RoadSurface = Point & {roadId:string,kind:'lane'|'sidewalk'|'lamp_base'}
+export type Emit = ((x:number, y:number, z:number, state:string) => void) & {
+  source?:(id:string)=>void
+  /** Merged road tops only. Subsequent design layers can still cover these. */
+  roadSurface?:(surface:RoadSurface)=>void
+}
 export type ReadBlock = (x:number, y:number, z:number) => string | undefined
 interface Common { id:string; name:string }
 export interface Road extends Common {

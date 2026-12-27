@@ -224,7 +224,10 @@ export function generateRoads(roads:readonly Road[],emit:Emit,bounds:Clip={}):vo
         emit.source?.(r.id)
         const base=Math.max(y-r.foundation,c.below?c.below.y+1:-Infinity)
         for(let i=Math.max(base,minY);i<y&&i<=maxY;i++)emit(x,i,z,'minecraft:stone')
-        if(y>=minY&&y<=maxY)emit(x,y,z,c.side?r.edge:c.mark&&!c.junction?r.stripe:r.ground)
+        if(y>=minY&&y<=maxY){
+          emit(x,y,z,c.side?r.edge:c.mark&&!c.junction?r.stripe:r.ground)
+          emit.roadSurface?.({x,y,z,roadId:r.id,kind:!c.side?'lane':r.side?'sidewalk':'lamp_base'})
+        }
         const lamp=c.lamp&&ceiling>y+5
         const top=Math.min(ceiling-1,maxY,y+Math.max(lamp?5:0,r.clearance))
         for(let i=Math.max(y+1,minY);i<=top;i++){
