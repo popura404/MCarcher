@@ -50,6 +50,7 @@ export function street(s:Site,avenue:string,cross:string,gate:number,modern:bool
   a.ground(j-3,k*3,j+3,k*3,white)
   for(const i of [-1,1])a.ground(j+2*k,k*3+i,j+2*k,k*3+i,white)
  }
+ return a
 }
 
 export function gate(l:Layer,half:number,color:string,modern=false){

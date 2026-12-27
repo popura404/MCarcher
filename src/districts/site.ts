@@ -76,7 +76,7 @@ export class Site{
  private roads:object[]=[]
  private layers:{name:string,boxes:DetailBox[]}[]=[]
  readonly paving=this.layer('步道、院坪与铺地')
- readonly green=this.layer('街树、花池与坐凳')
+ readonly green=this.layer('庭院绿化与街道设施')
  layer(name:string){
   const layer=new Layer()
   this.layers.push({name,boxes:layer.boxes})

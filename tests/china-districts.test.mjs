@@ -18,7 +18,7 @@ const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPla
 `)
 const name='china-districts',doc=presets.find(d=>d.name===name)
 const origin={x:-149,y:71,z:247}
-const reference={convention:12,electronics:16}
+const reference={convention:12,electronics:16,workers:18,garden:16}
 
 test('the opt-in district shelf serves ordinary, paged operations with no implicit file or code loading',()=>{
  assert.ok(architectureLesson(doc))

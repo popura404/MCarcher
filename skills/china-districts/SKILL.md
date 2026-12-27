@@ -1,6 +1,6 @@
 ---
 name: china-districts
-description: 中国大陆 1990 年代和千禧年前后的连片街区，原版大厦与商业街，可分区拼接。
+description: 中国大陆 1990 年代和千禧年前后的连片街区，原版大厦、商业街、职工新村和花园小区，可分区拼接。
 metadata:
   mapstudio-category: building
   mapstudio-mods: vanilla
@@ -12,6 +12,10 @@ metadata:
 
 默认北苑会展城用白色宾馆、公寓、写字楼和会议厅围合喷泉花园。晶华电子街 electronics 用弧形灯门标出入口，主街两边是连续骑楼和彩色竖招，背街设装卸巷。
 
+## 小区 · workers / garden
+
+机电新村 workers 四排住宅朝南，各巷有晒衣架、树池和门斗。晴岚花园 garden 按四个小院布局，多层瓦顶住宅面向中央水庭，两座小高层靠北，南面设商铺和会所。
+
 ## 拼接与修改
 
 原点是南侧大道中心，向东平移 224 格，向北平移 192 格。相邻道路端部由路网合并。平地 Y=64，避免覆盖已有建筑。主体、道路与细部可分别编辑，改动楼层或位置后请同步调整附属投影。通过 inspect_district 检查主门到人行道的通路。
@@ -22,4 +26,12 @@ metadata:
 
 ```mapstudio electronics
 {"anchor":"center","district":"electronics"}
+```
+
+```mapstudio workers
+{"anchor":"center","district":"workers"}
+```
+
+```mapstudio garden
+{"anchor":"center","district":"garden"}
 ```
