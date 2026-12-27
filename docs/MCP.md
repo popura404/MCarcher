@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-MCarcher 独立服务提供 [23 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
+MCarcher 独立服务提供 [24 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
 
 ## 连接与状态
 
@@ -31,7 +31,7 @@ MCarcher 独立服务提供 [23 个 MCP 工具](../mcp/tools.cjs)，支持在进
 | `studio_status` | 返回版本、未保存状态、工程路径、对象数、投影数、世界出生点、维度、区域数、区块范围、缓存统计和区块写入权限 `chunkEdits` |
 | `open_project` | `mode=new` 新建平地工程，可指定 `name` 和 `ground`。`open` 按 `path` 续编 `.mcs`，`world` 按 `path` 关联世界。`refresh` 重读关联世界，保留草稿并重置撤销和重做历史 |
 | `save_project` | 首次保存需指定 `path`。后续省略路径时更新当前文件，指定新路径时另存。服务拒绝覆盖其他文件或已被外部修改的工程 |
-| `manage_design` | `action` 支持 `undo`、`redo`、`remove`、`protect` 和 `unprotect`。删除对象需指定 `ids` 数组，保护区域需指定 `area`，可附加 `name`。解除保护需指定区域 `id` |
+| `manage_design` | `action` 支持 `undo`、`redo`、`remove`、`detach_group`、`protect` 和 `unprotect`。删除对象需指定 `ids` 数组，联动组只传主体 ID。解除整组关联传任一成员 `id`。保护区域需指定 `area`，可附加 `name`。解除保护需指定区域 `id` |
 
 切换工程前需保存草稿。仅在明确放弃未保存的修改时才可指定 `discard=true`。
 
@@ -86,7 +86,31 @@ MCarcher 独立服务提供 [23 个 MCP 工具](../mcp/tools.cjs)，支持在进
 | `read_object` | 按 `id` 读取对象参数。道路节点、投影调色板和建筑楼层覆盖项支持 `offset` 和 `limit` 分页 |
 | `inspect_road` | 按 `id` 检查道路。`maxSlope` 为高差与水平距离的比值，默认 0.125。指定 `offset` 或 `limit` 时返回纵断面。最多采样 1,024 个点和 128 个区块，仅按中心线估算净空与路基 |
 | `inspect_building` | 按 `id` 检查建筑。省略 `level` 时返回巡检概览，指定从 0 起的层号时返回该层 ASCII 平面、门、楼梯和家具 |
+| `inspect_district` | 按 `ids` 或 `area` 在组合场景检查主入口和到人行道的通路。必填 `revision`，独立服务可传 `planId` 巡检候选方案 |
 | `search_blocks` | `query` 支持名称或 ID，可按 `namespace` 和 `registeredOnly` 筛选。施工前需核对 `registered`、`blockEntity`、`properties` 和 `defaultState` |
+
+## 街区通行巡检
+
+`validate_design` 对有效候选的受影响入口做快检，含门内、门槛、门外第一格的支撑与两格净空。即使只新增一面墙，也会检查附近既有住宅。`districtAudit.entryOnly=true` 时，`errors` 是入口确定受阻的建筑数，`affectedIds` 最多列出 32 栋。状态 `not_run` 表示没有受影响入口，`partial` 需要分区或补读，`complete` 仅表示快检完成。允许有意封门，入口问题不会使合法设计的 `valid` 变为假。
+
+要查通路，调用只读工具 `inspect_district`。例如，先用 `validate_design` 试算住宅门外的墙体，再用墙体计划编号和原住宅 ID 检查候选。
+
+```json
+{
+  "revision":"<revision>",
+  "planId":"<planId>",
+  "ids":["<buildingId>"],
+  "radius":16,
+  "includePath":true
+}
+```
+
+- 省略 `planId` 检查当前草稿。巡检不会消费计划或改变版本。版本过期、计划被淘汰需重新试算。桌面 MCP 只读当前草稿，候选在编辑器复核面板中检查。
+- `ids` 接受 1–32 个可见对象编号，联动子项解析到主体并去重。也可改用六个坐标字段的 `area`，框选正门或门外第一格。框内没有参数化入口时可列出命中的独立投影。空结果不代表通行。
+- `radius` 为 4–64，默认 16。每个门外落脚点向外扩展搜索，脚部高差最多 ±4 格。目标为道路合并后仍归属道路的人行道。按四邻域取最短路，支持常规实心方块、可开木门及有净空的直楼梯，禁止跳墙和斜穿。距离从门外第一格算起，已位于目标时为 0。可选 `includePath` 返回最多 64 个转折与端点。
+- `scope` 为 `draft` 或 `candidate`。`buildings` 按建筑返回 `entry`、`start`、`target`、`roadId`、`distance` 和采样 `bounds`。`issues` 提供坐标 `at`、状态 `state`、来源 `source`、责任对象 `blockerId` 和建议。覆盖入口时可附 `previousId`。最多返回 32 条问题，详见 `issueCount` 与 `truncated`。
+- `summary` 分别计数。已证实有路为 `pass`，堵门、缺支撑或已知封闭为 `fail`，缺块、形状不明或搜索受限为 `unknown`，没有入口资料或可识别人行道为 `not_applicable`。双扇门部分受阻会提示 `ENTRY_PARTIAL`。已知路径通过时，远处缺块仍可能使 `complete=false`。
+- `stats` 报告读取区块、缺块、采样、设计写入及搜索出队数。每次最多 128 个详细区块、50 万采样、50 万次叠加写入、10 万出队节点。超限时缩小半径或分批巡检。街区巡检不替代施工冲突预检。
 
 ## 设计与校验
 
@@ -114,12 +138,32 @@ MCarcher 独立服务提供 [23 个 MCP 工具](../mcp/tools.cjs)，支持在进
 | 操作批次 | `revision` 和 `operations`，按顺序校验并应用 1–32 项操作 |
 | 技能模板 | `revision`、`template` 和 `origin`，可选 `variant`，按模板生成操作批次 |
 
-应用成功后返回 `applied`、对象 `ids` 和新版本。`ids` 按受影响对象在工程中的顺序排列，同一对象多次编辑仅出现一次。
+应用成功后返回 `applied`、对象 `ids`、联动组 `groups` 和新版本。`ids` 按受影响对象在工程中的顺序排列，同一对象多次编辑仅出现一次。提交 `planId` 沿用试算返回的编号。
 
 - **道路与建筑**　`road.add` 按中心线生成道路，`edit` 的 `set.pointEdits` 仅修改指定路点。`floorRanges` 批量设置标准层，`floorPlans` 覆盖个别楼层。
 - **自定义结构**　`structure.add` 的 `boxes` 以局部坐标表示长方体，重叠部分以最后写入的方块为准。
 - **边界与重叠**　选区须完整包含对象修改前后的边界。保护区和对象锁限制修改。重叠警告需结合路口等预期交叉位置复核。
 - **撤销历史**　最多保留 12 步，大型资源导入会缩短历史。关联世界的施工记录变更会清空撤销历史。
+
+### 建筑与附属构件联动
+
+启用 `--skills china-millennium` 后，使用默认模板新建家属楼。省略 `variant` 即可得到原来的六层外观。
+
+```json
+{"revision":"<revision>","template":"china-millennium","origin":{"x":0,"y":64,"z":0}}
+```
+
+在 `groups[0]` 中取 `rootId`，把它作为建筑的 `id` 修改。以下操作同时更新正面和东侧构件，保留每个槽位的 `childIds`。可一次撤销。
+
+```json
+{"revision":"<revision>","operations":[{"type":"edit","id":"<rootId>","set":{"floors":3,"rotation":90}}]}
+```
+
+也可直接在 `building.add` 指定 `"assembly":{"recipe":"cn-residence","version":1}`，无需启用模板。限 25×13 的 `residential`、居中入口 `doorOffset=0`。每组按展开后的 3 个对象计入 32 项上限。主体和构件都检查选区、保护区和生成量。更改宽深、入口偏移或建筑类型会触发 `ASSEMBLY_UNSUPPORTED_EDIT`。
+
+`list_objects` 与 `read_object` 提供主体的 `assembly.slots` 和投影的 `binding.parentId`、`binding.slot`。`bounds` 仍为单体范围，`read_object` 另给 `groupBounds`。需要单独修改外挑件时，先用 `manage_design` 提交 `{"revision":"<revision>","action":"detach_group","id":"<rootId>"}`。解绑保留当前方块和编号，支持撤销。
+
+`studio_status` 和 `save_project` 的 `format` 表示当前草稿的保存格式。含联动的工程写入 `mc-map-studio-2`，旧客户端无法读取。首次升级请指定新文件名，省略路径仍会更新已打开的文件。无联动的工程保存为 v1。旧档不会自动认领附近投影。联动规则内置，关闭技能后仍可编辑。重开时若规则未知、绑定损坏或几何快照不一致，程序会拒绝加载。
 
 ## 技能与材料
 
@@ -130,7 +174,7 @@ MCarcher 独立服务提供 [23 个 MCP 工具](../mcp/tools.cjs)，支持在进
 | [facade-depth](../skills/facade-depth/SKILL.md) | 外墙与屋顶 | 针对平直墙面设计退窗、跨层边框、入口雨棚和转角折檐，附三层阅览室 |
 | [china-millennium](../skills/china-millennium/SKILL.md) | 整栋建筑 | [17 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
 
-两份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块，指南列出方块小镇和末日装饰的可选材料。模板原点位于入口或前场地面。外挑件属于独立结构，主体调整后需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
+两份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块，指南列出方块小镇和末日装饰的可选材料。模板原点位于入口或前场地面。仅新建的默认家属楼具有上述联动关系，其他模板的独立外挑件仍需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
 
 `list_skills` 仅列出已启用的技能，支持按 `category`、`mod` 和 `query` 筛选。分类和模组标签来自技能元数据。`mod` 支持模组 ID、`vanilla`、`modded` 或 `unmarked`。`offset` 和 `limit` 控制分页，`verbose` 控制是否附带说明。导入模组不会自动启用技能。
 
@@ -183,7 +227,9 @@ MCarcher 独立服务提供 [23 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 ## 输出与核对
 
-`export_design` 通过 `revision` 和 `format` 指定工程版本与输出类型。`dryRun=true` 仅预检，不写文件。实际导出需指定新的目标路径 `path`。`area` 限定空间范围，`id` 限定单个对象。
+`export_design` 通过 `revision` 和 `format` 指定工程版本与输出类型。`dryRun=true` 仅预检，不写文件。实际导出需指定新的目标路径 `path`。`area` 限定空间范围，`id` 限定单个对象或整个联动组。传主体或任一子项会得到相同的组范围。显式裁剪时留意 `warnings`。投影和新世界只保存方块，继续编辑联动参数需保存 `.mcs`。
+
+单组施工包还会检查各成员持有的旧坐标。缩层和移动时按首包前的原值恢复，保护区、选区外和已由其他设计接管的位置保留历史。由其他对象接管的坐标需要通过对应对象或全工程导出处理。删除整组后请导出包含旧位置的全工程施工包。
 
 | `format` | 行为 |
 | --- | --- |

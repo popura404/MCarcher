@@ -23,7 +23,7 @@
 | 项目 | 独立服务 | 桌面协作 |
 | --- | --- | --- |
 | 入口 | [`mcp/stdio.cjs`](mcp/stdio.cjs) | [`mcp/editor.cjs`](mcp/editor.cjs) |
-| 工具 | [23 个](mcp/tools.cjs) | [15 个](mcp/editor-tools.cjs) |
+| 工具 | [24 个](mcp/tools.cjs) | [16 个](mcp/editor-tools.cjs) |
 | 工程状态 | 每个进程独立维护一份工程 | 连接桌面编辑器当前打开的工程 |
 | 方案提交 | `apply_design` 校验并写入草稿 | `submit_design` 提交待审提案，复核通过的条目进入草稿 |
 | 地图预览 | 根据方块数据生成俯视图或指定高度的切片 | 开启画面共享后读取当前视图 |
@@ -80,10 +80,12 @@ npm run desktop
 | 地图查询 | `read_map` 查询区域对象，`read_surface` 采样地表，`read_blocks` 读取指定坐标的方块，`capture_view` 生成 PNG |
 | 资源与设计 | `import_asset` 导入资源，`search_blocks` 查询材料，`design_schema` 返回道路、建筑、结构、投影和编辑操作的参数定义 |
 | 方案校验 | `validate_design` 试算并返回 `planId`，`apply_design` 复用试算结果或直接校验并应用整批操作 |
-| 检查与调整 | `inspect_road` 检查道路纵断面，`inspect_building` 检查建筑平面与通行，`manage_design` 管理撤销、重做和保护区 |
+| 检查与调整 | `inspect_road` 检查道路纵断面，`inspect_building` 检查楼内布局，`inspect_district` 检查主入口至人行道的实际通路，`manage_design` 管理撤销、重做、解除联动和保护区 |
 | 持久化与导出 | `save_project` 保存工程，`export_design` 生成存档、投影或增量施工包 |
 
 每批设计最多包含 32 项操作。试算、修改、导入、保存和导出均校验当前 `revision`。版本冲突时，基于旧版本的修改不会生效。未保存的草稿随进程退出而丢失。
+
+试算时先看 `districtAudit` 的入口检查。需要核对街区通路时，传入同一 `planId` 调用 [`inspect_district`](docs/MCP.md#街区通行巡检)，可在提交前定位堵门的墙体。省略 `planId` 可对照当前草稿。桌面端可在复核面板调整勾选并重新巡检。
 
 [完整工具契约](docs/MCP.md) · [Agent 指令](skills/map-studio/SKILL.md) · [方块引擎](engine/README.md) · [存档读写](world/README.md)
 
@@ -94,6 +96,8 @@ npm run desktop
 [外墙凹凸](skills/facade-depth/SKILL.md)和[中国大陆千禧年建筑](skills/china-millennium/SKILL.md)默认关闭。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
 
 [千禧年建筑图册](docs/千禧年建筑.md)收录 17 套模板，涵盖 L 形、H 形、回字形和 U 形建筑，以及校园、住宅小区、商住组团、厂房、体育馆、城市广场和双塔。模板仅依赖原版方块，指南附有方块小镇和末日装饰的可选材料。
+
+默认家属楼的阳台、外机、落水管与檐线随主体改层、移动和旋转。联动工程使用 `mc-map-studio-2`，旧客户端无法打开，请首次引入联动时另存副本。原有静态建筑保持独立，未绑定工程继续使用 v1。
 
 | 校园组团 | 体育馆与广场 |
 | --- | --- |

@@ -7,7 +7,7 @@ const path = require('node:path')
 const {spawn} = require('node:child_process')
 const {createInterface} = require('node:readline')
 const {once} = require('node:events')
-const phase = process.argv[2] || 'baseline'
+const phase = process.argv[2] || 'fixed'
 assert.ok(['baseline','links','district','fixed'].includes(phase))
 const links = phase === 'links' || phase === 'fixed'
 const district = phase === 'district' || phase === 'fixed'
@@ -134,6 +134,6 @@ run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
   const [code] = await exit
   clearTimeout(deadline)
   if(code!==0) process.exitCode=1
-  if(process.exitCode) console.error('保留测试现场',root)
+  if(process.exitCode && process.argv.includes('--keep')) console.error('保留测试现场',root)
   else fs.rmSync(root,{recursive:true,force:true})
 })
