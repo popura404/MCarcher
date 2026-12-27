@@ -73,14 +73,17 @@ test('区块按八个一组读取，坡地按地面标高采样，高架与主�
  const {at,stats,issues}=await surveySite(ctx,specFor(s))
  assert.equal(stats.chunks,120)
  assert.equal(Math.max(...reads),8)
- assert.equal(reads.length,15)
+ assert.equal(reads.length,21)
+ assert.equal(reads.reduce((n,x)=>n+x,0),168,'原选区 120 块，水岸边带另读 48 块')
  assert.equal(at(0,0).y,67)
  assert.equal(at(64,0).y,70)
  assert.equal(at(-64,0).y,64)
  assert.equal(at(50,50).y,78)
  assert.equal(at(30,-26).water,true)
  assert.equal(stats.unknown,512)
- assert.deepEqual(issues.map(i=>i.code),['UNKNOWN_CHUNK','UNKNOWN_CHUNK'])
+ assert.deepEqual(issues.map(i=>i.code),['UNKNOWN_CHUNK','UNKNOWN_CHUNK','UNKNOWN_BANK'])
+ assert.match(at(15,16).blocked,/未知地形/)
+ assert.equal(at(15,16).water,false)
  assert.equal(at(16,16).y,null)
  assert.match(at(-32,32).blocked,/未完整/)
 })
@@ -93,7 +96,7 @@ test('存档按详细方块保护地基空洞、屋面和容器，读取器故�
  const y=chunk.heights[1],sec=chunk.sections.find(sec=>sec.y===y>>4)
  sec.blocks[((y-1)&15)*256+1]=0
  sec.blocks[(y&15)*256+2]=chunk.top[2]=chunk.palette.push('minecraft:bricks')-1
- ctx.readChunks=async()=>[chunk]
+ ctx.readChunks=async(coords,detail)=>(await s.readChunks(coords,detail)).map(c=>c?.cx===0&&c.cz===0?chunk:c)
  const result=await surveySite(ctx,spec)
  assert.match(result.at(0,0).blocked,/方块实体/)
  assert.match(result.at(1,0).blocked,/地基/)

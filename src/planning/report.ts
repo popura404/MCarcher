@@ -1,0 +1,61 @@
+import {$,escapeHtml as esc} from '../api'
+import {bounds,center,type Item} from '../model'
+import {icon} from '../ui'
+import type {DistrictCandidate} from '../urban/types'
+import {uses} from './diagram'
+import type {planningMap} from './map'
+import {purposes} from './choices'
+
+export const reportFields='<details id="planReport" hidden><summary><span id="planMetrics"></span><span>复核明细'+icon('ChevronDown')+'</span></summary><div id="planReportBody"></div></details>'
+const change=(a:number,b:number)=>a+' → '+b
+const num=(n:number)=>n.toLocaleString('zh-CN')
+const categories={affected:'受影响',changed:'修改',added:'新增',removed:'移除',retained:'保留'}
+const compared=(c:DistrictCandidate)=>{
+ const d=c.diff!
+ const counts=purposes.filter(k=>c.placed[k]!==d.before[k]).map(k=>uses[k]+' '+change(d.before[k],c.placed[k]))
+ return [...counts,'楼距 '+change(d.gapBefore,d.gapAfter),'可达 '+change(d.accessBefore,d.accessAfter),
+  '保留 '+d.retained.length,'受影响 '+d.affected.length].join('　')
+}
+export function planningReport(map:ReturnType<typeof planningMap>,original:Item[]){
+ const report=$<HTMLDetailsElement>('planReport'),metrics=$('planMetrics'),body=$('planReportBody')
+ function clear(){report.open=false;report.hidden=true;body.replaceChildren()}
+ function show(c:DistrictCandidate,previous?:DistrictCandidate){
+  report.hidden=false
+  const {diff,construction,access,batches,survey}=c
+  const owners=new Map([...original,...(previous?.items??[]),...c.items].map(o=>[o.id,o]))
+  const count=batches.length+' 批 · '+batches.reduce((n,b)=>n+b.ids.length,0)+' 项'
+  const total=construction?.writes??batches.reduce((n,b)=>n+b.writes,0)
+  metrics.textContent=diff?compared(c):count+'　已试写 '+num(total)+' 次　可用 '+num(survey.available)+' 格'
+  metrics.title=metrics.textContent;metrics.classList.toggle('warn',!!diff?.affected.length)
+  const locate=(id:string)=>{
+   const name=owners.get(id)?.name??id
+   return '<button type="button" data-reference="'+esc(id)+'">'+icon('LocateFixed')+esc(name)+'</button>'
+  }
+  const stats='<p>入口可达 '+access.passed+'　阻断 '+access.failed+'　未知 '+access.unknown+'　无资料 '+access.notApplicable+'　未完成 '+access.incomplete+'</p>'
+  const status={pass:'通过',unknown:'未知',fail:'阻断',not_applicable:'无入口资料'}
+  const problems=access.buildings.filter(b=>b.status!=='pass').map(b=>'<span>'+status[b.status]+locate(b.id)+'</span>').join('')
+  const changes=diff?Object.entries(categories).map(([k,label])=>{
+   const ids=diff[k as keyof typeof categories]
+   return '<details><summary>'+label+' '+ids.length+' 项</summary>'+ids.map(locate).join('')+'</details>'
+  }).join(''):''
+  const goals=purposes.map(k=>uses[k]+' '+c.placed[k]+'/'+c.spec.counts[k]+' · 缺 '+c.shortfall[k]).join('　')
+  const costs=batches.map((b,i)=>'<p>第 '+(i+1)+' 批　'+b.ids.length+' 项 · 估算 '+num(b.estimated)+' 格 · 试写 '+num(b.writes)+' 次</p>').join('')
+  const terrain='已读 '+num(survey.chunks)+' 区块　可用 '+num(survey.available)+' 格　水面 '+num(survey.water)+' 格　未知 '+num(survey.unknown)+' 格'
+  const work=construction?'<p>路面挖方 '+num(construction.cut)+' 格 · 填方 '+num(construction.fill)+' 格 · 道路 '+num(construction.roadColumns)+' 列 · 建筑 '+num(construction.footprintColumns)+' 列</p>':''
+  const routes=c.alternatives?'<details><summary>路网比较 · '+c.alternatives.length+' 组</summary>'+
+   (c.spec.excludedLotIds.length?'<p>按选路时的完整地块比较，选定后再排除指定地块。</p>':'')+
+   c.alternatives.map((r,i)=>'<p>第 '+(i+1)+' 组 · '+(r.selected?'已选':r.ready?'备选':'未通过')+' · '+
+    (r.connected?'连通':'未连通')+' · 可达 '+r.passed+' · 少建 '+r.missing+' · 挖填 '+num(r.earthwork)+
+    ' 格 · 可用地块 '+num(r.usable)+' 格</p>').join('')+'</details>':''
+  body.innerHTML=(diff?'<p>'+esc(compared(c))+'</p>':'')+'<p>'+goals+'</p>'+stats+problems+changes+
+   '<p>'+terrain+'</p>'+work+routes+'<p>'+count+'　共试写 '+num(total)+' 次</p>'+costs+
+   '<p>试算仅在临时草稿中进行。确认整片后，仍需单独导出或进行施工预检。</p>'
+  body.scrollTop=0
+  body.onclick=e=>{
+   const id=(e.target as Element).closest<HTMLElement>('[data-reference]')?.dataset.reference
+   const o=id&&owners.get(id)
+   if(o)map.locate(o.kind==='road'?o.points[Math.floor(o.points.length/2)]:center(bounds(o)))
+  }
+ }
+ return {clear,show}
+}

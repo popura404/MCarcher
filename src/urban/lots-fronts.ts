@@ -130,7 +130,7 @@ export async function frontageGrid(ctx:SamplingContext,spec:DistrictSpec,survey:
    }
   }
  }
- function reason(p:Point,building:boolean){
+ function reason(p:Point,building:boolean,ignoreGap=false){
   const {x,y,z}=p
   if(!hit(area,x,z))return '选区边缘可用空间不足'
   const c=survey.at(x,z)
@@ -141,7 +141,7 @@ export async function frontageGrid(ctx:SamplingContext,spec:DistrictSpec,survey:
   const mask=cells[index(x,z)]
   // Building spacing can extend across a street. It bars a second facade,
   // but pedestrians may still use the unbuilt gap to reach the sidewalk.
-  if(mask&ENTRANCE||building&&mask&GAP)return occupied
+  if(mask&ENTRANCE||building&&!ignoreGap&&mask&GAP)return occupied
   if(mask&PAVED||building&&mask&SETBACK)return pavement
  }
  function open(p:Point,id:string){

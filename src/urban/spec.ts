@@ -1,10 +1,13 @@
 import {EDGE} from '../design-limits'
 import type {Bounds,Project} from '../model'
-import type {Connection,DistrictSpec} from './types'
+import {resolveStyle} from '../styles/presets'
+import type {StyleRef} from '../styles/types'
+import type {Connection,DistrictCandidate,DistrictRevision,DistrictSpec,DistrictStyles,Use,Zoning} from './types'
 
 export const DEFAULT_COUNTS={warehouse:6,residential:4,shop:2}
 export const DISTRICT_DEFAULTS={seed:1997,mainWidth:7,branchWidth:5,sidewalk:2,spacing:54,maxSlope:6,setback:2,gap:3,waterBuffer:2}
 export const DISTRICT_LIMIT=393216
+export const MAX_DISTRICT_BUILDINGS=128
 
 function fields(raw:unknown,keys:string[],name:string){
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('请提供'+name)
@@ -37,15 +40,38 @@ function ids(raw:unknown,name:string){
  return [...unique].sort()
 }
 
+const uses:Use[]=['warehouse','residential','shop']
+const directions=['any','west','east','north','south','main'] as const
+function zoning(raw:unknown):Zoning{
+ const input=fields(raw,uses,'用途分区'),out:Zoning={}
+ for(const use of uses)if(Object.hasOwn(input,use)){
+  const d=directions.find(dir=>dir===input[use])
+  if(!d)throw Error('用途分区须指定东、西、南、北、主路优先或不限')
+  out[use]=d
+ }
+ return out
+}
+function styles(project:Project,raw:unknown):DistrictStyles{
+ const keys=[...uses,'road'] as const
+ const input=fields(raw,[...keys],'街区风格'),out:DistrictStyles={}
+ for(const use of keys)if(Object.hasOwn(input,use)){
+  const source=fields(input[use],['id','revision'],'风格引用')
+  const style=resolveStyle(project,source as StyleRef)
+  if(!style.appliesTo.includes(use))throw Error('风格「'+style.name+'」不适用于指定的建筑或道路')
+  out[use]={id:style.id,revision:style.revision}
+ }
+ return out
+}
+
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- const a=fields(raw,['area','connections','counts','noBuild','keepIds','excludedLotIds',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ const a=fields(raw,['area','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
  const area=box(a.area,'规划选区')
  const w=area.maxX-area.minX+1,d=area.maxZ-area.minZ+1
  if(w>1024||d>1024||w*d>DISTRICT_LIMIT)throw Error('规划选区每边最多 1024 格，水平面积最多 393216 格，请缩小选区')
  const c=fields(a.counts===undefined?DEFAULT_COUNTS:a.counts,Object.keys(DEFAULT_COUNTS),'建筑目标')
  const counts={warehouse:integer(c.warehouse,0,128,'仓库数量',0),residential:integer(c.residential,0,128,'住宅数量',0),shop:integer(c.shop,0,128,'商铺数量',0)}
- if(counts.warehouse+counts.residential+counts.shop>128)throw Error('每次规划最多 128 栋建筑')
+ if(counts.warehouse+counts.residential+counts.shop>MAX_DISTRICT_BUILDINGS)throw Error('每次规划最多 '+MAX_DISTRICT_BUILDINGS+' 栋建筑')
  const objects=new Map(project.objects.map(o=>[o.id,o]))
  const connections=array(a.connections,8,'道路接点').map((v,i):Connection=>{
   const name='接点 '+(i+1),p=fields(v,['x','y','z','roadId'],name)
@@ -68,6 +94,56 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
   sidewalk:n('sidewalk',1,6,'人行道宽度'),maxSlope:n('maxSlope',2,32,'每升降一格的水平距离'),
   setback:n('setback',1,14,'退距'),gap:n('gap',1,32,'楼距'),waterBuffer:n('waterBuffer',0,32,'水岸退避距离'),
   noBuild:array(a.noBuild,64,'禁建范围').map((v,i)=>box(v,'禁建范围 '+(i+1))),keepIds,
-  excludedLotIds:ids(a.excludedLotIds,'排除地块')
+  excludedLotIds:ids(a.excludedLotIds,'排除地块'),
+  ...(a.zoning===undefined?{}:{zoning:zoning(a.zoning)}),
+  ...(a.styles===undefined?{}:{styles:styles(project,a.styles)})
  }
+}
+
+/** A revision cannot expand the agreed site or change road alignments,
+ * water setbacks, existing objects or protections. */
+export function districtRevision(project:Project,previous:DistrictCandidate,raw:unknown){
+ const base=districtSpec(project,previous.spec)
+ const input=fields(raw,['area','uses','lockLotIds','lockAreas','removeRoadIds','rebuildAffected','counts','gap','seed','excludedLotIds','styles'],'局部重算参数')
+ if(input.rebuildAffected!==undefined&&typeof input.rebuildAffected!=='boolean')throw Error('请明确是否允许重排受影响的建筑')
+ if(!Object.keys(input).length)throw Error('请指定重算区域、用途或要调整的参数')
+ function inside(raw:unknown){
+  const a=box(raw,'局部范围'),b=base.area
+  if(a.minY!==b.minY||a.maxY!==b.maxY)
+   throw Error('局部重算和锁定均按整块地操作，Y 范围必须与原规划选区一致（'+b.minY+' 至 '+b.maxY+'）')
+  if(a.minX<b.minX||a.maxX>b.maxX||a.minZ<b.minZ||a.maxZ>b.maxZ)
+   throw Error('局部重算或锁定范围超出原规划选区')
+  return a
+ }
+ function known(raw:unknown,name:string,all:{id:string}[]){
+  const selected=ids(raw,name),available=new Set(all.map(o=>o.id))
+  for(const id of selected)if(!available.has(id))throw Error(name+'编号已失效，请在原方案中重新选择')
+  return selected
+ }
+ const requested=input.uses===undefined?uses:array(input.uses,3,'重算用途')
+ const selected=uses.filter(k=>requested.includes(k))
+ if(!selected.length||selected.length!==requested.length)throw Error('重算用途为空、重复或无效')
+ const counts=input.counts===undefined?{}:fields(input.counts,selected,'局部数量')
+ const palettes=input.styles===undefined?{}:styles(project,fields(input.styles,selected,'局部风格'))
+ const edit:DistrictRevision={
+  uses:selected,
+  ...(input.area===undefined?{}:{area:inside(input.area)}),
+  lockLotIds:known(input.lockLotIds??previous.lockLotIds,'锁定地块',previous.lots),
+  lockAreas:array(input.lockAreas??previous.lockAreas,64,'锁定范围').map(inside),
+  removeRoadIds:known(input.removeRoadIds,'移除道路',previous.network.roads),
+  rebuildAffected:input.rebuildAffected===true,
+  ...(input.excludedLotIds===undefined?{}:{excludedLotIds:known(input.excludedLotIds,'排除地块',previous.lots)}),
+  ...(input.gap===undefined?{}:{gap:integer(input.gap,1,32,'楼距')}),
+  ...(input.seed===undefined?{}:{seed:integer(input.seed,0,2147483647,'随机种子')}),
+  ...(input.styles===undefined?{}:{styles:palettes})
+ }
+ if(edit.lockLotIds?.some(id=>edit.excludedLotIds?.includes(id)))throw Error('同一地块不能同时锁定和排除')
+ // Styles belong to the edited lots only. Keep the original presets for
+ // other plots of the same use and future changes outside this area.
+ const spec=districtSpec(project,{
+  ...base,counts:{...base.counts,...counts},gap:edit.gap??base.gap,seed:edit.seed??base.seed,
+  excludedLotIds:edit.excludedLotIds??base.excludedLotIds
+ })
+ if(input.counts!==undefined)edit.counts=Object.fromEntries(Object.keys(counts).map(k=>[k,spec.counts[k as Use]]))
+ return {edit,spec}
 }

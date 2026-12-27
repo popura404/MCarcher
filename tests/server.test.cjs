@@ -150,6 +150,112 @@ test('standalone neighborhood preview, explicit confirmation, cancellation and s
  assert.deepEqual(await fs.readdir(root),['review.mcs'])
 })
 
+const riverPrompt='沿河建一片九十年代工业区。仓库靠货运路，工人住宅靠东，沿街放几间商铺。保留旧厂房和河岸绿带，别堵住原来的入口。'
+const riverArea={minX:-224,maxX:223,minZ:-144,maxZ:143,minY:-64,maxY:319}
+async function riverSession(t,contents){
+ const root=await sandbox(t)
+ const bytes=contents??await fs.readFile(path.join(__dirname,'../docs/examples/v0.6-site.mcs'))
+ await fs.writeFile(path.join(root,'site.mcs'),bytes)
+ const client=await connect(t,root,'--project','site.mcs')
+ const before=await client.call('studio_status')
+ async function unchanged(){
+  assert.deepEqual(await fs.readFile(path.join(root,'site.mcs')),bytes)
+  assert.deepEqual(await fs.readdir(root),['site.mcs'])
+ }
+ return {...client,root,unchanged,before}
+}
+
+test('河岸规划经真实 stdio 先澄清再预览，锁定仓库后东侧疏化，确认、撤销、保存重开均为整片',settings,async t=>{
+ const {call,rpc,before,unchanged}=await riverSession(t)
+ const {revision}=before
+ const {tools}=await rpc('tools/list')
+ assert.equal(tools.length,34)
+ for(const name of ['interpret_district','replan_district'])
+  assert.equal(tools.find(o=>o.name===name).annotations.readOnlyHint,true)
+ const prompt=riverPrompt,base={area:riverArea}
+ for(const input of [{prompt},{prompt,base,reply:'{"operations":[{"type":"road.add"}]}'}]){
+  const missing=await call('interpret_district',{revision,...input})
+  assert.ok(missing.questions.length&&!missing.spec)
+ }
+ const parsed=await call('interpret_district',{revision,prompt,base})
+ assert.deepEqual(parsed.questions,[])
+ assert.equal(parsed.spec.styles.warehouse.id,'industrial-90s')
+ const p=await call('plan_district',{revision,...parsed.spec})
+ assert.ok(p.ready&&p.connected)
+ assert.equal(p.access.passed,33)
+ assert.equal(p.batches.length,2)
+ assert.deepEqual(p.batches.map(b=>b.ids.length),[32,12])
+ const id={revision,districtId:p.districtId}
+ const warehouses=p.lots.filter(l=>l.use==='warehouse')
+ assert.equal(warehouses.length,18)
+ const request=await call('interpret_district',{...id,prompt:'只把东侧住宅改得更疏'})
+ assert.equal(request.edit.gap,8)
+ assert.deepEqual(request.edit.uses,['residential'])
+ const updated=await call('replan_district',{...id,edit:{...request.edit,lockLotIds:warehouses.map(l=>l.id)}})
+ assert.ok(updated.ready)
+ assert.equal(updated.diff.removed.length,3)
+ assert.equal(updated.diff.retained.length,41)
+ assert.ok(warehouses.every(l=>updated.diff.retained.includes(l.objectId)))
+ assert.equal(updated.access.passed,30)
+ assert.deepEqual(updated.placed,{warehouse:18,residential:7,shop:4})
+ const apply={revision,districtId:updated.districtId}
+ await assert.rejects(call('apply_district',apply),/confirm/)
+ await call('cancel_district',id)
+ await assert.rejects(call('apply_district',{...id,confirm:true}),/过期/)
+ assert.deepEqual(await call('studio_status'),before)
+ await unchanged()
+ const confirmed=await call('apply_district',{...apply,confirm:true})
+ assert.equal(confirmed.added,41)
+ assert.equal(confirmed.batches,2)
+ const after=await call('studio_status')
+ assert.equal(after.undo,before.undo+1)
+ const undo=await call('manage_design',{action:'undo',revision:after.revision})
+ assert.equal(undo.undo,before.undo)
+ assert.equal(undo.objects,before.objects)
+ const redo=await call('manage_design',{action:'redo',revision:undo.revision})
+ assert.equal(redo.objects,46)
+ await unchanged()
+ const saved=await call('save_project',{revision:redo.revision,path:'revised.mcs'})
+ const opened=await call('open_project',{mode:'open',revision:saved.revision,path:saved.path})
+ assert.equal(opened.objects,46)
+ assert.equal(opened.zones,before.zones)
+})
+
+test('复核途中更改工程风格，旧版本和更新后的版本均不能继续应用旧街区',settings,async t=>{
+ const {call,before,unchanged}=await riverSession(t)
+ const copy=await call('edit_style',{revision:before.revision,action:'copy',ref:{id:'industrial-90s',revision:1},name:'生产车间'})
+ const ref={id:copy.style.id,revision:1},revision=copy.revision
+ const p=await call('plan_district',{revision,area:riverArea,styles:{warehouse:ref}})
+ assert.ok(p.ready)
+ const rename=await call('edit_style',{revision,action:'rename',ref,name:'车间东段'})
+ const action={revision,districtId:p.districtId,confirm:true}
+ await assert.rejects(call('apply_district',action),/Stale/)
+ await assert.rejects(call('apply_district',{...action,revision:rename.revision}),/过期/)
+ const after=await call('studio_status')
+ assert.equal(after.objects,before.objects)
+ assert.equal(after.undo,before.undo+2)
+ await unchanged()
+})
+
+test('独立服务第二批商铺材料失败时无首批对象、撤销记录、脏标记或磁盘修改',settings,async t=>{
+ const {bundle}=await import('./bundle.mjs')
+ const {baseBlocks}=bundle("export {baseBlocks} from './src/registry'")
+ const {gzipSync,gunzipSync}=require('node:zlib')
+ const data=JSON.parse(gunzipSync(await fs.readFile(path.join(__dirname,'../docs/examples/v0.6-site.mcs'))))
+ data.catalog={blocks:baseBlocks.filter(b=>b.id!=='minecraft:orange_terracotta'),names:{}}
+ const {call,before,unchanged}=await riverSession(t,gzipSync(JSON.stringify(data)))
+ const {revision}=before
+ const trial=await call('plan_district',{revision,area:riverArea,connections:[{x:-212,y:64,z:0},{x:211,y:64,z:0}],
+  counts:{warehouse:18,residential:10,shop:4},zoning:{warehouse:'west',residential:'east',shop:'main'}})
+ assert.ok(!trial.ready&&trial.issues.some(i=>i.code==='MATERIAL'&&/第 2 批.*orange_terracotta/.test(i.message)),JSON.stringify(trial.issues))
+ assert.deepEqual(trial.batches,[])
+ assert.deepEqual(trial.buildings,[])
+ assert.ok(trial.roads.every(r=>!r.objectId))
+ await assert.rejects(call('apply_district',{revision,districtId:trial.districtId,confirm:true}),/未通过/)
+ assert.deepEqual(await call('studio_status'),before)
+ await unchanged()
+})
+
 test('selecting a child exports the full group, with explicit cropping and no unrelated designs',settings,async t=>{
  const root=await sandbox(t)
  const {call,stop}=await connect(t,root,'--skills','china-millennium')
@@ -498,6 +604,10 @@ test('world export, read-only world session and non-destructive file boundaries'
  await assert.rejects(call('open_project',{revision,mode:'new'}),/Unsaved/)
  const dry=await call('export_design',{revision,format:'world',dryRun:true})
  assert(dry.valid&&dry.count>0)
+ await assert.rejects(call('export_design',{revision,format:'patch',spawn:{x:0,z:0},dryRun:true}),/出生位置/)
+ await assert.rejects(call('export_design',{revision,format:'world',spawn:{x:-30_000_000,z:0},dryRun:true}))
+ const entry=await call('export_design',{revision,format:'world',spawn:{x:0,z:2},dryRun:true})
+ assert.deepEqual(entry.spawn,{x:0,y:65,z:2})
  const world=await call('export_design',{revision,format:'world',path:'Town'})
  assert(world.valid);assert.equal(world.count,dry.count)
  await assert.rejects(call('export_design',{revision,format:'world',path:'Town'}))

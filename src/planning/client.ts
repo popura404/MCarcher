@@ -1,6 +1,6 @@
 import {invoke} from '../api'
 import type {Viewport} from '../viewport'
-import type {DistrictCandidate,DistrictSpec,PlanOptions} from '../urban/types'
+import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions} from '../urban/types'
 import type {StyleRequest} from '../styles/types'
 import type {Completion,Operation,Request,Response} from './protocol'
 
@@ -55,6 +55,11 @@ async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:O
 export async function planInWorker(vp:Viewport,spec:DistrictSpec,options:Options){
  const result=await runInWorker(vp,{kind:'plan',spec},options)
  if(result.kind!=='result')throw Error('未收到规划结果，请重新规划')
+ return result.candidate
+}
+export async function replanInWorker(vp:Viewport,previous:DistrictCandidate,edit:DistrictRevision,options:Options){
+ const result=await runInWorker(vp,{kind:'revise',previous,edit},options)
+ if(result.kind!=='result')throw Error('未收到局部重算结果，请重新试算')
  return result.candidate
 }
 export async function styleInWorker(vp:Viewport,request:StyleRequest,options:Options){

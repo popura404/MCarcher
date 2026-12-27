@@ -1,0 +1,130 @@
+{
+  "core": [
+    {
+      "name": "check",
+      "command": "npm.cmd run check",
+      "exit": 0,
+      "milliseconds": 7665
+    },
+    {
+      "name": "build",
+      "command": "npm.cmd run build",
+      "exit": 0,
+      "milliseconds": 1124
+    },
+    {
+      "name": "test",
+      "command": "npm.cmd test",
+      "exit": 0,
+      "milliseconds": 61663
+    },
+    {
+      "name": "smoke",
+      "command": "npm.cmd run smoke",
+      "exit": 0,
+      "milliseconds": 9895
+    }
+  ],
+  "desktop": [
+    {
+      "name": "desktop-check",
+      "command": "npm.cmd run desktop:check",
+      "exit": 0,
+      "milliseconds": 9113
+    },
+    {
+      "name": "desktop-build",
+      "command": "npm.cmd run desktop:build",
+      "exit": 0,
+      "milliseconds": 1956
+    },
+    {
+      "name": "desktop-test",
+      "command": "npm.cmd run desktop:test",
+      "exit": 0,
+      "milliseconds": 2044
+    }
+  ],
+  "scenes": [
+    {
+      "name": "qa-quick-start",
+      "command": "node tools/qa.cjs --quick-start",
+      "exit": 0,
+      "milliseconds": 6949
+    },
+    {
+      "name": "qa-flat",
+      "command": "node tools/qa.cjs --flat",
+      "exit": 0,
+      "milliseconds": 9359
+    },
+    {
+      "name": "qa-selection",
+      "command": "node tools/qa.cjs --selection",
+      "exit": 0,
+      "milliseconds": 6376
+    },
+    {
+      "name": "qa-districts",
+      "command": "node tools/qa.cjs --districts",
+      "exit": 0,
+      "milliseconds": 27080
+    },
+    {
+      "name": "qa-city-world",
+      "command": "node tools/qa.cjs --city-world",
+      "exit": 0,
+      "milliseconds": 14199
+    },
+    {
+      "name": "qa-mcp",
+      "command": "node tools/qa.cjs --mcp",
+      "exit": 0,
+      "milliseconds": 13196
+    },
+    {
+      "name": "qa-patch-review",
+      "command": "node tools/qa.cjs --patch-review",
+      "exit": 0,
+      "milliseconds": 5122
+    },
+    {
+      "name": "qa-planning",
+      "command": "node tools/qa.cjs --planning",
+      "exit": 0,
+      "milliseconds": 17457
+    },
+    {
+      "name": "qa-styles",
+      "command": "node tools/qa.cjs --styles",
+      "exit": 0,
+      "milliseconds": 15330
+    },
+    {
+      "name": "qa-ai-planning",
+      "command": "node tools/qa.cjs --ai-planning",
+      "exit": 0,
+      "milliseconds": 38438
+    }
+  ],
+  "forge": [
+    {
+      "name": "forge-build",
+      "command": ".\\gradlew.bat --no-daemon --offline build",
+      "exit": 0,
+      "milliseconds": 20155
+    },
+    {
+      "name": "forge-town",
+      "command": ".\\gradlew.bat --no-daemon --offline verifySavedTown",
+      "exit": 0,
+      "milliseconds": 51305
+    },
+    {
+      "name": "forge-mcp",
+      "command": ".\\gradlew.bat --no-daemon --offline -PmcpQa verifyMcpPatch",
+      "exit": 0,
+      "milliseconds": 38060
+    }
+  ]
+}

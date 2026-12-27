@@ -29,10 +29,10 @@ function client(program,profile){
   assert.equal(result.protocolVersion,'2025-11-25')
   proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
   const {tools}=await rpc('tools/list',{})
-  assert.equal(tools.length,16)
+  assert.equal(tools.length,18)
   assert(tools.some(t=>t.name==='inspect_district'&&t.annotations.readOnlyHint))
   assert(tools.some(t=>t.name==='inspect_building'&&t.annotations.readOnlyHint))
-  assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['submit_design'])
+  assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['submit_design','submit_district'])
   return tools.map(t=>t.name)
  }
  async function call(name,args={},fail){
@@ -406,6 +406,36 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   // Continue with an isolated flat project, so missing Anvil chunks cannot
   // mask an actual blocker or turn into fabricated evidence of a clear path.
   await action('agent');await launch();await action('close');await closed()
+  // Tickets carry bounded planning inputs only. Only the human-facing
+  // planner can turn those inputs into an accepted scene.
+  const initial=await snapshot(),base={area:{minX:-112,maxX:111,minZ:-96,maxZ:95,minY:-64,maxY:319}}
+  const request={revision:initial.revision,prompt:'建设六栋仓库、四栋住宅和两间商铺，采用九十年代工业区风格'}
+  assert.ok((await call('interpret_district',request)).questions.length)
+  const intent=await call('interpret_district',{...request,base})
+  assert.deepEqual(intent.questions,[])
+  assert.deepEqual(intent.spec.counts,{warehouse:6,residential:4,shop:2})
+  const submission={revision:initial.revision,title:'旧街改造',spec:intent.spec}
+  const queued=await call('submit_district',submission)
+  assert.equal(queued.status,'pending')
+  assert.equal((await call('submit_district',submission)).proposalId,queued.proposalId)
+  assert.equal((await snapshot()).visibleObjects,0)
+  await action('agent');await bridge('review')
+  await loc('#planning[data-state=draft]').waitFor()
+  await loc('#planRun').click()
+  await page.waitForFunction(()=>['ready','error','blocked'].includes(document.querySelector('#planning')?.dataset.state))
+  assert.equal(await loc('#planning').getAttribute('data-state'),'ready',await loc('#planIssues').innerText())
+  await check(queued.proposalId,'pending')
+  assert.equal((await snapshot()).visibleObjects,0)
+  await loc('#planNext').click()
+  await loc('#planNext').click()
+  await shot('mcp-district')
+  await loc('#confirmPlan:enabled').click();await closed()
+  const full=await check(queued.proposalId,'accepted')
+  assert.ok(full.acceptedIds.length>12)
+  assert.equal((await snapshot()).visibleObjects,full.acceptedIds.length)
+  await action('undo')
+  assert.equal((await snapshot()).visibleObjects,0)
+  console.log('MCP neighborhood intent, queued review, single commit and undo OK')
   const origin=await snapshot()
   const residence={type:'building.add',style:'residential',name:'梧桐里',
    width:25,depth:13,x:-12,y:64,z:-12,floors:6,assembly:{recipe:'cn-residence',version:1}}

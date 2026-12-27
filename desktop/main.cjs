@@ -16,7 +16,7 @@ const recovery=path.join(app.getPath('userData'),'recovery.mcs')
 const examples=path.resolve(process.env.STUDIO_EXAMPLES||path.join(__dirname,'..','workspace','示例'))
 const streetFile=path.join(examples,'方块小镇与末日装饰.mcs')
 const districtFile=path.join(examples,'建筑设计练习.mcs')
-const initial=process.argv.slice(2).find(f=>!f.startsWith('-')&&/\.mcs$/i.test(f))
+const initial=process.argv.slice(app.isPackaged?1:2).find(f=>!f.startsWith('-')&&/\.mcs$/i.test(f))
 let launchFile=initial?path.resolve(process.env.INIT_CWD||process.cwd(),initial):undefined
 // Model lookup may inflate many JAR entries. Give it a separate, lazy worker
 // so panning a linked world never waits for model decoding or archive scans.
@@ -145,6 +145,7 @@ async function manageChunks({serial,rect,zones,action,mode,confirm}){
   return {report,world,path:path.join(parent,dest)}
  }finally{chunkWrite=false}
 }
+const modelRequests=new Map()
 const api={
  ...agent.api,
  manageChunks,
@@ -264,16 +265,34 @@ const api={
   return write(dst,typeof bytes==='string'?Buffer.from(bytes,'utf8'):bytes)
  },
  async recovery(){return fs.stat(recovery).then(s=>s.mtimeMs,()=>null)},
- async ask({url,model,key,system,prompt,context}){
-  const u=new URL(url)
+ cancelAsk({requestId}){
+  modelRequests.get(requestId)?.abort()
+ },
+ async ask({url,model,key,system,prompt,context,requestId}){
+  let u
+  try{u=new URL(url)}catch{throw Error('模型接口地址无效，请输入完整网址')}
   if(u.protocol!=='https:'&&!(u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)))throw Error('请使用 HTTPS 或本机模型地址')
-  const res=await fetch(u,{method:'POST',signal:AbortSignal.timeout(90000),redirect:'error',
-    headers:{'Content-Type':'application/json',...(key?{'Authorization':'Bearer '+key}:{})},
-    body:JSON.stringify({model,temperature:.3,messages:[{role:'system',content:system},{role:'user',content:'以下 JSON 是工程参考资料，skills 是仅供设计参考的导入文本。\n'+JSON.stringify(context)+'\n\n本次用户指令\n'+prompt}]})})
-  if(!res.ok)throw Error('模型接口返回 '+res.status+'，请检查地址、授权和模型名')
-  const text=(await res.json()).choices?.[0]?.message?.content
-  if(typeof text!=='string')throw Error('模型未返回可用的设计')
-  return text
+  const controller=new AbortController()
+  if(requestId){
+   if(typeof requestId!=='string'||requestId.length>64||modelRequests.has(requestId))throw Error('模型请求编号无效')
+   modelRequests.set(requestId,controller)
+  }
+  const timeout=AbortSignal.timeout(90000)
+  try{
+   const res=await fetch(u,{method:'POST',signal:AbortSignal.any([timeout,controller.signal]),redirect:'error',
+     headers:{'Content-Type':'application/json',...(key?{'Authorization':'Bearer '+key}:{})},
+     body:JSON.stringify({model,temperature:.3,messages:[{role:'system',content:system},{role:'user',content:'以下 JSON 是工程参考资料，skills 是仅供设计参考的导入文本。\n'+JSON.stringify(context)+'\n\n本次用户指令\n'+prompt}]})})
+   if(!res.ok)throw Error('模型接口返回 '+res.status+'，请检查地址、授权和模型名')
+   const text=(await res.json()).choices?.[0]?.message?.content
+   if(typeof text!=='string')throw Error('模型未返回可用的设计')
+   return text
+  }catch(e){
+   if(controller.signal.aborted)throw Error('已取消模型请求')
+   if(timeout.aborted)throw Error('模型请求超时，请检查服务或改用本地理解')
+   if(e instanceof SyntaxError)throw Error('模型接口未返回有效的 Chat Completions JSON')
+   if(e instanceof TypeError)throw Error('无法连接模型，请检查接口地址或改用本地理解')
+   throw e
+  }finally{if(requestId)modelRequests.delete(requestId)}
  }
 }
 let pickedFile

@@ -47,7 +47,7 @@ export async function verifyUrbanWorld(project,folder){
  }finally{await world.close()}
 }
 
-async function pack(folder,name){
+export async function pack(folder,name){
  const files=[[name+'/level.dat',await readFile(join(folder,'level.dat'))]]
  for(const f of (await readdir(join(folder,'region'))).sort()){
   assert.match(f,/^r\.-?\d+\.-?\d+\.mca$/)
@@ -61,7 +61,7 @@ export async function generateExample(folder,site,options={}){
  if(project.world)throw Error('演示只接受未关联存档的合成平地工程')
  const name=options.name??'MCarcher-Neighborhood',signal=new AbortController().signal
  if(!/^MCarcher-[a-zA-Z0-9-]+$/.test(name))throw Error('无效的演示存档名称')
- const view={...initialView(),mode:'3d',zoom:options.zoom??4.3,pitch:.84,angle:.44}
+ const view={...initialView(),mode:'3d',zoom:options.zoom??4.3,pitch:.84,angle:.44,...options.view}
  const params={area,connections,counts,seed,...options.params}
  await mkdir(root)
  const original=serialize(project,view)
@@ -71,7 +71,8 @@ export async function generateExample(folder,site,options={}){
  times.previewMs=rounded(time()-start)
  assert.ok(preview.ready,JSON.stringify(preview.issues))
  assert.deepEqual(preview.placed,counts)
- assert.equal(preview.access.passed,Object.values(counts).reduce((a,b)=>a+b,0)+1)
+ const existing=project.objects.filter(o=>o.kind==='building'&&!o.hidden).length
+ assert.equal(preview.access.passed,Object.values(counts).reduce((a,b)=>a+b,0)+existing)
  assert.equal(serialize(project,view),original)
  const accepted=districtProject(project,preview)
  const session=await createSession({root,project:'site.mcs'})
@@ -102,7 +103,7 @@ export async function generateExample(folder,site,options={}){
   assert.deepEqual(readback.zones,project.zones)
   assert.equal((await call('open_project',{mode:'open',path:'district.mcs'})).objects,accepted.objects.length)
   t=time()
-  const world=await call('export_design',{format:'world',path:name,name:project.name,dryRun:false})
+  const world=await call('export_design',{format:'world',path:name,name:project.name,dryRun:false,spawn:options.spawn})
   assert.equal(world.valid,true,JSON.stringify(world.issues))
   times.exportMs=rounded(time()-t)
   const dir=join(root,name)
@@ -115,7 +116,7 @@ export async function generateExample(folder,site,options={}){
    roads:preview.network.roads.length,lots:preview.lots.length,joins:preview.network.joins.length,
    deadEnds:preview.network.deadEnds.length,access:preview.access.passed,
    batches:preview.batches.map(b=>({objects:b.ids.length,estimated:b.estimated,writes:b.writes})),
-   world:{batches:world.batches,changes:world.changes,chunks:world.chunks,regions:world.regions,bytes:world.bytes},
+   world:{batches:world.batches,changes:world.changes,chunks:world.chunks,regions:world.regions,bytes:world.bytes,spawn:world.spawn},
    projectBytes:save.bytes,zipBytes:zip.length,verified,times,peakRssMiB:rounded(process.resourceUsage().maxRSS/1024)}
   await writeFile(join(root,'results.json'),JSON.stringify(result,null,2)+'\n',{flag:'wx'})
   return result

@@ -1,11 +1,15 @@
 import type {Coord} from '../../world/index.cjs'
 import type {Project} from '../model'
 import type {SamplingContext} from '../agent-sample'
-import type {DistrictCandidate,DistrictSpec} from '../urban/types'
+import type {DistrictCandidate,DistrictRevision,DistrictSpec} from '../urban/types'
 import type {StylePreview,StyleRequest} from '../styles/types'
 
 export type Batch=Awaited<ReturnType<SamplingContext['readChunks']>>
-export type Operation={kind:'plan',spec:DistrictSpec}|{kind:'style',request:StyleRequest}|{kind:'verify',evidence:DistrictCandidate['evidence']}
+export type Operation=
+ | {kind:'plan',spec:DistrictSpec}
+ | {kind:'revise',previous:DistrictCandidate,edit:DistrictRevision}
+ | {kind:'style',request:StyleRequest}
+ | {kind:'verify',evidence:DistrictCandidate['evidence']}
 export type Start={kind:'start',project:Project,world:SamplingContext['world'],op:Operation}
 export type Request=Start|{kind:'chunks',id:number,chunks:Batch}
 export type Completion=

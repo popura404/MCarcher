@@ -158,6 +158,11 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
  if(!['patch','world','schem','verify'].includes(format))throw Error('未知导出格式')
  if(p.world&&!world)throw Error('必须先连接工程的原存档')
  if(format==='world'&&world)throw Error('仅平地工程能生成独立存档，关联工程请导出 patch')
+ if(a.spawn!==undefined){
+  if(format!=='world')throw Error('仅生成新世界时可指定出生位置')
+  if(!a.spawn||![a.spawn.x,a.spawn.z].every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=EDGE))
+   throw Error('出生位置须为世界边界内的整数坐标')
+ }
  if(a.area!==undefined)assertArea(a.area)
  if(format!=='verify'&&!dryRun){
   if(typeof a.path!=='string'||!a.path)throw Error('写入需要提供新路径 path')
@@ -235,7 +240,8 @@ export async function exportDesign(ctx:Context,a:Args):Promise<Result>{
   const location=dest?{parent:path.dirname(dest),folder:path.basename(dest)}:{dryRun:true as const}
   const used=new Set(modIds)
   const modBlocks=catalog?.filter(b=>used.has(b.id))
-  const {path:outputPath,...summary}=await createFlatWorld({...location,name,ground:p.ground,patch:patches,modBlocks,signal})
+  const spawn=a.spawn&&{x:a.spawn.x,z:a.spawn.z}
+  const {path:outputPath,...summary}=await createFlatWorld({...location,name,ground:p.ground,spawn,patch:patches,modBlocks,signal})
   return {result:{...result,...summary,...(!dryRun?{path:a.path}:{}),mods:[...new Set(modIds.map(id=>id.split(':')[0]))]}}
  }
  const report=await compile({op:'patch',items,zones:p.zones,world:world?.info,old:world?p.patches:[],

@@ -97,3 +97,62 @@ dialog:has(#planning) .heading{padding:12px 17px}
  #planIssues{max-height:12vh}
  .planActions{padding:9px 15px}
 }
+#planTabs,.planAskRow,.planLockByUse,.editUse label,.editRelocate,#planReport summary,#planReport summary span+span{display:flex;align-items:center;gap:7px}
+#planTabs{position:sticky;top:0;z-index:1;padding:9px 12px 9px 17px;background:#1b2027;border-bottom:1px solid var(--line)}
+#planTabs button{flex:1;height:29px}
+#planAssistant b{display:inline-flex;gap:6px;align-items:center}
+#planAssistant svg,#planReport svg,#planRevision svg{width:14px}
+#planAssistant b svg{color:var(--a)}
+#planPrompt{font-size:13px;line-height:1.55;padding:7px 9px;min-height:58px;height:77px;max-height:180px;display:block}
+#planPrompt:placeholder-shown{height:58px}
+.planAskRow{margin-top:8px}
+#planAssistant button,#planUseBounds,#planRevision button,#lockLot{height:27px;font-size:12px;padding:0 8px}
+#planUseBounds,#planAsk{margin-top:8px;width:100%;color:var(--a)}
+#planEndpoint,#planAnswer{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+#planAnswer b,#planAssistant .warn :is(b,p),#lockStats{color:var(--a);font-size:12px}
+#planAssistant .warn :is(b,p){color:var(--warn)}
+#planUnderstanding{overflow-wrap:anywhere;user-select:text}
+#planUnderstanding p{margin:3px 0;line-height:1.5;color:#c2cfdf}
+#planUnderstanding p:only-child{color:var(--ok)}
+#planService[aria-expanded=true] svg,#planReport[open]>summary svg{transform:rotate(180deg)}
+#planService,.planLockByUse button,#planPrevious{color:var(--a)}
+#planTheme{margin-left:auto;width:58%}
+.planUseRow,.editUse{display:grid;align-items:center;gap:6px;margin-top:8px;grid-template-columns:30px 80px minmax(0,1fr)}
+.editUse{grid-template-columns:58px 48px minmax(0,1fr)}
+#planFields :is(.planUseRow,.editUse,.editUse label,.editRelocate,select){font-size:12px}
+#planFields select{height:29px;padding-left:5px}
+#planRevision .pair,.editRelocate{margin-top:11px}
+#planRevision input:disabled,#planRevision select:disabled{opacity:.46}
+#planRevision .planRow button,#planAssistant .planRow button{padding:0 3px}
+#planRevision .planRow select{flex:1}
+#planRevision .planLockByUse button{flex:1;padding:0 4px}
+#planRevision .planRow [data-locate]{flex:1;min-width:0;justify-content:flex-start}
+#planRevision [data-locate] span,#planMetrics{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#editLocks,#editRemoved{max-height:130px;overflow:auto}
+#planRevision #editRemoved:not(:empty){margin-top:6px}
+#planRevision #editRemoved [data-locate]{color:var(--warn)}
+#planning[data-mode=local] [data-pin]{cursor:grab}
+#planningMap .removeRoad polyline{stroke:#e8877a;stroke-dasharray:4 3;opacity:.85}
+#planReport{border-top:1px solid var(--line);font-size:12px;color:#bed0e3}
+#planReport>summary{justify-content:space-between;padding:7px 16px;cursor:pointer}
+#planReport summary span+span{color:var(--a);flex:none}
+#planReportBody{padding:0 16px 8px;max-height:min(22vh,176px);overflow:auto;user-select:text}
+#planReportBody details{display:block}
+#planReportBody summary{height:22px;cursor:pointer;color:var(--a)}
+#planReportBody summary:before{content:'›';font-size:17px}
+#planReportBody details[open] summary:before{transform:rotate(90deg)}
+#planReportBody p{margin:2px 0}
+#planReportBody button{font-size:12px;padding:0 5px;height:24px}
+#planning .planActions:has(#planPrevious:not([hidden])) #planNote{display:none}
+#planPrevious{margin-right:auto;font-size:12px}
+@media(max-height:760px){
+ #planReportBody{max-height:90px}
+ #planning:has(#planReport[open]) #planIssues{max-height:52px}
+}
+@media(max-width:1160px){
+ #planReport>summary{padding-inline:14px}
+ #planStages button{padding:0 6px}
+ #planReview .planKey{gap:8px}
+ #planReview .planKey span:before{margin-right:4px}
+ #planning .planActions:has(#planStop:not([hidden])) #planNote{display:none}
+}

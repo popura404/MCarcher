@@ -1,0 +1,153 @@
+import {$,errorText,escapeHtml as esc,invoke} from '../api'
+import type {Bounds,Project} from '../model'
+import {field,get,icon,input,pair,val} from '../ui'
+import {districtModelRequest,interpretDistrict,type DistrictUnderstanding} from '../urban/intent'
+import type {DistrictCandidate,DistrictSpec} from '../urban/types'
+import {xyz} from './diagram'
+
+export type PlanningAssistant={url:string,model:string,key:string,prompt?:string}
+interface Actions {
+ check():void
+ params():{base:Partial<DistrictSpec>,previous?:DistrictCandidate}
+ apply(result:DistrictUnderstanding):void
+ waiting(block:boolean):void
+}
+export const range=(b:Bounds)=>'X '+b.minX+'…'+b.maxX+'　Z '+b.minZ+'…'+b.maxZ
+export function assistantFields(){
+ return `<div class="planGroup" id="planAssistant">
+  <div class="planRow"><b>${icon('Sparkles')}规划需求</b><span>可选</span><button type="button" id="planExample">填入示例</button></div>
+  <textarea id="planPrompt" maxlength="4096" aria-label="规划需求"></textarea>
+  <div class="planAskRow">
+   <button type="button" id="planLocal" class="bordered" title="在本机提取规划参数，无需模型">本地理解</button>
+   <button type="button" id="planService" aria-expanded="false" aria-controls="planEndpoint">模型理解${icon('ChevronDown')}</button>
+   <button type="button" id="planAskStop" hidden>停止请求</button>
+  </div>
+  <div id="planEndpoint" hidden>
+   ${field('Chat Completions 接口',input('planUrl',''),true)}
+   ${pair(field('模型名',input('planModel',''),true),field('密钥 · 仅本次会话',input('planKey','','password','autocomplete="off"'),true))}
+   <p>发送指令、范围、对象和风格等摘要到上述接口。几何计算与底图复核在本机完成。</p>
+   <button id="planAsk" type="button" class="bordered">${icon('Sparkles')}发送并理解</button>
+  </div>
+  <div id="planAnswer" hidden role="status">
+   <div id="planUnderstanding"></div>
+   <div class="planAskRow"><button type="button" id="planFill" class="primary">填入参数</button>
+    <button type="button" id="planDismiss">收起</button></div>
+  </div>
+ </div>`
+}
+function details(project:Project,answer:DistrictUnderstanding){
+ const {spec,edit}=answer,b=spec?.area??edit?.area
+ const result=[answer.summary]
+ if(b)result.push(range(b)+'　Y '+b.minY+'…'+b.maxY)
+ if(spec){
+  const {connections,mainWidth,branchWidth,spacing}=spec
+  result.push('主干路 '+mainWidth+' 格 · '+(spacing?'支路 '+branchWidth+' 格 · 间距 '+spacing+' 格':'不建支路'))
+  const names=new Map(project.objects.map(o=>[o.id,o.name]))
+  for(const [i,p] of connections.entries())result.push(String.fromCharCode(65+i)+'　'+(p.roadId?names.get(p.roadId)+'　':'')+xyz(p))
+  if(spec.keepIds.length)result.push('保留 '+spec.keepIds.slice(0,8).map(id=>names.get(id)).join('、')+(spec.keepIds.length>8?' 等':''))
+ }
+ return result.map(line=>'<p>'+esc(line)+'</p>').join('')
+}
+
+export function planningAssistant(project:Project,actions:Actions,session:PlanningAssistant,carryPrompt:boolean){
+ const input=$<HTMLTextAreaElement>('planPrompt'),answer=$('planAnswer'),text=$('planUnderstanding')
+ const fill=$('planFill'),dismiss=$('planDismiss'),stop=$('planAskStop')
+ const ask=$<HTMLButtonElement>('planAsk'),local=$<HTMLButtonElement>('planLocal')
+ const drawer=$('planEndpoint'),service=$('planService'),url=get('planUrl'),key=get('planKey')
+ const normal='沿河建设九十年代工业区，西侧布置 18 栋仓库，东侧建设 10 栋住宅，沿街设置 4 间商铺，保留旧厂房和河岸绿化带。'
+ const sparse='只把东侧住宅改得更疏'
+ const prompts=[carryPrompt?session.prompt??'':'','']
+ let index=0,token:string|undefined,result:DistrictUnderstanding|undefined
+ function mode(edit:boolean){
+  clear()
+  prompts[index]=input.value
+  index=edit?1:0
+  input.value=prompts[index]
+  input.placeholder=edit?'例如　'+sparse:'例如　沿河建九十年代工业区，仓库靠西，住宅靠东'
+ }
+ function expanded(open:boolean){
+  drawer.hidden=!open
+  service.setAttribute('aria-expanded',String(open))
+  service.classList.toggle('on',open)
+ }
+ function lock(busy:boolean){
+  stop.hidden=!busy;ask.disabled=local.disabled=busy
+  ask.innerHTML=icon('Sparkles')+(busy?'等待回复…':'发送并理解')
+ }
+ function clear(){
+  if(token)void invoke('cancelAsk',{requestId:token}).catch(()=>{})
+  token=undefined
+  lock(false);result=undefined;answer.hidden=true;text.replaceChildren()
+  actions.waiting(false)
+ }
+ function show(html:string,valid=false,warning=false){
+  answer.hidden=false;text.innerHTML=html
+  text.classList.toggle('warn',warning)
+  fill.hidden=!valid
+  actions.waiting(valid||warning)
+ }
+ function failure(e:unknown){show('<p>'+esc(errorText(e))+'</p>',false,true)}
+ async function understand(remote:boolean){
+  clear()
+  try{
+   actions.check()
+   const prompt=input.value.trim()
+   if(!prompt)throw Error('请先填写规划需求，或直接手动调整下方参数')
+   const {base,previous}=actions.params()
+   let reply:string|undefined
+   if(remote){
+    const url=val('planUrl'),model=val('planModel')
+    if(!url||!model)throw Error('请填写模型接口与模型名')
+    const apiKey=val('planKey')||(url===session.url?session.key:'')
+    const data=districtModelRequest(project,prompt,base,previous)
+    const requestId=token=crypto.randomUUID()
+    session.url=url;session.model=model;session.key=apiKey
+    lock(true);actions.waiting(true)
+    try{
+     reply=await invoke<string>('ask',{url,model,key:apiKey,requestId,...data})
+     if(token!==requestId)return
+    }catch(e){
+     if(token!==requestId)return
+     throw e
+    }finally{
+     if(token===requestId){token=undefined;lock(false)}
+    }
+    actions.check();expanded(false)
+   }
+   const value=interpretDistrict(project,prompt,base,previous,reply)
+   const title=value.source==='local'?'本地理解':'模型建议'
+   if(value.questions.length){
+    show('<b>请补充要求</b>'+value.questions.map(q=>'<p>'+esc(q)+'</p>').join(''),false,true);return
+   }
+   if(index&&!value.edit)throw Error('请描述局部调整，或切回整片规划')
+   if(!value.spec&&!(previous&&value.edit))throw Error('请先试算整片方案，再调整局部')
+   result=value
+   show('<b>'+title+' · 待核对</b>'+details(project,value),true)
+  }catch(e){failure(e)}
+ }
+ const keyHint=()=>{key.placeholder=url.value.trim()===session.url&&session.key?'沿用会话密钥':'可不填'}
+ url.value=session.url;get('planModel').value=session.model;keyHint()
+ input.value=prompts[0]
+ url.oninput=()=>{key.value='';keyHint()}
+ $('planAssistant').oninput=()=>clear()
+ $('planExample').onclick=()=>{clear();input.value=index?sparse:normal;input.focus()}
+ service.onclick=()=>expanded(drawer.hidden)
+ local.onclick=()=>void understand(false)
+ ask.onclick=()=>void understand(true)
+ dismiss.onclick=stop.onclick=clear
+ fill.onclick=()=>{
+  try{
+   if(!result)return
+   actions.check()
+   const current=result,instruction=input.value
+   clear();expanded(false)
+   actions.apply(current)
+   if(current.edit)input.value=instruction
+   show('<p>已填入参数。可继续修改，再点击试算。</p>')
+  }catch(e){failure(e)}
+ }
+ function external(summary:string){
+  show('<b>外部规划要求 · 请核对参数</b><p>'+esc(summary)+'</p>')
+ }
+ return {clear,mode,external}
+}

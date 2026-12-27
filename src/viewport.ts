@@ -7,6 +7,7 @@ import {indexHistory,restorePreview} from './baseline'
 import {changedTiles} from './dirty'
 import {SurfaceAtlas} from './atlas'
 import {RegionIndex} from './regions'
+import {panoramaRadii} from './panorama'
 import {terrainHeight} from './model'
 import {sceneDelta,SceneIndex} from './spatial'
 type Tile={cx:number,cz:number,version:number,top:Int16Array,heights:Int16Array,rgb:Uint32Array,partial:boolean,empty:boolean,detail:boolean,native:boolean,canvas:HTMLCanvasElement,mesh?:T.Mesh,bytes:number,extras?:Instance[],
@@ -354,12 +355,8 @@ export class Viewport{
   const wx=mode==='walk'?7:Math.min(three?13:20,Math.ceil(this.W/(32*zoom))+1)
   const wz=mode==='walk'?7:Math.min(three?13:20,Math.ceil(this.H/(32*zoom))+1)
   const r=Math.min(15,Math.ceil(Math.hypot(wx,wz)*1.35)+2)
-  // Saved flat panoramas can span two adjacent 31-chunk windows. Keep
-  // the 31-row depth and cap the total at 61 × 31 tiles. Linked worlds,
-  // street-level walks and regular interactive zooms retain their limits.
-  const wide=mode==='3d'&&!this.world&&this.W/zoom>448
-  const rx=wide?Math.min(30,Math.ceil(this.W/(32*zoom))+1):three?r:wx
-  const rz=three?r:wz
+  const {rx,rz}=mode==='3d'&&!this.world?panoramaRadii(this.view,this.W,this.H,r):
+   {rx:three?r:wx,rz:three?r:wz}
   const list:Task[]=[]
   // Account for the vertical distance from a high-rise focus to the flat
   // ground. Culling only at the camera target leaves gaps along the top.

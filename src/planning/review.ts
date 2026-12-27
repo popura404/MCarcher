@@ -18,6 +18,7 @@ export const reviewDetails=`
   <select id="planTarget" aria-label="查看道路或地块"></select>
   <button type="button" id="locatePlanTarget" class="tiny" title="定位所选项">${icon('LocateFixed')}</button>
   <div id="planDescription"></div>
+  <button type="button" id="lockLot" class="bordered" hidden></button>
   <button type="button" id="excludeLot" class="bordered" hidden></button>
  </div>
  <div class="planSummary">
@@ -46,13 +47,20 @@ function description(c:DistrictCandidate,l:DistrictLot){
  const path=entry?.status==='pass'?'入口可达'+(entry.distance!==null?' · '+entry.distance+' 步':''):'入口待复核'
  return uses[item.style]+' · '+item.width+' × '+item.depth+' · '+item.floors+' 层 · '+path
 }
-export function planningReview(map:ReturnType<typeof planningMap>,exclude:(id:string)=>void){
+interface ReviewControls {
+ exclude(id:string):void
+ lock(id:string):void
+ locked(id:string):boolean
+ canAccept():boolean
+}
+export function planningReview(map:ReturnType<typeof planningMap>,controls:ReviewControls){
  const next=$<HTMLButtonElement>('planNext'),back=$<HTMLButtonElement>('planBack'),accept=$<HTMLButtonElement>('confirmPlan')
  const preview=$<HTMLButtonElement>('viewProposal'),run=$<HTMLButtonElement>('planRun')
  const details=$('planDetails'),target=$<HTMLSelectElement>('planTarget'),omit=$<HTMLButtonElement>('excludeLot')
  const locate=$<HTMLButtonElement>('locatePlanTarget'),text=$('planDescription')
  const issues=$('planIssues'),counts=$('planCounts'),status=$('planningStatus'),key=$('planKey')
  const toggle=$<HTMLButtonElement>('togglePlanIssues')
+ const lock=$<HTMLButtonElement>('lockLot')
  let current:DistrictCandidate|undefined,step:Stage='roads'
  let focus:Point|undefined
  function issueVisibility(hidden:boolean){
@@ -65,13 +73,24 @@ export function planningReview(map:ReturnType<typeof planningMap>,exclude:(id:st
   issues.hidden=hidden
  }
  toggle.onclick=()=>issueVisibility(!issues.hidden)
+ function buttons(){
+  const c=current,lot=c?.lots[target.selectedIndex-1]
+  const road=step==='roads',hidden=road||!lot||lot.status==='blocked'
+  lock.hidden=hidden||!c?.ready||lot.status==='excluded'
+  const locked=!!lot&&controls.locked(lot.id)
+  lock.innerHTML=icon(locked?'LockOpen':'Lock')+(locked?'解锁':'锁定')
+  omit.hidden=hidden
+  omit.disabled=locked||!controls.canAccept()
+  omit.textContent=lot?.status==='excluded'?'恢复并重算':'排除并重算'
+  accept.disabled=!c?.ready||!controls.canAccept()
+  preview.disabled=!c?.items.length||!controls.canAccept()
+ }
  function detail(){
   const c=current
   if(!c)return
   const i=target.selectedIndex-1,s=c.network.roads[i],lot=c.lots[i]
   const road=step==='roads',selected=road?s:lot
-  omit.hidden=road||!lot||lot.status==='blocked'
-  omit.textContent=lot?.status==='excluded'?'恢复并重算':'排除并重算'
+  buttons()
   const buildingId=lot?.buildingId&&c.ids[lot.buildingId]
   const entry=buildingId?c.access.buildings.find(b=>b.id===buildingId)?.entry:undefined
   focus=road?s?.road.points[Math.floor(s.road.points.length/2)]:entry??lot?.entry
@@ -96,7 +115,11 @@ export function planningReview(map:ReturnType<typeof planningMap>,exclude:(id:st
  locate.onclick=()=>{if(focus)map.locate(focus)}
  omit.onclick=()=>{
   const lot=current?.lots[target.selectedIndex-1]
-  if(lot&&!omit.hidden)exclude(lot.id)
+  if(lot&&!omit.hidden)controls.exclude(lot.id)
+ }
+ lock.onclick=()=>{
+  const lot=current?.lots[target.selectedIndex-1]
+  if(lot&&!lock.hidden)controls.lock(lot.id)
  }
  function stage(s:Stage){
   const c=current
@@ -110,12 +133,11 @@ export function planningReview(map:ReturnType<typeof planningMap>,exclude:(id:st
    b.setAttribute('aria-current',b.dataset.stage===s?'step':'false')
   }
   details.hidden=!c
-  preview.disabled=!c?.items.length
+  buttons()
   preview.title=s==='buildings'?'在编辑器内对照全部新增对象':'在编辑器内对照新增道路'
   next.hidden=!c||s==='buildings';back.hidden=!c||s==='roads'
   next.innerHTML='查看'+(s==='roads'?'地块':'建筑')+icon('ChevronRight')
   accept.hidden=!c||s!=='buildings'
-  accept.disabled=!c?.ready
   run.className=c?'bordered':'primary'
   issueVisibility(!!c&&s==='buildings'&&!c.issues.some(i=>i.level!=='info'))
   if(!c)return
@@ -143,7 +165,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,exclude:(id:st
  stage('roads')
  return {
   get step(){return step},
-  pick,
+  pick,buttons,stage,
   clear(){
    current=undefined
    map.show();map.survey()

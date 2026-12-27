@@ -36,6 +36,13 @@ export function flatSite(){
  return preserveOldBuilding(s,park,-60,{name:'旧住宅',style:'residential',width:21,depth:15,floors:3})
 }
 
+// Ceiling of the building quota, with enough space for all 128 entrances.
+export function scaleSite(){
+ const s=site('东港新城 · 128 栋压力验收',rectangle(-320,319,-256,255),{warehouse:48,residential:64,shop:16})
+ s.project.objects=[]
+ return s
+}
+
 export function riverSite(){
  const s=site('沿河工业区 · 旧厂房',rectangle(-224,223,-144,143),{warehouse:18,residential:10,shop:4})
  // 只改造北侧河床与岸坡。保护带完全留在原草地上，导出时不会截断地形。

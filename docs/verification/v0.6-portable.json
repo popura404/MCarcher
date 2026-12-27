@@ -1,0 +1,55 @@
+[
+  {
+    "tag": "full",
+    "elapsedMs": 288,
+    "metrics": "2 批 · 44 项　已试写 272,493 次　可用 110,681 格"
+  },
+  {
+    "tag": "district-3d",
+    "objects": 44,
+    "elapsedMs": 923
+  },
+  {
+    "tag": "offline",
+    "elapsedMs": 336,
+    "metrics": "2 批 · 44 项　已试写 272,493 次　可用 110,681 格"
+  },
+  {
+    "tag": "remove-road",
+    "elapsedMs": 184,
+    "metrics": "楼距 3 → 3　可达 33 → 33　保留 44　受影响 1"
+  },
+  {
+    "tag": "sparse",
+    "elapsedMs": 215,
+    "metrics": "住宅 10 → 7　楼距 3 → 8　可达 33 → 30　保留 41　受影响 0"
+  },
+  {
+    "tag": "sparse-3d",
+    "objects": 41,
+    "elapsedMs": 879
+  },
+  {
+    "tag": "desktop-world",
+    "reviewMs": 843,
+    "writeMs": 234,
+    "readbackMs": 243,
+    "regions": 4,
+    "chunks": 375,
+    "cells": 346131,
+    "solid": 167926,
+    "dataVersion": 3465
+  },
+  {
+    "tag": "editor-3d",
+    "method": "requestAnimationFrame",
+    "width": 1920,
+    "height": 1080,
+    "elapsedMs": 3069,
+    "intervals": 395,
+    "fps": 128.71,
+    "medianMs": 6.3,
+    "p95Ms": 12.6,
+    "maxMs": 18.7
+  }
+]

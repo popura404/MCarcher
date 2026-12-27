@@ -1,4 +1,5 @@
 'use strict'
+const district=require('./district-schema.cjs')
 const integer=(minimum,maximum,description)=>({type:'integer',minimum,maximum,description})
 const text=(maxLength,description)=>({type:'string',minLength:1,maxLength,description})
 const choice=(values,description)=>({type:'string',enum:values,description})
@@ -53,6 +54,8 @@ const tools=[
  tool('check_road_lesson','检查道路练习','Check the east-west Yuushya lesson in the current draft. Does not read or touch a game save.',{id:text(128,'可选练习道路编号')}),
  tool('validate_design','试算地图提案','Dry-run operations or a shared exercise on the current revision. Check geometry, protection, bounds, materials and brief building audits. No project changes. See read_map for schema. Recheck conflicts at export.',design,['revision']),
  tool('submit_design','提交提案待审','Queue one validated, reversible proposal for the user to review in the editor. This never automatically changes the draft or game save. Poll proposal_status using the returned proposalId.',{...design,title:text(80,'提案名称，向用户说明目的')},['revision','title'],false),
- tool('proposal_status','查询提案结果','Check whether the user reviewed, accepted, partially accepted, declined or invalidated a proposal. After acceptance, read the new revision.',{proposalId:text(64,'submit_design 返回的提案 ID')},['proposalId'])
+ tool('interpret_district','理解街区规划要求','Use the editor selection or base.area to resolve a neighborhood request and style references locally. Return questions or a spec for human review.',{revision,...district.intent},['revision','prompt']),
+ tool('submit_district','提交街区规划要求待审','Offer reviewed planning parameters. The user opens the planner, computes geometry locally and decides whether to accept. No writes.',{revision,spec:district.spec,title:text(80,'街区提案名称')},['revision','spec','title'],false),
+ tool('proposal_status','查询提案结果','Check whether the user reviewed, accepted, partially accepted, declined or invalidated a proposal. After acceptance, read the new revision.',{proposalId:text(64,'submit_design 或 submit_district 返回的提案 ID')},['proposalId'])
 ]
 module.exports={tools}

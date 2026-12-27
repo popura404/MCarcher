@@ -132,6 +132,8 @@ export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
 export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson=false){
  return reviewPlan(proposal(text,p,area,materials),p,lesson)
 }
+export const MAX_TRIAL_WRITES=1_250_000
+export class TrialWriteLimit extends Error{}
 export function reviewMaterials(changed:Item[],p:Project,visit?:(x:number,y:number,z:number)=>void){
  const registry=blockIndex(p.catalog?.blocks)
  const resolve=stateResolver(p.catalog?.blocks)
@@ -139,7 +141,7 @@ export function reviewMaterials(changed:Item[],p:Project,visit?:(x:number,y:numb
  let writes=0
  // Measure writes without carrying a second map of one million cells.
  design(changed,(x,y,z,state)=>{
-  if(++writes>1250000)throw Error('试算超过 125 万次方块写入，请拆分提案')
+  if(++writes>MAX_TRIAL_WRITES)throw new TrialWriteLimit('试算超过 125 万次方块写入，请拆分提案')
   visit?.(x,y,z)
   if(states.has(state))return
   const s=resolve(state),id=s.split('[')[0],block=registry.get(id)

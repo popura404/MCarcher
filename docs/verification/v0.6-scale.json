@@ -1,0 +1,78 @@
+{
+  "name": "MCarcher-Eastport",
+  "seed": 1997,
+  "area": {
+    "minX": -320,
+    "maxX": 319,
+    "minZ": -256,
+    "maxZ": 255,
+    "minY": -64,
+    "maxY": 319
+  },
+  "counts": {
+    "warehouse": 48,
+    "residential": 64,
+    "shop": 16
+  },
+  "objects": 148,
+  "added": 148,
+  "roads": 20,
+  "lots": 416,
+  "joins": 99,
+  "deadEnds": 13,
+  "access": 128,
+  "batches": [
+    {
+      "objects": 32,
+      "estimated": 582561,
+      "writes": 431169
+    },
+    {
+      "objects": 32,
+      "estimated": 214305,
+      "writes": 214305
+    },
+    {
+      "objects": 32,
+      "estimated": 209980,
+      "writes": 209980
+    },
+    {
+      "objects": 32,
+      "estimated": 208369,
+      "writes": 208369
+    },
+    {
+      "objects": 20,
+      "estimated": 84423,
+      "writes": 84423
+    }
+  ],
+  "world": {
+    "batches": 4,
+    "changes": 1148246,
+    "chunks": 974,
+    "regions": 4,
+    "bytes": 4022936,
+    "spawn": {
+      "x": 0,
+      "y": 65,
+      "z": 4
+    }
+  },
+  "projectBytes": 4772,
+  "zipBytes": 910410,
+  "verified": {
+    "chunks": 974,
+    "cells": 1148246,
+    "solid": 464124,
+    "dataVersion": 3465
+  },
+  "times": {
+    "previewMs": 604.79,
+    "servicePreviewMs": 541.94,
+    "exportMs": 2361.34,
+    "readbackMs": 588.43
+  },
+  "peakRssMiB": 569.52
+}

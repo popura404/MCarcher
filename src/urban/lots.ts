@@ -2,11 +2,14 @@ import {FLOOR_HEIGHT,makeBuilding} from '../../engine/index.ts'
 import type {SamplingContext} from '../agent-sample'
 import {districtEntries} from '../district-audit'
 import {frontagePose} from '../frontage'
-import {bounds,type Building} from '../model'
+import {bounds,touches,type Building} from '../model'
 import {SceneIndex} from '../spatial'
 import {cutLots,type Parcel} from './lots-cut'
 import {expand,frontageGrid,onRow} from './lots-fronts'
-import type {Counts,DistrictSpec,LotPlan,PlanOptions,RoadNetwork,Survey,Use} from './types'
+import {reuseLots} from './lot-revision'
+import {inZone,preference,priorities,zoneCenter,zoneNames} from './lot-zoning'
+import {MAX_DISTRICT_BUILDINGS} from './spec'
+import type {Counts,DistrictCandidate,DistrictRevision,DistrictSpec,LotPlan,PlanOptions,RoadNetwork,Survey,Use} from './types'
 
 const uses:Use[]=['warehouse','residential','shop']
 const labels={warehouse:'仓库',residential:'住宅',shop:'商铺'}
@@ -21,7 +24,7 @@ function variation(seed:number,id:string){
  return ((n^(n>>>15))>>>0)/4294967296
 }
 
-function fit(p:Parcel,style:Use,id:string,seed:number,setback:number){
+function fit(p:Parcel,style:Use,id:string,seed:number,setback:number,clear:(building:Building)=>boolean){
  const {lot,row,start,doors}=p
  const base=makeBuilding(id,0,lot.y,0,{style})
  const width=Math.min(lot.width,base.width),depth=Math.min(lot.depth,base.depth)
@@ -39,6 +42,7 @@ function fit(p:Parcel,style:Use,id:string,seed:number,setback:number){
   const {x,z,rotation}=frontagePose(mid.x,mid.z,axis?0:row.sign,axis?row.sign:0,axis,
    axis?width:depth,axis?depth:width,.5,setback)
   const b=makeBuilding(id,x,lot.y,z,{style,width,depth,floors,rotation})
+  if(!clear(b))continue
   for(let n=0;n<=2*width;n++){
    if(n)b.doorOffset=n%2?(n+1)/2:-n/2
    const lanes=districtEntries(b)
@@ -55,6 +59,16 @@ function fit(p:Parcel,style:Use,id:string,seed:number,setback:number){
  * the fronts; only then allocate scarce large lots and materialise buildings. */
 export async function planLots(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,
  network:RoadNetwork,options:PlanOptions={}):Promise<LotPlan>{
+ return allocate(ctx,spec,survey,network,options)
+}
+
+export async function reviseLots(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,network:RoadNetwork,
+ previous:DistrictCandidate,edit:DistrictRevision,options:PlanOptions={}):Promise<LotPlan>{
+ return allocate(ctx,spec,survey,network,options,{previous,edit})
+}
+
+async function allocate(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,network:RoadNetwork,
+ options:PlanOptions,revision?:{previous:DistrictCandidate,edit:DistrictRevision}):Promise<LotPlan>{
  const {project,world}=ctx,{objects,zones,patches,ground,catalog}=project,serial=world?.serial
  const {onProgress,signal}=options
  function check(){
@@ -73,62 +87,118 @@ export async function planLots(ctx:SamplingContext,spec:DistrictSpec,survey:Surv
  }
  check()
  const placed:Counts={warehouse:0,residential:0,shop:0},shortfall={...spec.counts}
- const buildings:Building[]=[]
- if(!network.connected)return {lots:[],buildings,placed,shortfall,issues:[]}
- onProgress?.('切分地块',0,2)
+ if(!network.connected)return {lots:[],buildings:[],placed,shortfall,issues:[]}
+ const step=revision?'核对原有地块':'切分地块'
+ onProgress?.(step,0,2)
  check()
  const grid=await frontageGrid(ctx,spec,survey,network,pause)
- onProgress?.('切分地块',1,2)
+ onProgress?.(step,1,2)
  check()
- const {lots,parcels,issues,main}=await cutLots(ctx,spec,network,grid,pause)
- onProgress?.('切分地块',2,2)
+ const selected=revision?.edit.uses??uses
+ const {lots,parcels,issues,main,retainedLotIds,repaintLotIds,buildings}=revision?
+  await reuseLots(spec,network,grid,revision.previous,revision.edit,selected,pause):
+  {...await cutLots(ctx,spec,network,grid,pause),buildings:[] as Building[],retainedLotIds:undefined,repaintLotIds:undefined}
+ onProgress?.(step,2,2)
  check()
- const occupied=new Set([...objects.map(o=>o.id),...network.roads.map(s=>s.id)])
- const index=new SceneIndex()
- for(const [i,use] of uses.entries()){
+ const occupied=new Set([...objects.map(o=>o.id),...network.roads.map(s=>s.id),...buildings.map(b=>b.id)])
+ const names=new Set(buildings.map(b=>b.name))
+ const index=new SceneIndex(buildings.slice())
+ const defaults=revision?.previous.layoutDefaults??revision?.previous.spec??spec
+ const spacing=new Map<string,number>()
+ let widest=0
+ function reserve(id:string,gap:number){
+  widest=Math.max(widest,gap)
+  spacing.set(id,gap)
+ }
+ for(const l of lots)if(l.use&&l.buildingId){
+  const gap=l.local?.[l.use]?.gap
+  if(gap)reserve(l.buildingId,gap)
+ }
+ function clear(building:Building,gap:number){
+  // Test real rotated footprints against both the original project and
+  // retained lots. Existing pairs need not retroactively satisfy a new gap.
+  const b=bounds(building),margin=expand(b,gap)
+  if(ctx.index.query(margin).some(o=>o.kind==='building'))return false
+  for(const other of index.query(widest>gap?expand(b,widest):margin)){
+   const prior=spacing.get(other.id)??0
+   if(touches(prior>gap?expand(b,prior):margin,bounds(other)))return false
+  }
+  return true
+ }
+ for(const b of buildings)placed[b.style]++
+ for(const [i,use] of priorities(uses,spec).entries()){
   onProgress?.('分配建筑',i,uses.length)
   await pause()
+  shortfall[use]=Math.max(0,spec.counts[use]-placed[use])
+  if(placed[use]>spec.counts[use]){
+   const kept=lots.find(o=>o.use===use)
+   issues.push({level:'warning',code:'LOT_RETAINED',point:kept?.entry,id:kept?.id,message:
+    labels[use]+'目标 '+spec.counts[use]+' 栋，已保留 '+placed[use]+' 栋。请检查锁定或重算范围。'})
+  }
   if(!shortfall[use])continue
+  const zone=spec.zoning?.[use]
   const prototype=makeBuilding('size',0,0,0,{style:use})
-  const candidates=parcels.filter(p=>p.lot.status==='available').map(p=>{
+  const candidates=parcels.filter(p=>selected.includes(use)&&p.lot.status==='available'&&inZone(p.lot.bounds,spec.area,zone)).map(p=>{
    const {lot:l}=p
    const fit=Math.min(l.width,prototype.width)*Math.min(l.depth,prototype.depth)/(prototype.width*prototype.depth)
-   const location=main.has(l.roadId)?(use==='shop'?1:use==='residential'?-.35:0):0
-   const score=fit+location+.2*variation(spec.seed,l.id+use)
-   return {p,score}
+   const location=preference(spec,use,l,main)
+   const settings=l.local?.[use]
+   const seed=settings?.seed??defaults.seed,gap=settings?.gap??defaults.gap
+   const score=fit+location+.2*variation(seed,l.id+use)
+   return {p,score,seed,gap}
   }).sort((a,b)=>b.score-a.score)
-  for(const [j,{p}] of candidates.entries()){
+  for(const [j,{p,seed,gap}] of candidates.entries()){
    if(!(j%16))await pause()
-   if(!shortfall[use])break
+   // Locks can force the actual total above the requested count for one
+   // use. Keep the reviewed buildings and count them toward the global cap.
+   if(!shortfall[use]||buildings.length>=MAX_DISTRICT_BUILDINGS)break
    const {lot}=p,prefix='urban-'+lot.id
    let id=prefix
    for(let n=1;occupied.has(id);n++)id=prefix+'-'+n
-   const match=fit(p,use,id,spec.seed,spec.setback)
+   const match=fit(p,use,id,seed,spec.setback,b=>clear(b,gap))
    if(!match)continue
    const {building,entry,sidewalk}=match
-   // Recheck the exact rotated building rather than the nominal allotment.
-   // The broad phase is shared with the editor's corner/overlap queries.
-   const margin=expand(bounds(building),spec.gap)
-   if(index.query(margin).length||ctx.index.query(margin).some(o=>o.kind==='building'))continue
    occupied.add(id)
    placed[use]++
    shortfall[use]--
-   building.name=labels[use]+' · '+String(placed[use]).padStart(2,'0')
+   let n=1
+   do building.name=labels[use]+' · '+String(n++).padStart(2,'0')
+   while(names.has(building.name))
+   names.add(building.name)
    buildings.push(building)
+   reserve(id,gap)
    index.replace(buildings.slice())
    lot.entry=entry;lot.sidewalk=sidewalk;lot.buildingId=id;lot.use=use;lot.status='built'
   }
   if(shortfall[use]){
-   const point=lots.find(o=>o.status!=='built')?.entry??issues[0]?.point??network.roads[0]?.road.points[0]
    const {minWidth,minDepth}=sizes[use]
+   const region=zone&&zone!=='main'?zoneNames[zone]:''
+   const fallback=issues[0]?.point??network.roads[0]?.road.points[0]
+   const point=lots.find(o=>o.status!=='built'&&inZone(o.bounds,spec.area,zone))?.entry??
+    (region?zoneCenter(spec.area,fallback?.y??ground,zone):fallback)
+   const why=buildings.length>=MAX_DISTRICT_BUILDINGS?
+    '包含保留建筑后已达到 '+MAX_DISTRICT_BUILDINGS+' 栋上限，请调整锁定范围或减少其他用途的目标。':
+    '没有更多满足退距、楼距和入口要求的 '+minWidth+' × '+minDepth+' 格平整地块，请扩大选区或调整道路间距。'
    issues.push({code:'LOT_SHORTFALL',level:'warning',point,message:
-    labels[use]+'目标 '+spec.counts[use]+' 栋，可放置 '+placed[use]+' 栋，少建 '+shortfall[use]+
-    ' 栋。没有更多满足退距、楼距和入口要求的 '+minWidth+' × '+minDepth+' 格平整地块，请扩大选区或调整道路间距。'})
+    region+labels[use]+'目标 '+spec.counts[use]+' 栋，可放置 '+placed[use]+' 栋，少建 '+shortfall[use]+' 栋。'+why})
   }
  }
- for(const l of lots)if(l.status==='available')
-  l.reason=uses.some(use=>shortfall[use])?'剩余用途所需尺寸或入口条件不足':'目标已满足，留作空地'
+ if(revision){
+  // Reusing parcels visits them by spatial order. Restore the original
+  // drawing order as well, so a lock change cannot reshuffle the batches.
+  const {previous}=revision
+  const rank=new Map(previous.items.map((o,i)=>[o.id,i]))
+  const order=(o:Building)=>rank.get(previous.ids[o.id])??rank.size
+  buildings.sort((a,b)=>order(a)-order(b))
+ }
+ const outstanding=selected.filter(k=>shortfall[k])
+ for(const {lot:l} of parcels)if(l.status==='available'){
+  if(!outstanding.length)l.reason='目标已满足，留作空地'
+  else if(buildings.length>=MAX_DISTRICT_BUILDINGS)l.reason='保留与新增建筑合计已达上限，留作空地'
+  else if(!outstanding.some(k=>inZone(l.bounds,spec.area,spec.zoning?.[k])))l.reason='不符合剩余用途的分区要求'
+  else l.reason=revision?'剩余用途所需尺寸、楼距或入口条件不足':'剩余用途所需尺寸或入口条件不足'
+ }
  onProgress?.('分配建筑',uses.length,uses.length)
  check()
- return {lots,buildings,placed,shortfall,issues}
+ return {lots,buildings,placed,shortfall,issues,...(retainedLotIds?{retainedLotIds,repaintLotIds}:{})}
 }

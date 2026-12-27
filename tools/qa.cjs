@@ -12,7 +12,9 @@ fs.mkdirSync(path.join(output,'profile'),{recursive:true})
 const temp=path.resolve(output,'temp')
 fs.mkdirSync(temp,{recursive:true})
 process.env.TMP=process.env.TEMP=temp
-const electronPath=require('../desktop/node_modules/electron')
+const packaged=process.argv.includes('--portable')
+const packageDir=packaged&&require('./portable.cjs').folder
+const electronPath=packaged?path.join(packageDir,'MCarcher.exe'):require('../desktop/node_modules/electron')
 async function main(){
  if(process.argv.includes('--edit-bench')||process.argv.includes('--stress')){
   const existing=fs.readdirSync(output).find(f=>f.startsWith('mc-map-sparse-')&&fs.existsSync(path.join(output,f,'level.dat')))
@@ -22,11 +24,16 @@ async function main(){
  const errors=[]
  const a=await _electron.launch({
   executablePath:electronPath,
-  args:[desktop,'--user-data-dir='+path.join(output,'profile'),'--no-first-run','--disable-background-timer-throttling'],
+  args:[...(packaged?[]:[desktop]),'--user-data-dir='+path.join(output,'profile'),'--no-first-run','--disable-background-timer-throttling',
+   ...(packaged&&mode?[path.join(packageDir,'示例','v0.6-eastbank.mcs')]:[])],
   env:{...process.env,STUDIO_TEST_HOME:path.join(output,'profile'),STUDIO_EXAMPLES:examples},
   timeout:30000
  })
  try{
+  if(packaged){
+   const state=await a.evaluate(({app})=>[app.isPackaged,app.getVersion(),app.getPath('userData')])
+   assert.deepEqual(state,[true,require('../package.json').version,path.join(output,'profile')])
+  }
   await a.evaluate(({dialog},dir)=>{
    global.__answers=[]
    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[global.__answers.shift()]})
@@ -57,10 +64,15 @@ async function main(){
   console.log('Viewport',dims.join('x'))
   assert.deepEqual(dims,[1920,1080])
   console.log('boot',await page.title())
+  if(process.argv.includes('--river-tour'))return await require('./river-tour-qa.cjs').riverTour({a,page,loc,action,choose,settle,shot,output,errors})
   await shot('first')
   await settle();await shot('home')
   console.log('renderer',await loc('footer').innerText())
-  if(mode){assert.deepEqual(errors,[]);return}
+  if(mode){
+   if(packaged)assert.equal(await loc('#name').textContent(),'东港一厂 · 河畔生活区')
+   assert.deepEqual(errors,[]);return
+  }
+  if(process.argv.includes('--ai-planning'))return await require('./ai-planning-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--styles'))return await require('./styles-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--planning'))return await require('./planning-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--patch-review'))return await require('./patch-review-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors})

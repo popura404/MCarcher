@@ -1,36 +1,92 @@
 import type {SamplingContext} from '../agent-sample'
 import {checkAccess} from './access'
-import {watchSite} from './evidence'
-import {planLots} from './lots'
-import {planRoads,stations} from './roads'
-import {districtSpec} from './spec'
-import {stageDistrict} from './stage'
+import {chooseAlignment} from './alternatives'
+import {districtObjects,inspectConstruction} from './construction'
+import {verifySite,watchSite} from './evidence'
+import {planLots,reviseLots} from './lots'
+import {assertPrevious,compareDistricts,revisedNetwork} from './revision'
+import {stations} from './roads'
+import {districtRevision,districtSpec} from './spec'
+import {reviewKey,stageBatches} from './stage'
 import {surveySite} from './survey'
-import type {DistrictCandidate,PlanOptions} from './types'
+import {sourceStamp} from './snapshot'
+import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions,RoadNetwork,Survey} from './types'
 
 export async function planDistrict(source:SamplingContext,raw:unknown,options:PlanOptions={}):Promise<DistrictCandidate>{
  const spec=districtSpec(source.project,raw)
- const {ctx,check,evidence}=watchSite(source,options.signal)
+ return compute(source,spec,options)
+}
+
+export async function replanDistrict(source:SamplingContext,previous:DistrictCandidate,raw:DistrictRevision,options:PlanOptions={}):Promise<DistrictCandidate>{
+ options.signal?.throwIfAborted()
+ assertPrevious(source.project,previous)
+ const {edit,spec}=districtRevision(source.project,previous,raw)
+ return compute(source,spec,options,{previous,edit})
+}
+
+type Revision={previous:DistrictCandidate,edit:DistrictRevision}
+async function compute(source:SamplingContext,spec:DistrictSpec,options:PlanOptions,revision?:Revision):Promise<DistrictCandidate>{
+ const watched=watchSite(source,options.signal)
+ const {ctx,check,evidence}=watched
+ check()
+ const stamp=sourceStamp(ctx.project)
+ if(revision)await verifySite(ctx,revision.previous.evidence,options)
+ check()
  const survey=await surveySite(ctx,spec,options)
  check()
  options.onSurvey?.(survey)
- const network=await planRoads(ctx,spec,survey,options)
+ const review=revision?await revisedNetwork(ctx,spec,survey,revision.previous,revision.edit,options):undefined
+ const assess=(params:DistrictSpec,network:RoadNetwork)=>assemble(watched,params,survey,network,options,revision,review)
+ const result=review?await assess(spec,review.network):await chooseAlignment(ctx,spec,survey,options,assess)
  check()
- const issues=[...survey.issues,...network.issues]
- const roads=network.roads.map(s=>s.road)
+ if(sourceStamp(ctx.project)!==stamp)throw Error('试算期间工程已变化，请重新规划')
+ result.evidence=evidence()
+ if(result.ready)result.reviewKey=reviewKey(ctx.project,result,stamp)
+ return result
+}
+
+async function assemble({ctx,check}:ReturnType<typeof watchSite>,spec:DistrictSpec,survey:Survey,
+ network:RoadNetwork,options:PlanOptions,revision?:Revision,review?:Awaited<ReturnType<typeof revisedNetwork>>):Promise<DistrictCandidate>{
+ check()
+ const issues=[...survey.issues,...network.issues,...(review?.issues??[])]
+ if(review&&revision&&review.issues.some(i=>i.level==='error')){
+  // Show the dependencies in the last coherent layout. This result is not
+  // a replacement for that layout, and cannot be accepted or branched.
+  const prior=structuredClone(revision.previous)
+  const diff=compareDistricts(prior,prior,review.affected)
+  return {...prior,diff,ready:false,reviewKey:undefined,issues,evidence:[]}
+ }
  if(!network.connected&&!issues.some(i=>i.level==='error'))issues.push({level:'error',code:'DISCONNECTED',message:'接点之间没有可用通路，请调整接点或选区'})
- const {lots,placed,shortfall,buildings,issues:findings}=await planLots(ctx,spec,survey,network,options)
+ const plan=review?await reviseLots(ctx,spec,survey,network,review.source,review.allocation,options):
+  await planLots(ctx,spec,survey,network,options)
  check()
- issues.push(...findings)
+ const {lots,placed,shortfall}=plan
+ issues.push(...plan.issues)
  options.onProgress?.('复核工程对象',0,1)
- const staged=stageDistrict(ctx,spec,[...roads,...buildings],issues)
- const points=roads.length?stations(roads[0]):[]
+ const objects=districtObjects(ctx.project,spec,network,plan,issues,!!revision)
+ const staged=await stageBatches(ctx,spec,issues.some(i=>i.level==='error')?[]:objects,issues,options,revision?.previous.ids)
+ check()
+ const construction=inspectConstruction(staged.items,survey,spec,issues,staged.batches)
+ const points=network.roads.length?stations(network.roads[0].road):[]
  const focus=points[Math.floor(points.length/2)]
  const marks=focus?[{...focus,name:'规划街区 · '+spec.seed}]:[]
  options.onProgress?.('复核工程对象',1,1)
  check()
  const access=await checkAccess(ctx,spec,staged.items,issues,options)
  check()
+ if(revision&&review){
+  const pass=new Set(access.buildings.filter(b=>b.status==='pass').map(b=>b.id))
+  for(const id of review.affected)if(ctx.project.objects.some(o=>o.id===id)&&!pass.has(id))
+   issues.push({level:'error',id,code:'LOST_ACCESS',message:'移除道路会让原有建筑失去通路，请恢复道路'})
+ }
  const ready=network.connected&&staged.items.length>0&&!issues.some(i=>i.level==='error')
- return {...staged,spec,marks,network,issues,survey:survey.stats,evidence:evidence(),ready,lots,access,shortfall,placed}
+ const result:DistrictCandidate={...staged,spec,marks,network,issues,survey:survey.stats,evidence:[],
+  ready,lots,access,shortfall,placed,construction}
+ if(revision&&review){
+  result.diff=compareDistricts(revision.previous,result,review.affected)
+  result.lockLotIds=revision.edit.lockLotIds
+  result.lockAreas=revision.edit.lockAreas
+  result.layoutDefaults=revision.previous.layoutDefaults??{gap:revision.previous.spec.gap,seed:revision.previous.spec.seed}
+ }
+ return result
 }

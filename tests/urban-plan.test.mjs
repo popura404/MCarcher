@@ -82,7 +82,9 @@ test('复杂地形的车道栅格在地面接通，在高架标高不可达，�
  const s=complexSite(),ctx=planningContext(s)
  const candidate=await planDistrict(ctx,mainOnly(s))
  assert.ok(candidate.network.connected,JSON.stringify(candidate.issues))
- assert.equal(candidate.evidence.length,120)
+ assert.equal(candidate.survey.chunks,120)
+ assert.equal(candidate.evidence.length,168)
+ assert.equal(candidate.evidence.filter(([x,z])=>x>=-6&&x<=5&&z>=-5&&z<=4).length,120)
  assert.equal(candidate.issues.filter(i=>i.code==='UNKNOWN_CHUNK').length,2)
  const reached=requireConnected([...s.project.objects,...candidate.items],s.area,s.connections)
  assert.ok(reached.has('0,67,0'))
@@ -161,7 +163,7 @@ test('可建设范围缩小后少建原因带有定位，不以重叠补足数�
 
 test('单批预算拦截超过 32 项的整片方案，草稿中没有留下主路',async()=>{
  const s=riverSite(),before=structuredClone(s.project)
- const c=await planDistrict(planningContext(s),input(s))
+ const c=await planDistrict(planningContext(s),input(s),{singleBatch:true})
  assert.deepEqual(c.placed,s.counts)
  assert.ok(c.lots.filter(l=>l.status==='built').length+c.network.roads.length>32)
  assert.equal(c.ready,false)

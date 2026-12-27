@@ -309,6 +309,8 @@ export async function createSession(opts:Options){
     return result
    }
    case 'delete_chunks':return chunks(a,true,signal)
+   case 'interpret_district':return districts.interpret(ctx,a.prompt,a.base,a.districtId,a.reply)
+   case 'replan_district':return districts.revise(ctx,a.districtId,a.edit,checkRevision)
    case 'plan_district':{
     const {revision:_,...params}=a
     return districts.preview(ctx,params,checkRevision)

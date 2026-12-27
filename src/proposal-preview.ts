@@ -11,22 +11,26 @@ export const savedView=(vp:Viewport)=>documentView??vp.view
 
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
  const changes=changed.filter(o=>o.kind!=='prefab'||!o.binding)
  if(!changes.length)throw Error('请先勾选一项改动')
  const footprints=changes.map(o=>o.kind==='building'&&o.assembly?groupBounds(objects,o):bounds(o))
  const extent=itemsBounds(changed)
+ const site=options.site
+ const panorama=!!site&&!vp.world&&(site.maxX-site.minX>=300||site.maxZ-site.minZ>=240)
+ const frame=panorama?{...site,minY:extent.minY,maxY:extent.maxY}:extent
  const initial={view:vp.view,original:vp.original,overlay:vp.overlay,progress:vp.onProgress,world:vp.world}
  const draft:Project={...p,objects}
+ const previous=options.previous?{...p,objects:options.previous}:undefined
  const shell=document.createElement('section')
  const targets=changes.map((o,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(o.name.slice(0,40))+'</option>').join('')
  shell.id='mapPreview'
  const title=options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
  shell.innerHTML='<div class="previewBar"><b>'+title+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
-  '<i class="sep"></i>'+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+
+  '<i class="sep"></i>'+(previous?button('previous','History','上一方案'):'')+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+
   '<div class="previewNote"><b id="previewState"></b><span id="previewKeys"></span><span id="previewLoading"></span></div>'+
   '<label class="previewSlice"><span id="previewHeight">全部高度</span><input id="previewCut" aria-label="预览剖切高度" type="range" step="1"></label>'
  showing=true;documentView=initial.view
@@ -35,7 +39,8 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  const control=(key:string)=>shell.querySelector<HTMLButtonElement>('[data-preview="'+key+'"]')!
  const target=$<HTMLSelectElement>('previewTarget'),slice=$<HTMLInputElement>('previewCut')
  const view=vp.view={...initial.view,angle:.42,pitch:.71,cut:null as number|null}
- let prior=false
+ let prior=false,comparePrior=false
+ const displayed=()=>prior?p:comparePrior&&previous?previous:draft
  vp.original=false
  const point=options.locate
  vp.overlay=g=>{
@@ -55,7 +60,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  }
  // A flat district can safely use the existing wider tile window. Keep the
  // narrower streaming range for linked saves and individual proposals.
- const threeMin=()=>options.district&&!vp.world?Math.max(3,vp.W/448):Math.max(4,vp.W/290)
+ const threeMin=()=>panorama?Math.max(1.6,vp.W/800):options.district&&!vp.world?Math.max(3,vp.W/448):Math.max(4,vp.W/290)
  function mode(kind:'map'|'3d'){
   const d=kind==='3d'&&!!vp.gpu
   view.mode=d?'3d':'map'
@@ -67,11 +72,13 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  function fit(b:Bounds){
   view.x=(b.minX+b.maxX+1)/2;view.z=(b.minZ+b.maxZ+1)/2;view.y=(b.minY+b.maxY)/2
   const width=b.maxX-b.minX+1,depth=b.maxZ-b.minZ+1,height=b.maxY-b.minY+1
-  view.angle=.42;view.pitch=.71
+  const wide=panorama&&b===frame
+  view.angle=wide ? .085 : .42
+  view.pitch=wide ? .84 : .71
   const c=Math.cos(view.angle),s=Math.sin(view.angle)
   const imageWidth=c*width+s*depth
   const imageHeight=Math.sin(view.pitch)*(s*width+c*depth)+Math.cos(view.pitch)*height
-  const k=Math.min((vp.W-144)/(imageWidth+5),(vp.H-210)/(imageHeight+5))
+  const k=Math.min((vp.W-144)/(imageWidth+5),(vp.H-(wide?150:210))/(imageHeight+5))
   const use3D=!!vp.gpu&&k>=threeMin()
   view.zoom=use3D?Math.min(54,k):limit(Math.min(vp.W/(width+12),(vp.H-145)/(depth+12)),1.5,45)
   mode(use3D?'3d':'map')
@@ -90,13 +97,17 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   $('previewHeight').textContent=y===null?'全部高度':'Y ≤ '+y
   if(view.cut===y)return
   view.cut=y
-  vp.update(prior?p:draft,true)
+  vp.update(displayed(),true)
  }
  function compare(){
   control('before').innerHTML=icon(prior?'EyeOff':'Eye')+(prior?(options.style?'试用风格':options.building?'返回草稿':'返回提案'):'查看原设计')
   control('before').classList.toggle('on',prior)
-  $('previewState').textContent=(prior?'原设计':'预览中 · 未应用')+(point?'　定位 '+[point.x,point.y,point.z].join(', '):'')
-  vp.update(prior?p:draft)
+  if(previous){
+   control('previous').classList.toggle('on',comparePrior&&!prior)
+   control('previous').innerHTML=icon('History')+(comparePrior&&!prior?'返回新方案':'上一方案')
+  }
+  $('previewState').textContent=(prior?'原设计':comparePrior?'上一方案 · 未应用':'预览中 · 未应用')+(point?'　定位 '+[point.x,point.y,point.z].join(', '):'')
+  vp.update(displayed())
  }
  function restore(){
   if(!showing)return
@@ -124,7 +135,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  modal.addEventListener('cancel',cancel)
  modal.addEventListener('close',restore)
  modal.addEventListener('keydown',key)
- const focus=()=>fit(footprints[Number(target.value)]||extent)
+ const focus=()=>fit(footprints[Number(target.value)]||frame)
  try{
   vp.resize()
   vp.update(draft,initial.original||initial.view.cut!==null)
@@ -141,6 +152,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   control('3d').disabled=!vp.gpu
   control('3d').onclick=()=>mode('3d')
   control('before').onclick=()=>{prior=!prior;compare()}
+  if(previous)control('previous').onclick=()=>{comparePrior=prior||!comparePrior;prior=false;compare()}
   slice.oninput=()=>setCut(slice.value===slice.max?null:slice.valueAsNumber)
   control('return').focus()
  }catch(e){restore();throw e}

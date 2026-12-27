@@ -1,0 +1,34 @@
+'use strict'
+// Both transports use the same bounded parameter schema. There is no way
+// to supply candidate items, writes or operations through planning requests.
+const obj=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false})
+const int=(minimum,maximum)=>({type:'integer',minimum,maximum})
+const text=maxLength=>({type:'string',minLength:1,maxLength})
+const array=(items,maxItems,minItems=0)=>({type:'array',items,minItems,maxItems})
+const one=(...values)=>({type:'string',enum:values})
+const x=int(-29999983,29999983),z=x,y=int(-2048,2047)
+const box={minX:x,maxX:x,minY:y,maxY:y,minZ:z,maxZ:z}
+const area=obj(box,Object.keys(box))
+const id=text(128)
+const ref=obj({id,revision:int(1,Number.MAX_SAFE_INTEGER)},['id','revision'])
+const position=one('any','west','east','north','south','main')
+const palettes={warehouse:ref,residential:ref,shop:ref}
+const counts=obj({warehouse:int(0,128),residential:int(0,128),shop:int(0,128)})
+const seed=int(0,2147483647),gap=int(1,32),excludedLotIds=array(id,512)
+const parameters={
+ area,connections:array(obj({x,y,z,roadId:id},['x','y','z']),8),counts,
+ seed,mainWidth:int(3,21),branchWidth:int(3,21),sidewalk:int(1,6),
+ spacing:{...int(0,512),description:'Branch spacing in blocks, at least 24, or 0 to disable branches.'},
+ maxSlope:{...int(2,32),description:'Minimum horizontal blocks per one-block rise or fall.'},
+ setback:int(1,14),gap,waterBuffer:int(0,32),noBuild:array(area,64),
+ keepIds:array(id,512),excludedLotIds,
+ zoning:obj({warehouse:position,residential:position,shop:position}),
+ styles:obj({...palettes,road:ref})
+}
+const intent={prompt:text(4096),base:obj(parameters),reply:text(16384)}
+const edit=obj({
+ area,uses:array(one('warehouse','residential','shop'),3,1),
+ lockLotIds:array(id,512),lockAreas:array(area,64),removeRoadIds:array(id,512),
+ rebuildAffected:{type:'boolean'},counts,gap,seed,excludedLotIds,styles:obj(palettes)
+})
+module.exports={parameters,intent,edit,spec:obj(parameters,['area'])}

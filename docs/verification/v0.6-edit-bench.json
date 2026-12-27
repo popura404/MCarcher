@@ -1,0 +1,71 @@
+{
+  "viewport": [
+    1920,
+    1080
+  ],
+  "objects": 20002,
+  "roadPoints": 4097,
+  "openMs": 261,
+  "gestures": [
+    {
+      "kind": "road-map",
+      "received": 110,
+      "eventToFrameMs": {
+        "p50": 3.6,
+        "p95": 4.2,
+        "max": 4.7
+      },
+      "intervalMs": {
+        "p50": 6.2,
+        "p95": 6.5,
+        "max": 18.6
+      },
+      "commitMs": 47.4
+    },
+    {
+      "kind": "building-map",
+      "received": 110,
+      "eventToFrameMs": {
+        "p50": 3.3,
+        "p95": 4,
+        "max": 4.6
+      },
+      "intervalMs": {
+        "p50": 6.2,
+        "p95": 6.6,
+        "max": 19
+      },
+      "commitMs": 38.78
+    },
+    {
+      "kind": "road-3d",
+      "received": 110,
+      "eventToFrameMs": {
+        "p50": 3.5,
+        "p95": 4.2,
+        "max": 5.7
+      },
+      "intervalMs": {
+        "p50": 6.2,
+        "p95": 6.6,
+        "max": 7.3
+      },
+      "commitMs": 47.54
+    },
+    {
+      "kind": "building-3d",
+      "received": 110,
+      "eventToFrameMs": {
+        "p50": 3.3,
+        "p95": 4.2,
+        "max": 19.5
+      },
+      "intervalMs": {
+        "p50": 6.3,
+        "p95": 6.6,
+        "max": 22.1
+      },
+      "commitMs": 39.49
+    }
+  ]
+}

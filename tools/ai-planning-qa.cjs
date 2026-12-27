@@ -1,0 +1,442 @@
+'use strict'
+const fs=require('node:fs/promises')
+const path=require('node:path')
+const assert=require('node:assert/strict')
+const {gzipSync,gunzipSync}=require('node:zlib')
+const {createServer}=require('node:http')
+const {once}=require('node:events')
+
+const prompt='沿河建一片九十年代工业区。仓库靠货运路，工人住宅靠东，沿街放几间商铺。保留旧厂房和河岸绿带，别堵住原来的入口。'
+const sparse='只把东侧住宅改得更疏'
+const plan={mode:'plan',counts:{warehouse:18,residential:10,shop:4},
+ zoning:{warehouse:'west',residential:'east',shop:'main'},style:{id:'industrial-90s',revision:1},
+ roadIds:['west','east'],keepIds:['old-building'],seed:1997}
+const change={mode:'revise',region:'east',uses:['residential'],counts:{residential:7},gap:8}
+const withoutView=({view,...project})=>project
+// Separate planning sessions allocate fresh handles. Match unique names
+// because a partial plan places retained buildings in lot order.
+const geometry=objects=>objects.map(({id,...o})=>o).sort((a,b)=>a.name.localeCompare(b.name))
+const retained=items=>items.filter(o=>o.style!=='residential')
+const key='qa-local-session-only'
+async function mock(){
+ const calls=[]
+ let answer,aborted=false
+ const server=createServer(async(req,res)=>{
+  const chunks=[]
+  for await(const chunk of req)chunks.push(chunk)
+  const body=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  calls.push({body,url:req.url,authorization:req.headers.authorization})
+  if(answer==='wait'){res.on('close',()=>{aborted=true});return}
+  res.writeHead(200,{'Content-Type':'application/json'})
+  res.end(JSON.stringify({choices:[{message:{role:'assistant',content:JSON.stringify(answer)}}]}))
+ })
+ server.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ return {calls,url:'http://127.0.0.1:'+server.address().port+'/v1/chat/completions',
+  answer(data){answer=data},get aborted(){return aborted},
+  async close(){const closing=once(server,'close');server.close();server.closeAllConnections();await closing}
+ }
+}
+
+// Keep the real new-world dialog and the compiler on the exercise path.
+// Only the OS picker returns a generated parent directory.
+async function exportWorld({dir,page,loc,action,choose,shot,closed,project,times}){
+ const {verifyUrbanWorld}=await import('./urban-example.mjs')
+ const parent=await fs.mkdtemp(path.join(dir,'worlds-'))
+ assert.equal(project.objects.length,49)
+ assert.equal(project.world,undefined)
+ assert(await loc('header [data-do=newWorld]').isVisible())
+ await choose(parent)
+ const start=performance.now()
+ await action('newWorld')
+ const dialog=loc('dialog[open]')
+ await loc('dialog[open] [data-field=worldName]').waitFor({timeout:90000})
+ const reviewMs=Math.round(performance.now()-start),review=await dialog.innerText()
+ assert.match(review,/生成独立 MC 存档/)
+ assert.match(review,/Java 版 1\.20\.1/)
+ assert.match(review,/仅使用原版普通方块/)
+ const summary=/共 (\d+) 个施工区块，([\d,.\s]+) 处操作/.exec(review)
+ assert(summary,'桌面端没有返回整片施工统计')
+ for(const [k,v] of Object.entries({worldName:'MCarcher-River-Desktop',x:0,z:4,spawnRadius:0}))
+  await loc('dialog[open] [data-field='+k+']').fill(String(v))
+ await shot('ai-world-review')
+ const submit=performance.now()
+ await action('accept')
+ await loc('dialog[open] .code').waitFor({timeout:90000})
+ const writeMs=Math.round(performance.now()-submit)
+ assert.match(await dialog.innerText(),/已生成 MC 存档/)
+ const folder=await loc('dialog[open] .code').textContent()
+ assert.equal(path.dirname(folder),parent)
+ assert.equal(path.dirname(await fs.realpath(folder)),await fs.realpath(parent))
+ assert((await fs.stat(path.join(folder,'level.dat'))).size>0)
+ const regions=(await fs.readdir(path.join(folder,'region'))).filter(f=>/^r\.-?\d+\.-?\d+\.mca$/.test(f))
+ assert.equal(regions.length,4)
+ await shot('ai-world-done')
+ await loc('dialog[open] .heading [data-do=close]').click()
+ await closed()
+ assert(await loc('header [data-do=newWorld]').isVisible())
+ assert.match(await loc('#worldInfo').innerText(),/平地工程/)
+ const read=performance.now()
+ const verification=await verifyUrbanWorld(project,folder)
+ const readbackMs=Math.round(performance.now()-read)
+ assert.equal(verification.chunks,Number(summary[1]))
+ assert.equal(verification.cells,Number(summary[2].replace(/\D/g,'')))
+ const outcome={tag:'desktop-world',reviewMs,writeMs,readbackMs,regions:regions.length,...verification}
+ times.push(outcome)
+ console.log('Desktop world',outcome,'folder',folder)
+}
+
+async function browse({dir,page,loc,action,force,settle,shot,times}){
+ const mouse=page.mouse
+ const middle=async()=>{
+  const b=await loc('#layer').boundingBox()
+  return [b.x+b.width/2,b.y+b.height/2]
+ }
+ const active=()=>loc('#modes [data-do="3d"].on').waitFor()
+ // Compose a panorama entirely with the view controls. Then expand the
+ // window while keeping the current scale, as one would on a second display.
+ await force(1366,768)
+ await action('pan')
+ await action('3d');await active();await action('north')
+ const [x,y]=await middle()
+ await mouse.move(x,y);await mouse.wheel(0,56);await settle();await active()
+ await mouse.down({button:'right'})
+ await mouse.move(x,y+67,{steps:6});await mouse.up({button:'right'})
+ await mouse.move(x,y)
+ await mouse.down({button:'middle'})
+ await mouse.move(x-12,y+7,{steps:5});await mouse.up({button:'middle'})
+ await action('panels')
+ await force(1920,1080)
+ await settle();await active()
+ await shot('ai-editor-panorama')
+ const {measureEditor}=require('./river-tour-qa.cjs')
+ const {intervalsMs,...outcome}=await measureEditor({page,loc,settle,zooming:true})
+ await fs.writeFile(path.join(dir,'frame-times.json'),JSON.stringify({...outcome,intervalsMs},null,2))
+ times.push(outcome)
+ console.log('Desktop pan, orbit and zoom',outcome)
+ await action('panels')
+}
+
+module.exports=async({a,page,loc,action,choose,settle,shot,set,output,errors,force})=>{
+ const dir=await fs.mkdtemp(path.join(output,'ai-planning-'))
+ const {riverSite}=await import('../tests/fixtures/planning.mjs')
+ const {bundle}=await import('../tests/bundle.mjs')
+ const {serialize,initialView,parseProject}=bundle("export {serialize,initialView,parseProject} from './src/model'")
+ const s=riverSite(),times=[]
+ const source=path.join(dir,'source.mcs')
+ await fs.writeFile(source,gzipSync(serialize(s.project,{...initialView(),mode:'map',zoom:2.4})))
+ const menu=async cmd=>{await action('file');await loc('#menu [data-do='+cmd+']').click()}
+ const saved=()=>page.waitForFunction(()=>!document.title.startsWith('*'))
+ const clean=async()=>{for(const name of ['undo','redo'])assert(await loc('header [data-do='+name+']').isDisabled())}
+ async function open(file){
+  await choose(file);await menu('project')
+  await page.waitForFunction(name=>document.querySelector('#name').textContent===name,s.project.name)
+  await settle();await clean()
+ }
+ async function snapshot(name){
+  const file=path.join(dir,name+'.mcs')
+  await a.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file})},file)
+  await menu('saveAs')
+  for(let i=0;i<200;i++){
+   try{
+    const text=gunzipSync(await fs.readFile(file)).toString('utf8')
+    assert(!text.includes(key))
+    await saved()
+    return JSON.parse(text)
+   }catch(e){if(e.code!=='ENOENT')throw e}
+   await page.waitForTimeout(50)
+  }
+  assert.fail('未保存 '+file)
+ }
+ const click=id=>loc('#'+id).click()
+ const control=k=>loc('#planFields [data-field="'+k+'"]')
+ const applied=()=>loc('#planning[data-state=ready]').waitFor()
+ const closed=()=>loc('dialog[open]').waitFor({state:'hidden'})
+ const close=async()=>{await loc('.planActions [data-do=close]').click();await closed()}
+ const fit=()=>loc('#planFields').evaluate(el=>el.scrollTop=0)
+ async function layout(w,h){
+  await force(w,h)
+  assert.deepEqual(await page.evaluate(()=>{
+   const bad=['#planning','#planFields','#planReview','#dialog','#planTabs','.planActions'].filter(id=>{
+    const el=document.querySelector(id)
+    return el.scrollWidth>el.clientWidth+1
+   })
+   if(document.querySelector('#planningMap').clientHeight<200)bad.push('map')
+   if(document.querySelector('#planRun').getBoundingClientRect().bottom>=innerHeight)bad.push('footer')
+   return bad
+  }),[])
+ }
+ async function selectSite(){
+  await action('map');await action('area')
+  const layer=await loc('#layer').boundingBox(),x=layer.x+layer.width/2,z=layer.y+layer.height/2
+  await page.mouse.move(x-160,z-110);await page.mouse.down()
+  await page.mouse.move(x+175,z+125,{steps:5});await page.mouse.up()
+  for(const [k,n] of Object.entries(s.area))await set(k,n)
+ }
+ async function run(tag,state='ready'){
+  const t=Date.now()
+  await click('planRun')
+  await page.waitForFunction(()=>['ready','blocked','error'].includes(document.querySelector('#planning').dataset.state),null,{timeout:90000})
+  assert.equal(await loc('#planning').getAttribute('data-state'),state,await loc('#planIssues').innerText())
+  const elapsedMs=Date.now()-t,metrics=await loc('#planMetrics').innerText()
+  times.push({tag,elapsedMs,metrics})
+  console.log(tag,elapsedMs+' ms',metrics)
+ }
+ async function preview(tag,previous=false){
+  const t=Date.now()
+  await click('viewProposal')
+  await loc('#mapPreview').waitFor()
+  const n=await page.locator('#previewTarget option').count()-1
+  assert(n>32)
+  await loc('[data-preview="3d"]').click()
+  await settle()
+  times.push({tag:tag+'-3d',objects:n,elapsedMs:Date.now()-t})
+  await shot('ai-'+tag+'-3d')
+  if(previous){
+   await loc('[data-preview=previous]').click()
+   assert.match(await loc('#previewState').innerText(),/上一方案/)
+   await settle()
+   await shot('ai-'+tag+'-previous')
+   await loc('[data-preview=previous]').click()
+  }
+  await page.keyboard.press('q')
+  assert.match(await loc('#previewState').innerText(),/原设计/)
+  await settle()
+  await shot('ai-'+tag+'-before')
+  await page.keyboard.press('q')
+  await loc('[data-preview=return]').click()
+  return n
+ }
+ const mockAI=await mock()
+ async function remote(value,valid=true){
+  mockAI.answer(value)
+  if(await loc('#planEndpoint').isHidden())await click('planService')
+  await click('planAsk')
+  await loc('#planAnswer').waitFor()
+  if(valid)await loc('#planFill').waitFor()
+  else assert(await loc('#planFill').isHidden())
+ }
+ try{
+  await open(source)
+  const before=await snapshot('before')
+  await action('planDistrict')
+  await loc('#planPrompt').fill(prompt);await click('planLocal')
+  assert.match(await loc('#planUnderstanding').innerText(),/范围|框选/)
+  assert(await loc('#planFill').isHidden())
+  await close();await clean()
+  await selectSite()
+  await menu('ai')
+  for(const [field,v] of Object.entries({url:mockAI.url,model:'urban-test-local',key,prompt}))await set(field,v,'#dialog')
+  await loc('#toast').waitFor({state:'hidden'})
+  await shot('ai-entry')
+  await action('aiDistrict')
+  assert.equal(await loc('#planPrompt').inputValue(),prompt)
+  assert.equal(mockAI.calls.length,0)
+  await click('planLocal')
+  const local=await loc('#planUnderstanding').innerText()
+  assert.match(local,/本地理解/)
+  assert.match(local,/仓库 18.*住宅 10.*商铺 4/)
+  assert.equal(await control('warehouse').inputValue(),'6')
+  assert(await loc('#planRun').isDisabled())
+  assert.equal(mockAI.calls.length,0)
+  await layout(1020,670)
+  await shot('ai-understanding-narrow')
+  await layout(1366,768)
+  await click('planDismiss')
+  await click('planService')
+  assert.equal(await control('planUrl').inputValue(),mockAI.url)
+  assert.equal(await control('planModel').inputValue(),'urban-test-local')
+  assert.equal(await control('planKey').inputValue(),'')
+  await shot('ai-disclosure')
+  await remote({mode:'clarify',questions:['请补充指定保留区域']},false)
+  assert.match(await loc('#planUnderstanding').innerText(),/请补充指定保留区域/)
+  await click('planDismiss')
+  await remote({mode:'plan',operations:[{type:'road.add',points:[]}]},false)
+  assert.equal(await control('warehouse').inputValue(),'6')
+  await click('planDismiss')
+  mockAI.answer('wait')
+  await click('planService');await click('planAsk')
+  for(let i=0;i<100&&mockAI.calls.length<3;i++)await page.waitForTimeout(25)
+  assert.equal(mockAI.calls.length,3)
+  await click('planAskStop')
+  for(let i=0;i<100&&!mockAI.aborted;i++)await page.waitForTimeout(25)
+  assert(mockAI.aborted,'取消后回环请求必须中止')
+  await remote(plan)
+  const model=await loc('#planUnderstanding').innerText()
+  assert.equal(model.replace('模型建议','本地理解'),local)
+  await layout(1920,1080)
+  await shot('ai-understanding')
+  await click('planFill')
+  for(const [k,n] of Object.entries(plan.counts)){
+   assert.equal(await control(k).inputValue(),String(n))
+   assert.equal(await control('planZone.'+k).inputValue(),plan.zoning[k])
+  }
+  for(const k of [...Object.keys(plan.counts),'road'])assert.equal(await control('planStyle.'+k).inputValue(),plan.style.id)
+  assert.equal(await control('connection0X').inputValue(),String(s.connections[0].x))
+  assert.match(await loc('#planKept').innerText(),/旧厂房/)
+  // A suggested plan never runs on its own. Exercise editable controls.
+  await set('warehouse',17,'#planFields');await set('warehouse',18,'#planFields')
+  await control('planZone.shop').selectOption('any');await control('planZone.shop').selectOption('main')
+  await loc('#planTheme').selectOption('residential-00s')
+  assert.equal(await control('planStyle.road').inputValue(),'residential-00s')
+  await loc('#planTheme').selectOption('industrial-90s')
+  assert.equal(await loc('#planning').getAttribute('data-state'),'draft')
+  await shot('ai-parameters')
+  await fit()
+  await run('full')
+  await shot('ai-roads')
+  await click('planNext');await shot('ai-lots')
+  await click('planNext')
+  assert.match(await loc('#planCounts').innerText(),/仓库 18\/18.*住宅 10\/10.*商铺 4\/4/)
+  assert.match(await loc('#planDescription').innerText(),/33\/33 处入口可达/)
+  assert.match(await loc('#planMetrics').innerText(),/[2-9] 批/)
+  assert.equal(await page.locator('[data-status=built]').count(),32)
+  await shot('ai-district')
+  await loc('#planReport>summary').click()
+  assert.match(await loc('#planReportBody').innerText(),/已读.*水面 [1-9]/)
+  assert.match(await loc('#planReportBody').innerText(),/第 2 批/)
+  await shot('ai-audit')
+  await loc('#planReport>summary').click()
+  const count=await preview('district')
+  assert(await loc('header [data-do=undo]').isDisabled())
+  await click('confirmPlan');await closed();await settle()
+  const full=await snapshot('accepted')
+  assert.equal(full.objects.length,before.objects.length+count)
+  assert.deepEqual(full.objects.slice(0,before.objects.length),before.objects)
+  assert.deepEqual(full.zones,before.zones)
+  assert.equal(full.marks.length,1)
+  const additions=full.objects.slice(before.objects.length)
+  assert.equal(new Set(full.objects.map(o=>o.id)).size,full.objects.length)
+  assert(additions.every(o=>!o.locked&&!o.hidden&&!o.binding))
+  assert(additions.filter(o=>o.kind==='road').every(o=>o.material==='minecraft:gray_concrete'))
+  assert(additions.filter(o=>o.kind==='building').every(o=>o.wall==='minecraft:bricks'))
+  const homes=(p,kind)=>p.objects.slice(before.objects.length).filter(o=>o.style===kind)
+  assert.equal(homes(full,'warehouse').length,18)
+  assert(homes(full,'warehouse').every(o=>o.x<0))
+  assert(homes(full,'residential').every(o=>o.x>=0))
+  await action('undo')
+  assert(await loc('header [data-do=undo]').isDisabled())
+  assert.deepEqual(withoutView(await snapshot('undone')),withoutView(before))
+  await action('redo')
+  assert.deepEqual(withoutView(await snapshot('redone')),withoutView(full))
+  await open(path.join(dir,'accepted.mcs'))
+  assert.deepEqual(withoutView(await snapshot('reopened')),withoutView(full))
+  await set('name','货运主路 · 独立编辑')
+  const edited=await snapshot('edited')
+  assert.equal(edited.objects[before.objects.length].name,'货运主路 · 独立编辑')
+  await action('undo')
+  assert.deepEqual(withoutView(await snapshot('restored')),withoutView(full))
+
+  // Start a fresh, offline plan. A blocked revision must not discard it.
+  await open(source);await selectSite()
+  await loc('#inspector [data-do=planDistrict]').click()
+  await loc('#planPrompt').fill(prompt);await click('planLocal');await click('planFill')
+  await page.evaluate(()=>{
+   document.querySelector('#planRun').click()
+   document.querySelector('#planStop').click()
+  })
+  await clean()
+  assert.equal(await loc('#planning').getAttribute('data-state'),'draft')
+  await run('offline')
+  await loc('#planPrompt').fill(sparse);await click('planLocal');await click('planFill')
+  assert.equal(await loc('#planning').getAttribute('data-mode'),'local')
+  assert.equal(await control('editRegion').inputValue(),'east')
+  await click('planPrevious');await applied()
+  await click('planWhole')
+  await click('planAdjust')
+  const dependency=await page.evaluate(()=>{
+   const branches=new Set(Array.from(document.querySelectorAll('#planningMap [data-role=branch]'),e=>e.dataset.road))
+   return Array.from(document.querySelectorAll('#planningMap [data-status=built]'),e=>e.dataset.street).find(id=>branches.has(id))
+  })
+  assert(dependency,'缺少被建筑依赖的支路')
+  await loc('#editRoad').selectOption(dependency);await click('removeNewRoad')
+  await run('remove-road','blocked')
+  assert.match(await loc('#planIssues').innerText(),/依赖拟移除道路/)
+  assert.match(await loc('#planMetrics').innerText(),/受影响 [1-9]/)
+  assert(await loc('#confirmPlan').isDisabled())
+  await clean();await shot('ai-blocked')
+  await click('planPrevious');await applied()
+  const shop=loc('#planningMap [data-use=shop]')
+  await shop.click();await click('lockLot')
+  assert(await loc('#confirmPlan').isDisabled())
+  assert.equal(await page.locator('[data-locked]').count(),1)
+  await loc('[data-lock-use=warehouse]').click()
+  assert.equal(await page.locator('[data-locked]').count(),19)
+  await click('drawLock')
+  const [a1,b1]=await page.evaluate(()=>{
+   const t=document.querySelector('#planningMap').getScreenCTM()
+   return [[-218,-92],[-4,139]].map(([x,z])=>{
+    const p=new DOMPoint(x,z).matrixTransform(t)
+    return [p.x,p.y]
+   })
+  })
+  await page.mouse.move(...a1);await page.mouse.down();await page.mouse.move(...b1,{steps:7});await page.mouse.up()
+  assert.match(await loc('#lockStats').innerText(),/19 块地.*1 片范围/)
+  await shot('ai-locks')
+  await fit();await loc('#planPrompt').fill(sparse);await click('planLocal')
+  const localChange=await loc('#planUnderstanding').innerText()
+  assert.match(localChange,/住宅 10 → 7.*楼距 3 → 8/)
+  await click('planDismiss')
+  await remote(change)
+  assert.equal((await loc('#planUnderstanding').innerText()).replace('模型建议','本地理解'),localChange)
+  await shot('ai-sparse-intention')
+  await click('planFill')
+  assert.equal(await control('editCount.residential').inputValue(),'7')
+  assert.equal(await control('editGap').inputValue(),'8')
+  assert.equal(await control('editRegion').inputValue(),'east')
+  assert(await control('editCount.warehouse').isDisabled())
+  await run('sparse')
+  assert.equal(await control('editRegion').inputValue(),'east')
+  assert(await control('editCount.warehouse').isDisabled())
+  assert.match(await loc('#planMetrics').innerText(),/住宅 10 → 7.*楼距 3 → 8.*可达 33 → 30/)
+  assert.match(await loc('#planDescription').innerText(),/30\/30 处入口可达/)
+  assert.equal(await page.locator('[data-locked]').count(),19)
+  await layout(1020,670);await shot('ai-sparse-narrow')
+  await layout(1920,1080);await shot('ai-sparse')
+  await loc('#planReport>summary').click()
+  await shot('ai-sparse-diff')
+  await loc('#planReport>summary').click()
+  await preview('sparse',true)
+  await click('confirmPlan');await closed();await settle()
+  const result=await snapshot('sparse')
+  assert.deepEqual(result.zones,before.zones)
+  assert.deepEqual(result.objects.slice(0,before.objects.length),before.objects)
+  assert.deepEqual(geometry(result.objects.filter(o=>o.kind==='road')),geometry(full.objects.filter(o=>o.kind==='road')))
+  assert.equal(new Set(result.objects.map(o=>o.name)).size,result.objects.length)
+  assert.deepEqual(geometry(retained(result.objects)),geometry(retained(full.objects)))
+  assert.equal(homes(result,'residential').length,7)
+  await action('undo')
+  assert(await loc('header [data-do=undo]').isDisabled())
+  assert.deepEqual(withoutView(await snapshot('sparse-undone')),withoutView(before))
+  await action('redo')
+  assert.deepEqual(withoutView(await snapshot('sparse-redone')),withoutView(result))
+  await open(path.join(dir,'sparse.mcs'))
+  assert.deepEqual(withoutView(await snapshot('sparse-reopened')),withoutView(result))
+  assert.equal(mockAI.calls.length,5)
+  for(const {body,url,authorization} of mockAI.calls){
+   assert.equal(body.model,'urban-test-local')
+   assert.equal(url,'/v1/chat/completions')
+   assert.equal(authorization,'Bearer '+key)
+   const text=body.messages[1].content
+   assert(!text.includes(key)&&!text.includes(dir))
+   assert(!/"(objects|heights|floorPlans|patches|catalog)"/.test(text))
+   for(const id of ['industrial-90s','west','east','old-building'])assert(text.includes(id))
+  }
+  const accepted=path.join(dir,'accepted.mcs'),bytes=await fs.readFile(accepted)
+  const project=parseProject(gunzipSync(bytes).toString('utf8'))
+  await open(accepted)
+  assert.deepEqual(withoutView(await snapshot('desktop-before-export')),withoutView(full))
+  await exportWorld({dir,page,loc,action,choose,shot,closed,project,times})
+  await clean()
+  await browse({dir,page,loc,action,force,settle,shot,times})
+  await clean()
+  const browsed=await snapshot('desktop-browsed')
+  assert.equal(browsed.view.mode,'3d')
+  assert.notEqual(browsed.view.x,full.view.x)
+  assert.deepEqual(withoutView(browsed),withoutView(full))
+  assert.deepEqual(await fs.readFile(accepted),bytes)
+  await fs.writeFile(path.join(dir,'timings.json'),JSON.stringify(times,null,2))
+  assert.deepEqual(errors,[])
+  console.log('AI planning QA passed. Snapshots:',dir)
+ }finally{await mockAI.close()}
+}

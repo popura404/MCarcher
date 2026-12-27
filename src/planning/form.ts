@@ -2,7 +2,8 @@ import {$,escapeHtml as esc} from '../api'
 import {center,hit,limit,type Bounds,type Point} from '../model'
 import {field,get,icon,number,pair} from '../ui'
 import {districtSpec,DISTRICT_DEFAULTS,DEFAULT_COUNTS} from '../urban/spec'
-import type {Connection} from '../urban/types'
+import type {Connection,DistrictSpec} from '../urban/types'
+import type {planChoices} from './choices'
 import type {Viewport} from '../viewport'
 import {pinName,planningMap} from './map'
 import {preservation,preserveFields} from './preserve'
@@ -22,10 +23,11 @@ function region(b:Bounds){
 export function siteBounds(vp:Viewport,selection:Bounds|undefined,p:Point):Bounds{
  return selection??{minX:p.x-112,maxX:p.x+111,minZ:p.z-96,maxZ:p.z+95,minY:vp.world?.minY??-64,maxY:vp.world?.maxY??319}
 }
-export function planFields(area:Bounds){
+export function planFields(area:Bounds,choices:string){
  return `<div class="planGroup">
   <div class="planRow"><b>规划范围</b><span id="planExtents">${dimensions(area)}</span><button id="planHeight" type="button">使用全高</button></div>
   <div id="planRegion">${region(area)}</div><p id="planHeightHint" class="warn" hidden>当前高度范围较窄，建议使用全高。</p>
+  <button id="planUseBounds" type="button" class="bordered" hidden>使用此范围理解需求</button>
  </div>
  <div class="planGroup">
   <div class="planRow"><b>接入道路</b><button id="autoConnection" type="button">自动选点</button><button id="addConnection" type="button">${icon('Plus')}添加接点</button></div>
@@ -36,7 +38,7 @@ export function planFields(area:Bounds){
   <div class="planRow"><b>建筑目标</b><span>单位 · 栋</span><button type="button" id="planOnlyRoads">仅规划路网</button></div>
   ${pair(field('仓库',number('warehouse',DEFAULT_COUNTS.warehouse,0,128),true),field('住宅',number('residential',DEFAULT_COUNTS.residential,0,128),true),field('商铺',number('shop',DEFAULT_COUNTS.shop,0,128),true))}
   ${pair(setting('setback','临街退距',1,14),setting('gap','楼间距',1,32))}
- </div>
+ </div>${choices}
  <div class="planGroup">
   <div class="planRow"><b>道路参数</b><span>单位 · 格</span></div>
   ${pair(setting('mainWidth','主干路宽',3,21),setting('branchWidth','支路宽',3,21))}
@@ -45,8 +47,13 @@ export function planFields(area:Bounds){
   ${field('随机种子',number('seed',DISTRICT_DEFAULTS.seed,0,2147483647))}
  </div>${preserveFields}`
 }
-export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof planningMap>,invalidate:()=>void){
+export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof planningMap>,invalidate:()=>void,
+ palette:ReturnType<typeof planChoices>,hasArea:boolean){
  const preserve=preservation(vp.project,map,invalidate)
+ palette.init()
+ const confirm=$('planUseBounds')
+ confirm.hidden=hasArea
+ confirm.onclick=()=>{confirm.hidden=true;invalidate()}
  const points:Connection[]=[],options:{label:string,p:Connection}[]=[]
  const list=$('planConnections'),add=$<HTMLButtonElement>('addConnection')
  function freePoint(x:number,z:number):Connection{
@@ -106,6 +113,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
   return {minX:num('minX'),maxX:num('maxX'),minY:num('minY'),maxY:num('maxY'),minZ:num('minZ'),maxZ:num('maxZ')}
  }
  function updateBox(){
+  confirm.hidden=true
   invalidate()
   try{refresh(districtSpec(vp.project,{area:readBox()}).area)}
   catch{$('planExtents').textContent='请检查范围'}
@@ -143,16 +151,15 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    map.pins(points)
   }
  }
- $('planFields').oninput=e=>{if((e.target as HTMLElement).id!=='planKeepObject')invalidate()}
+ $('planFull').oninput=e=>{if((e.target as HTMLElement).id!=='planKeepObject')invalidate()}
  $('planRegion').onchange=updateBox
+ $('planRegion').oninput=()=>{confirm.hidden=true}
  $('planHeight').onclick=()=>{
   get('minY').value=String(vp.world?.minY??-64)
   get('maxY').value=String(vp.world?.maxY??319);updateBox()
  }
  refresh(area)
- return {
-  move,block:preserve.block,
-  read(excludedLotIds:string[]){
+ function read(excludedLotIds:string[]){
    const connections=points.map(({roadId},i)=>{
     const [x,y,z]=axes.map(a=>num('connection'+i+a))
     return {x,y,z,...(roadId?{roadId}:{})}
@@ -160,8 +167,27 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    return districtSpec(vp.project,{
     area:readBox(),connections,counts:{warehouse:num('warehouse'),residential:num('residential'),shop:num('shop')},
     ...Object.fromEntries(Object.keys(DISTRICT_DEFAULTS).map(k=>[k,num(k)])),
-    ...preserve.read(),excludedLotIds
+    ...palette.read(),...preserve.read(),excludedLotIds
    })
+ }
+ return {
+  move,read,block:preserve.block,
+  base(excludedLotIds:string[]){
+   const spec:Partial<DistrictSpec>=read(excludedLotIds)
+   if(!manual)delete spec.connections
+   if(!confirm.hidden)delete spec.area
+   return spec
+  },
+  write(spec:DistrictSpec){
+   confirm.hidden=true
+   for(const [k,v] of Object.entries(spec.area))get(k).value=String(v)
+   for(const k of Object.keys(DISTRICT_DEFAULTS) as (keyof typeof DISTRICT_DEFAULTS)[])get(k).value=String(spec[k])
+   for(const [k,v] of Object.entries(spec.counts))get(k).value=String(v)
+   palette.write(spec)
+   manual=true
+   points.splice(0,points.length,...spec.connections.map(p=>({...p})))
+   refresh(spec.area)
+   preserve.write(spec.noBuild,spec.keepIds)
   }
  }
 }

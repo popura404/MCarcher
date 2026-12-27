@@ -57,6 +57,13 @@ export function preservation(project:Project,map:ReturnType<typeof planningMap>,
   }else if(b.dataset.remove){kept.splice(Number(b.dataset.remove),1);invalidate();display()}
  }
  return {
+  write(boxes:Bounds[],ids:string[]){
+   areas.splice(0,areas.length,...boxes)
+   const selected=new Set(ids)
+   kept.splice(0,kept.length,...project.objects.filter(o=>selected.has(o.id)))
+   map.noBuild(areas)
+   display()
+  },
   refresh(area:Bounds,local:Item[]){
    items=local.filter(o=>!o.locked&&!(o.kind==='prefab'&&o.binding))
    const zones=project.zones.filter(z=>touches(z,area)).length,locked=local.filter(o=>o.locked).length

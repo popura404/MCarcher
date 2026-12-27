@@ -10,6 +10,10 @@ import {SPOTLIGHT} from './skills'
 import {isPreset} from './skill-presets'
 import {availableSkills,resetSharedSkills,sharingCounts} from './skill-ui'
 import {reviewProposal} from './proposal-ui'
+import {showPlanning} from './planning/panel'
+import {interpretDistrict} from './urban/intent'
+import {districtSpec} from './urban/spec'
+import type {DistrictSpec} from './urban/types'
 import {isPreviewing} from './proposal-preview'
 import {checkRoadLesson} from './road-lesson'
 import {readAgentBlocks,readAgentSurface} from './agent-sample'
@@ -19,7 +23,10 @@ import type {Viewport} from './viewport'
 
 interface State {p:Project;selected:string;version:number;area?:Bounds;busy:boolean}
 type TicketReport=Report&{districtAudit?:Awaited<ReturnType<typeof entryReview>>}
-type Ticket={proposalId:string,title:string,revision:string,status:'pending'|'accepted'|'partial'|'declined'|'stale',text:string,report:TicketReport,acceptedIds?:string[],candidate?:ReturnType<typeof proposal>}
+type Ticket={proposalId:string,title:string,revision:string,status:'pending'|'accepted'|'partial'|'declined'|'stale',
+ text:string,acceptedIds?:string[],candidate?:ReturnType<typeof proposal>}&(
+ {type:'design',report:TicketReport}|{type:'district',spec:DistrictSpec,summary:string})
+const contained=(a:Bounds,b:Bounds)=>a.minX>=b.minX&&a.maxX<=b.maxX&&a.minZ>=b.minZ&&a.maxZ<=b.maxZ&&a.minY>=b.minY&&a.maxY<=b.maxY
 const formats={command:'Codex · PowerShell',config:'Codex · TOML',json:'其他客户端 · JSON'}
 type Settings=Record<keyof typeof formats,string>
 const hints:Settings={
@@ -79,7 +86,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
  async function handle(name:string,a:Args,sid:string,signal:AbortSignal){
   const {p,area,selected,busy}=state(),v=camera(),rev=revision()
   const inspecting=isPreviewing()
-  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','inspect_district','validate_design','submit_design'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
+  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','inspect_district','validate_design','submit_design','interpret_district','submit_district'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
   const checkCurrent=()=>{signal.throwIfAborted();if(sid!==session||rev!==revision())throw Error(stale)}
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
@@ -127,6 +134,29 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    checkCurrent()
    return skillInfo(name,a,docs,isPreset,shareHint)
   }
+  if(name==='interpret_district'||name==='submit_district'){
+   if(a.revision!==rev||sid!==session||p!==vp.project)throw Error(stale)
+   if(name==='interpret_district'){
+    const input={...a.base,area:a.base?.area??area}
+    if(area&&!contained(input.area,area))throw Error('规划范围超出编辑器当前选区')
+    return interpretDistrict(p,a.prompt,input,undefined,a.reply)
+   }
+   if(busy||submitting||vp.original||p.world&&!world)throw Error('请先返回可编辑的工程并检查存档连接')
+   const spec=districtSpec(p,a.spec)
+   if(area&&!contained(spec.area,area))throw Error('规划范围超出编辑器当前选区')
+   const title=cleanName(a.title.trim())
+   if(!title)throw Error('请填写街区提案名称')
+   const text=JSON.stringify(spec),waiting=current()
+   const prev=waiting.find(t=>t.type==='district'&&t.text===text)
+   if(prev)return receipt(prev)
+   if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
+   const {warehouse,residential,shop}=spec.counts
+   const summary='街区规划 · 仓库 '+warehouse+' · 住宅 '+residential+' · 商铺 '+shop+' · 种子 '+spec.seed
+   const ticket:Ticket={type:'district',proposalId:crypto.randomUUID(),revision:rev,status:'pending',title,text,spec,summary}
+   checkCurrent()
+   queueTicket(ticket)
+   return receipt(ticket)
+  }
   if(name==='validate_design'||name==='submit_design'){
    if(sid!==session||a.revision!==rev)throw Error(stale)
    if(vp.original)throw Error('请切回设计视图后再试算提案')
@@ -141,8 +171,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     if(!title)throw Error('请填写提案名称')
     const waiting=current()
     if(name==='submit_design'){
-     const prev=waiting.find(t=>t.text===text)
-     if(prev)return {...receipt(prev),report:prev.report}
+     const prev=waiting.find(t=>t.type==='design'&&t.text===text)
+     if(prev?.type==='design')return {...receipt(prev),report:prev.report}
      if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
     }
     const source=docs.find(d=>d.name===a.exercise)
@@ -168,12 +198,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     }
     if(name==='validate_design')return report
     if(!report.valid)throw Error(report.issues.join('，'))
-    const ticket:Ticket={proposalId:crypto.randomUUID(),title,revision:rev,status:'pending',text,report,candidate}
-    records.push(ticket)
-    if(records.length>20)records.splice(records.findIndex(t=>t.status!=='pending'),1)
-    indicator()
-    if(modal.open&&$('agentPanel'))renderQueue()
-    else toast('收到 MCP 提案 · '+title+'　点击左侧「复核 MCP 提案」查看',false,6000)
+    const ticket:Ticket={type:'design',proposalId:crypto.randomUUID(),title,revision:rev,status:'pending',text,report,candidate}
+    queueTicket(ticket)
     return {...receipt(ticket),report}
    }finally{submitting=false}
   }
@@ -193,9 +219,29 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   }finally{tasks.delete(id)}
  },id=>tasks.get(id)?.abort())
 
+ function queueTicket(ticket:Ticket){
+  records.push(ticket)
+  if(records.length>20)records.splice(records.findIndex(t=>t.status!=='pending'),1)
+  indicator()
+  if(modal.open&&$('agentPanel'))renderQueue()
+  else toast('收到 MCP 提案 · '+ticket.title+'　点击左侧「复核 MCP 提案」查看',false,6000)
+ }
  function review(ticket:Ticket){
   if(!current().includes(ticket))throw Error(stale)
   const {p,area}=state()
+  if(ticket.type==='district'){
+   const live=()=>current().includes(ticket)&&state().p===p&&!state().busy
+   showPlanning(vp,area,center(ticket.spec.area),live,(next,id,extent)=>{
+    if(!live())throw Error(stale)
+    if(area&&!contained(extent,area))throw Error('街区超出原选区，请重新调整范围')
+    const accepted=changedItems(p.objects,next.objects).map(o=>o.id)
+    submit(next,id,'MCP 街区 · '+ticket.title)
+    ticket.status='accepted'
+    ticket.acceptedIds=accepted
+    indicator()
+   },ticket)
+   return
+  }
   reviewProposal(vp,ticket.text,p,area,async(chosen,input)=>{
    if(!current().includes(ticket)||state().p!==p)throw Error(stale)
    if(input!==ticket.text){
@@ -218,8 +264,9 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   if(!queue)return
   const entries=current()
   queue.innerHTML=entries.length?'<h3>待复核　'+entries.length+' / 3</h3>'+entries.map(t=>
-   '<div class="agentItem"><div><strong>'+esc(t.title)+'</strong><small>'+t.report.operations.length+' 项设计 · 预计写入 '+t.report.generatedWrites.toLocaleString('zh-CN')+' 次'+
-   (t.report.warnings.length?' · 有交叠需检查':'')+(t.report.districtAudit?.errors?' · '+t.report.districtAudit.errors+' 处入口异常':'')+
+   '<div class="agentItem"><div><strong>'+esc(t.title)+'</strong><small>'+(t.type==='district'?esc(t.summary):
+   t.report.operations.length+' 项设计 · 预计写入 '+t.report.generatedWrites.toLocaleString('zh-CN')+' 次'+
+   (t.report.warnings.length?' · 有交叠需检查':'')+(t.report.districtAudit?.errors?' · '+t.report.districtAudit.errors+' 处入口异常':''))+
    '</small></div>'+button('decline-'+t.proposalId,'拒绝')+button('review-'+t.proposalId,'查看提案','primary','Eye')+'</div>'
   ).join(''):'<p>暂无待审提案。Agent 可用 read_map 读取设计格式，试算后用 submit_design 提交。</p>'
  }

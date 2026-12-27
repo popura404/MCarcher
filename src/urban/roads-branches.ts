@@ -10,7 +10,7 @@ type Choice={first:Point,last:Point,join:Point,score:number,stops:Stop[]}
 /** Lay out the cross streets on the long axis of the trunk. A slot may
  * slide within its own interval when a grade break or an obstacle prevents
  * the target alignment. Very short arms do not create usable frontage. */
-export async function branches(site:RoadSite,network:RoadNetwork,options:PlanOptions,idFor:(i:number)=>string){
+export async function branches(site:RoadSite,network:RoadNetwork,options:PlanOptions,idFor:(i:number)=>string,bias=0){
  const {branchWidth,mainWidth,sidewalk,area}=site.spec
  const {roads,issues}=network,trunk=stations(roads[0].road)
  const first=trunk[0],last=trunk.at(-1)!
@@ -102,6 +102,9 @@ export async function branches(site:RoadSite,network:RoadNetwork,options:PlanOpt
   await site.pause()
   const ideal=Math.round((lo+hi+(2*i-slots+1)*spacing)/2)
   const shift=Math.min(24,Math.floor(spacing/3))
+  // Alternative alignments still respect the original slot, road width
+  // and spacing constraints. Only the preferred position changes.
+  const preferred=ideal+bias*Math.floor(shift*.75)
   const from=Math.max(ideal-shift,lo+margin,previous+separation)
   const to=Math.min(ideal+shift,hi-margin)
   const choices:Choice[]=[]
@@ -113,7 +116,7 @@ export async function branches(site:RoadSite,network:RoadNetwork,options:PlanOpt
    const stops:Stop[]=[]
    const a=arm(p,-1,stops),b=arm(p,1,stops)
    if(a.end===b.end){failed??=stops[0];continue}
-   const score=a.reach+b.reach-Math.abs(k-ideal)*2
+   const score=a.reach+b.reach-Math.abs(k-preferred)*2
    choices.push({first:a.end,last:b.end,join:p,score,stops})
   }
   choices.sort((a,b)=>b.score-a.score)
@@ -124,7 +127,7 @@ export async function branches(site:RoadSite,network:RoadNetwork,options:PlanOpt
     occupied.push(new Map(stations(road).map(p=>[v(p),p])))
     previous=u(c.join)
     if(previous!==ideal)issues.push({level:'info',code:'BRANCH_SHIFT',id:road.id,point:c.join,
-     message:road.name+' 为避开障碍或适配坡度，沿主路平移 '+Math.abs(previous-ideal)+' 格'})
+     message:road.name+' 为避开障碍或调整临街空间，沿主路平移 '+Math.abs(previous-ideal)+' 格'})
     break
    }catch(e){
     if(!(e instanceof RoadFailure))throw e

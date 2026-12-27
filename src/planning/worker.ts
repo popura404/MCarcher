@@ -4,7 +4,8 @@ import {key} from '../model'
 import {SceneIndex} from '../spatial'
 import {verifySite} from '../urban/evidence'
 import {previewStyle} from '../styles/preview'
-import {planDistrict} from '../urban/plan'
+import {planDistrict,replanDistrict} from '../urban/plan'
+import type {PlanOptions} from '../urban/types'
 import type {Batch,Request,Response,Start} from './protocol'
 
 const send=(message:Response)=>postMessage(message)
@@ -45,10 +46,10 @@ async function plan({project,world,op}:Start){
   send({kind:'style',preview:await previewStyle(ctx,op.request,{onProgress})})
   return
  }
- const candidate=await planDistrict(ctx,op.spec,{
+ const options:PlanOptions={
   onProgress,
   onSurvey(survey){
-   const {minX,minZ,maxX,maxZ}=op.spec.area
+   const {minX,minZ,maxX,maxZ}=(op.kind==='plan'?op.spec:op.previous.spec).area
    const mask=new Uint8Array((maxX-minX+1)*(maxZ-minZ+1))
    let i=0
    for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++){
@@ -57,7 +58,8 @@ async function plan({project,world,op}:Start){
    }
    send({kind:'survey',mask})
   }
- })
+ }
+ const candidate=op.kind==='plan'?await planDistrict(ctx,op.spec,options):await replanDistrict(ctx,op.previous,op.edit,options)
  send({kind:'result',candidate})
 }
 self.onmessage=({data}:MessageEvent<Request>)=>{

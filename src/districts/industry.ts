@@ -51,7 +51,7 @@ function weaving(a:Layer,trim:string){
  a.box(-24,10,0,24,10,0,slab)
 }
 
-function chimney(l:Layer){
+export function chimney(l:Layer){
  for(let y=1;y<=51;y++){
   const r=y<6?4:y<19?3:2
   const state=y>32&&y%8<4?white:'bricks'
@@ -68,7 +68,7 @@ function chimney(l:Layer){
  }
 }
 
-function waterTower(l:Layer){
+export function waterTower(l:Layer){
  for(const x of [-3,3])for(const z of [-3,3])l.post(x,z,1,19,'stone_bricks')
  for(let i=4;i<=18;i+=6)l.outline(-3,-3,3,3,i,grey)
  for(let i=0;i<10;i++){
@@ -154,7 +154,7 @@ export function mill(){
  return s
 }
 
-function van(a:Layer,color:string){
+export function van(a:Layer,color:string){
  for(const z of [1,6])a.box(-1,1,z,1,1,z,'black_concrete')
  a.box(-1,2,0,1,5,5,white)
  a.box(-1,2,6,1,4,7,color)

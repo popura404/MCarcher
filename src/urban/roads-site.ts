@@ -13,7 +13,7 @@ export class RoadFailure extends Error{
  }
 }
 type Deck={id:string,y:number,bottom:number,top:number,lane:boolean,keep:boolean}
-export const clearance=3,maxEarthwork=2
+export const clearance=3,maxEarthwork=2,supportLayers=2
 
 /** Keep all decks in each column to distinguish the street under a bridge. */
 export async function roadSite(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,options:PlanOptions){

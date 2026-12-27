@@ -21,7 +21,10 @@ test('底图复核使用原区块完整明细，同时间戳的单方块修改�
  const watched=watchSite(ctx)
  await surveySite(watched.ctx,spec)
  const evidence=watched.evidence()
- assert.equal(evidence.length,120)
+ assert.equal(evidence.length,168)
+ const coordinates=new Set(evidence.map(([x,z])=>[x,z].join()))
+ for(let z=-6;z<=5;z++)for(let x=-7;x<=6;x++)assert.ok(coordinates.has([x,z].join()),'证据遗漏 '+[x,z])
+ assert.equal(evidence.filter(([x,z])=>x>=-6&&x<=5&&z>=-5&&z<=4).length,120)
  await verifySite(ctx,evidence)
  const read=ctx.readChunks
  ctx.readChunks=async(coords,detail)=>{

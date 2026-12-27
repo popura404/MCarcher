@@ -1,0 +1,42 @@
+import type {Project} from '../model'
+
+/** Synchronous change detector for the immutable editor snapshot and its
+ * worker clone. The host also enforces its revision and re-reads Anvil chunks.
+ * Process large numeric buffers directly, without copying height maps or
+ * millions of template coordinates into the candidate sent back to the UI. */
+export function sourceStamp(project:Project){
+ let a=2166136261,b=5381
+ function numbers(list:Uint16Array|number[]){
+  a=Math.imul(a^list.length,16777619)
+  for(let i=0;i<list.length;i++){
+   a=Math.imul(a^list[i],16777619)
+   b=Math.imul(b,33)+list[i]|0
+  }
+ }
+ function value(data:unknown){
+  const s=JSON.stringify(data)
+  a=Math.imul(a^s.length,16777619)
+  for(let i=0;i<s.length;i++){
+   const code=s.charCodeAt(i)
+   a=Math.imul(a^code,16777619)
+   b=Math.imul(b,33)+code|0
+  }
+ }
+ const {format,world,ground,zones,objects,patches,stylePresets,catalog}=project
+ value([format,world,ground,zones,stylePresets,objects.length,patches.length,catalog?.blocks.length])
+ for(const o of objects){
+  if(o.kind==='terrain'){
+   const {heights,...rest}=o
+   value(rest);numbers(heights)
+  }else if(o.kind==='prefab'){
+   const {template,...rest}=o,{blocks,...details}=template
+   value([rest,details]);numbers(blocks)
+  }else value(o)
+ }
+ for(const {palette,ids,status,changes} of patches){
+  value([palette,ids,status,changes.length])
+  for(const row of changes)numbers(row)
+ }
+ for(const block of catalog?.blocks??[])value(block)
+ return (a>>>0).toString(16)+'-'+(b>>>0).toString(16)
+}

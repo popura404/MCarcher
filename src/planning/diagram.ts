@@ -67,7 +67,7 @@ export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected=''){
   const visible=stage==='lots'||drawn||selected===l.id
   const label=room&&visible?'<text x="'+x+'" y="'+z+'" text-anchor="middle" dominant-baseline="middle" fill="'+(drawn?'#181d22':'#e2eff9')+'" font-size="'+11/k+'" font-weight="600">'+text+'</text>':''
   const path=drawn&&selected===l.id?route(c,drawn.id,k):''
-  return '<g data-lot="'+esc(l.id)+'" data-status="'+l.status+'"><title>'+esc(lotLabel(i)+' · '+frontage[l.front]+'向 · '+l.width+' × '+l.depth+' · '+(l.reason??(l.use?uses[l.use]:'空地')))+'</title>'+
+  return '<g data-lot="'+esc(l.id)+'" data-status="'+l.status+'" data-street="'+esc(l.roadId)+'" data-use="'+(l.use??'')+'"><title>'+esc(lotLabel(i)+' · '+frontage[l.front]+'向 · '+l.width+' × '+l.depth+' · '+(l.reason??(l.use?uses[l.use]:'空地')))+'</title>'+
    '<rect '+boxSize(b)+' opacity="'+(visible||vacant?1:.3)+'" fill="'+color+'" fill-opacity="'+(drawn?'.94':'.27')+'" stroke="'+(selected===l.id?'#fff':color)+'" stroke-width="'+(selected===l.id?2.5:1)+'" vector-effect="non-scaling-stroke"'+(vacant?' stroke-dasharray="3 3"':'')+'/>'+
    (vacant?'<rect '+boxSize(b)+' fill="url(#planKeep)"/>':'')+label+
    (path||(!vacant&&(stage==='lots'||drawn)?entrance(l,k):''))+'</g>'

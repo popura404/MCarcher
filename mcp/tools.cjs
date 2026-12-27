@@ -1,4 +1,5 @@
 'use strict'
+const district=require('./district-schema.cjs')
 const int=(minimum,maximum)=>({type:'integer',minimum,maximum})
 const str=maxLength=>({type:'string',minLength:1,maxLength})
 const one=(...values)=>({type:'string',enum:values})
@@ -73,15 +74,15 @@ const tools=[
  tool('list_objects','Page visible objects by kind or name. IDs are stable across saves.',{query,offset,limit,kind:one('road','building','prefab','terrain')}),
  tool('read_object','Read editable properties. Pages road points, prefab palettes or floor overrides.',{id,offset,limit:int(1,512)},['id']),
  tool('inspect_building','Audit a building. Supply zero-based level for ASCII plan, doors, stairs and furniture.',{id,level:int(0,47)},['id']),
- tool('plan_district','Preview one editable neighborhood in a private draft. Existing objects and protection zones are preserved. Omit connections for automatic alignment. Use local lot IDs in excludedLotIds to replan. Returns districtId without applying anything.',{
-  revision,area,connections:{...array(obj({x,y,z,roadId:id},['x','y','z']),8),minItems:0},
-  counts:obj({warehouse:int(0,128),residential:int(0,128),shop:int(0,128)}),
-  seed:int(0,2147483647),mainWidth:int(3,21),branchWidth:int(3,21),sidewalk:int(1,6),
-  spacing:{...int(0,512),description:'Branch spacing in blocks, at least 24, or 0 to disable branches.'},
-  maxSlope:{...int(2,32),description:'Minimum horizontal blocks per one-block rise or fall.'},
-  setback:int(1,14),gap:int(1,32),waterBuffer:int(0,32),noBuild:{...array(area,64),minItems:0},
-  keepIds:{...array(id,512),minItems:0},excludedLotIds:{...array(id,512),minItems:0}
+ tool('interpret_district','Resolve a neighborhood request against base.area or a previous districtId. Optional reply is a model parameter suggestion as JSON text. Review questions, summary and spec/edit with the user before planning. No network call or changes.',{
+  revision,...district.intent,districtId:str(64)
+ },['revision','prompt']),
+ tool('plan_district','Preview one editable neighborhood in a private draft. Existing objects and protections are preserved. Omit connections for automatic alignment. Use list_styles for palette references. Inspect all batches, access and issues before confirmation.',{
+  revision,...district.parameters
  },['revision','area']),
+ tool('replan_district','Make a new private candidate from a ready districtId. Use local lot and road IDs, total counts for the selected uses, and optional area. Affected entrances block street removal until explicitly reassigned. Retain locks by omitting them. No draft changes.',{
+  revision,districtId:str(64),edit:district.edit
+ },['revision','districtId','edit']),
  tool('apply_district','After explicit user confirmation, recheck the world and apply the exact reviewed neighborhood in one undoable change. Does not save or export.',{
   revision,districtId:str(64),confirm:{...bool,enum:[true]}
  },['revision','districtId','confirm'],true),
@@ -107,7 +108,8 @@ const tools=[
   x,y,z,min:y,max:y,sea:y,water:bool,invert:bool,flipX:bool,flipZ:bool,width:int(1,65536),depth:int(1,65536),sampling:one('nearest','linear'),material:str(256)
  },['revision','kind','path'],true),
  tool('export_design','Create a NEW world (automatically batched), Forge patch .json or .schem. Preview patches with dryRun and keep the same revision, area and object group. Include both ends of moves. On previewStale, preview again and review before writing. verify checks applied patch history after refresh. Save .mcs after patch/verify. Never writes into existing worlds.',{
-  revision,format:one('world','patch','schem','verify'),path,dryRun:bool,area,id,name:str(128)
+  revision,format:one('world','patch','schem','verify'),path,dryRun:bool,area,id,name:str(128),
+  spawn:{...obj({x,z},['x','z']),description:'Optional preferred X/Z in a new flat world only. The exporter checks the landing.'}
  },['revision','format'],true)
 ]
 module.exports={tools}

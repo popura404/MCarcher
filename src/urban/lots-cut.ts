@@ -14,6 +14,13 @@ export interface Parcel {
 const MIN=11,DEPTH=21
 const feet=({x,y,z}:Point)=>({x,y:y+1,z})
 
+export function approach(r:Row,start:number,width:number,setback:number,doors:Set<number>){
+ const mid=start+Math.floor(width/2)
+ let door=mid
+ for(const u of doors)if(!doors.has(door)||Math.abs(u-mid)<Math.abs(door-mid))door=u
+ return {entry:feet(onRow(r,door,setback+1)),sidewalk:feet(onRow(r,door,0))}
+}
+
 /** Allocate corners and setbacks once, before deciding the use of any lot.
  * Excluded parcels still own their space so retrying never fills the same
  * hole with a building facing the cross street. */
@@ -33,13 +40,11 @@ export async function cutLots(ctx:SamplingContext,spec:DistrictSpec,network:Road
   const base=span(onRow(r,start,setback+1),onRow(r,start+width-1,setback+depth))
   base.maxY=ceiling
   const id='lot-'+r.front[0]+'-'+base.minX+'-'+base.minZ+'-'+r.y
-  const doors=new Set<number>(),mid=start+Math.floor(width/2)
+  const doors=new Set<number>()
   for(let u=start;u<start+width;u++)if(grid.open(onRow(r,u,0),r.roadId))doors.add(u)
   if(!doors.size)reason??='临街入口被路灯或保留对象阻挡'
-  let door=mid
-  for(const u of doors)if(!doors.has(door)||Math.abs(u-mid)<Math.abs(door-mid))door=u
   const lot:DistrictLot={id,roadId:r.roadId,front:r.front,bounds:base,width,depth,y:r.y,
-   entry:feet(onRow(r,door,setback+1)),sidewalk:feet(onRow(r,door,0)),status:'available'}
+   ...approach(r,start,width,setback,doors),status:'available'}
   if(reason){
    skip(reason,onRow(r,start,0))
    if(remnants.length<128&&width>=3&&depth>=3)remnants.push({...lot,status:'blocked',reason})

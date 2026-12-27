@@ -617,7 +617,9 @@ vp.overlay=(g)=>{
   if(o.kind==='road')line(o.points.map(screen),'#72aeff',false,Math.max(2,o.width*a.zoom))
   else rect(bounds(o),'#b2cee2','#98bfdb55')
  }
- for(const z of p.zones)rect(z,'#ff9a96','#f5756f25',true)
+ // Full-height protection starts at the world floor. In perspective its
+ // outline must sit on the working plane, not 128 blocks below the street.
+ for(const z of p.zones)rect(z,'#ff9a96','#f5756f25',true,limit(a.cut??(vp.world?a.y:p.ground),z.minY,z.maxY))
  const o=drag?.ghost||current()
  if(o&&!o.hidden&&tool==='select'){
   if(o.kind==='road'){
@@ -1047,7 +1049,8 @@ function rememberAI(){
  ai={url:val('url'),model:val('model'),key:val('key'),prompt:val('prompt')}
 }
 function assist(){
- dialog('AI 设计助手','<p>可直接粘贴外部 AI 返回的 JSON。导出的摘要包含工程对象、位置和操作格式，不含存档文件。</p>'+pair(b('summary','FileOutput','导出 AI 摘要'),b('plan','FolderInput','导入提案'))+b('aiExample','Warehouse','试用原创仓库提案 · 无需联网')+
+ dialog('AI 设计助手','<p>可直接粘贴外部 AI 返回的 JSON。导出的摘要包含工程对象、位置和操作格式，不含存档文件。</p>'+pair(b('summary','FileOutput','导出 AI 摘要'),b('plan','FolderInput','导入提案'))+pair(b('aiExample','Warehouse','试用原创仓库提案 · 无需联网'),b('aiDistrict','Route','智能街区规划'))+
+ '<p>街区规划会带入下方指令，可先离线理解，再调整参数。</p>'+
  '<div id="assistantSkills">'+btn('manageSkills','BookOpen','管理 Skill','','bordered')+'<span id="assistantStatus"></span></div><hr>'+field('模型接口',input('url',ai.url),true)+pair(field('模型名',input('model',ai.model),true),field('密钥 · 仅本次会话',input('key',ai.key,'password'),true))+
  '<p>“请求模型”会发送指令、工程摘要和引用的 Skill 指南，练习 JSON 不会附带发送。兼容 Chat Completions 接口。</p>'+
  '<label class="row">'+check('elevation',false)+'摘要中加入已加载的地表高度采样（最多 9 × 9）</label>'+
@@ -1182,13 +1185,14 @@ async function act(command:string){
    if(drag||draft.length)throw Error('请先完成当前绘制，再管理工程风格')
    return showStyles(vp,()=>({project:p,selection:area,id:selected,version}),commit)
   }
-  case 'planDistrict':{
+  case 'aiDistrict':case 'planDistrict':{
    if(drag||draft.length)throw Error('请先完成当前绘制，再规划街区')
+   if(cmd==='aiDistrict')rememberAI()
    const revision=version,selection=area
    return showPlanning(vp,selection,centerPoint(),()=>revision===version&&selection===area,(next,id,extent)=>{
     commit(next,'规划街区',id)
     tab='objects';node=0;vp.focus(extent);switchTool('select')
-   })
+   },undefined,ai,cmd==='aiDistrict')
   }
   case 'inspectDistrict':{
    if(!o&&!area)return

@@ -177,7 +177,7 @@ export function streetId(ctx:SamplingContext,prefix:string,index:number){
  return out
 }
 
-export async function planRoads(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,options:PlanOptions={}):Promise<RoadNetwork>{
+export async function planRoads(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,options:PlanOptions={},variant:0|1|2=0):Promise<RoadNetwork>{
  const network:RoadNetwork={roads:[],issues:[],joins:[],deadEnds:[],connected:false}
  const {roads,issues}=network
  const progress=(done:number)=>options.onProgress?.('规划主干路',done,Math.max(1,spec.connections.length-1))
@@ -193,7 +193,7 @@ export async function planRoads(ctx:SamplingContext,spec:DistrictSpec,survey:Sur
   async function route(a:Point,b:Point){
    const id=streetId(ctx,'main',roads.length)
    const road=blankRoad(site,id,'主干路 '+(roads.length+1),spec.mainWidth,a,b)
-   const result=await align(site,road)
+   const result=await align(site,road,true,roads.length?0:variant)
    const {grade,detour}=result
    if(detour)issues.push({level:'info',code:'ROAD_DETOUR',message:road.name+' 已绕行，原因是'+detour,
     point:result.obstacle,id})
@@ -231,7 +231,7 @@ export async function planRoads(ctx:SamplingContext,spec:DistrictSpec,survey:Sur
    rest.splice(rest.indexOf(from),1)
    progress(anchors.length-rest.length-1);site.check()
   }
-  if(spec.spacing)await branches(site,network,options,n=>streetId(ctx,'branch',n))
+  if(spec.spacing)await branches(site,network,options,n=>streetId(ctx,'branch',n),variant===2?-1:variant)
   finishNetwork(site,network,anchors)
   site.check()
   return network

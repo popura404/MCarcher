@@ -2,7 +2,7 @@ import {generate,makeRoad,roadPath,type Emit} from '../../engine/index.ts'
 import {detour} from '../detour'
 import {bounds,hit,type Point,type Road} from '../model'
 import {analyzeRoad} from '../profile'
-import {clearance,maxEarthwork,RoadFailure,type RoadSite} from './roads-site'
+import {clearance,maxEarthwork,supportLayers,RoadFailure,type RoadSite} from './roads-site'
 
 export const distance=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.z-q.z)
 export const same=(p:Point,q:Point)=>p.x===q.x&&p.y===q.y&&p.z===q.z
@@ -88,13 +88,15 @@ function inspect(site:RoadSite,base:Road,points:Point[]){
    p.x<=area.minX+road.width||p.x>=area.maxX-road.width||p.z<=area.minZ+road.width||p.z>=area.maxZ-road.width)??points[0])
  if(b.maxY>site.high)road.lamps=false
  let fill=0,allowance=Infinity,cost=0,limit=points[0]
+ let solidDepth=Infinity,shallow=limit
  let writes=0
  const emit:Emit=()=>{
   if(++writes>1_250_000)throw new RoadFailure('ROAD_BUDGET','单条道路超过试算写入上限，请缩小范围',points[0])
  }
  emit.roadSurface=({x,y,z})=>{
-  const why=site.reason(x,z),ground=site.survey.at(x,z).y
+  const why=site.reason(x,z),{y:ground,supportY}=site.survey.at(x,z)
   if(why||ground===null)throw new RoadFailure('ROAD_BLOCKED',why??'地形未知',{x,y,z})
+  if(supportY===undefined)throw new RoadFailure('ROAD_FOOTING','路基下方支撑未知',{x,y,z})
   if(y<site.low||y+clearance>site.high)
    throw new RoadFailure('ROAD_EDGE','道路净空超出选区高度',{x,y,z})
   const prior=site.draftY(x,z)
@@ -104,6 +106,10 @@ function inspect(site:RoadSite,base:Road,points:Point[]){
   if(Math.abs(height)>maxEarthwork)
    throw new RoadFailure('ROAD_GRADE','路面全宽挖填超过 '+maxEarthwork+' 格',{x,y,z})
   fill=Math.max(fill,height)
+  if(y-supportY-supportLayers<solidDepth){
+   solidDepth=y-supportY-supportLayers
+   shallow={x,y,z}
+  }
   cost+=Math.abs(height)
   let available=y-site.low
   for(const deck of site.layers(x,z)){
@@ -119,6 +125,7 @@ function inspect(site:RoadSite,base:Road,points:Point[]){
   if(available<allowance){allowance=available;limit={x,y,z}}
  }
  generate([road],emit)
+ if(fill>solidDepth)throw new RoadFailure('ROAD_FOOTING','路基下有空洞、液体或非自然方块，连续支撑不足',shallow)
  if(fill>allowance)throw new RoadFailure('ROAD_FOOTING','路基超出选区或占用下层道路净空',limit)
  road.foundation=fill
  let skew=0
@@ -179,7 +186,7 @@ async function gridRoute(site:RoadSite,road:Road,avoid?:Point){
  return line.reverse()
 }
 
-export async function align(site:RoadSite,base:Road,allowDetour=true){
+export async function align(site:RoadSite,base:Road,allowDetour=true,rank=0){
  const [a,b]=base.points
  if(!distance(a,b))throw new RoadFailure('ROAD_LEVEL','不同标高的重叠接点不能直接相连',b)
  for(const p of [a,b]){
@@ -222,12 +229,12 @@ export async function align(site:RoadSite,base:Road,allowDetour=true){
    }
   }
   if(!choices.length){
-   const line=await gridRoute(site,base,first.code==='ROAD_GRADE'||first.code==='ROAD_LEVEL'?first.point:undefined)
+   const line=await gridRoute(site,base,['ROAD_GRADE','ROAD_LEVEL','ROAD_FOOTING'].includes(first.code)?first.point:undefined)
    if(line)await attempt(line)
   }
  }
  if(!choices.length)throw first??new RoadFailure('ROAD_BLOCKED','未找到可用的接入路线',a)
  choices.sort((a,b)=>a.score-b.score)
- const {road,grade:peak}=choices[0]
+ const {road,grade:peak}=choices[rank]??choices[0]
  return {road,grade:peak,detour:first?.message,obstacle:first?.point}
 }

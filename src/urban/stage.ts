@@ -1,15 +1,22 @@
 import type {SamplingContext} from '../agent-sample'
-import {reviewPlan} from '../agent-plan'
-import {checkedEdit} from '../assembly'
+import {MAX_TRIAL_WRITES,reviewPlan,TrialWriteLimit} from '../agent-plan'
+import {assertRoot,checkedEdit} from '../assembly'
 import {cost} from '../design-limits'
+import {districtCandidate} from '../district-candidate'
 import {bounds,uid,type Item,type Project} from '../model'
 import {MAX_OPS,MAX_POINTS} from '../planner'
 import {MAX_CELLS} from '../structure'
-import type {DistrictCandidate,DistrictSpec,PlanBatch,PlanIssue} from './types'
+import {districtSpec} from './spec'
+import {sourceStamp} from './snapshot'
+import type {DistrictCandidate,DistrictSpec,PlanBatch,PlanIssue,PlanOptions} from './types'
+
+class GroupLimit extends Error{}
+type Staged=Pick<DistrictCandidate,'items'|'ids'|'batches'>
+const empty=():Staged=>({ids:{},items:[],batches:[]})
 
 /** Review normal editor objects in a private draft with the same expansion,
  * range, material and write limits as a manually submitted design. */
-export function stageDistrict(ctx:SamplingContext,spec:DistrictSpec,raw:Item[],issues:PlanIssue[]){
+export function stageDistrict(ctx:SamplingContext,spec:DistrictSpec,raw:Item[],issues:PlanIssue[],reuse:Record<string,string>={}):Staged{
  const ids:Record<string,string>={},items:Item[]=[],batches:PlanBatch[]=[]
  const {project,world}=ctx
  const taken=new Set(project.objects.map(o=>o.id))
@@ -21,13 +28,18 @@ export function stageDistrict(ctx:SamplingContext,spec:DistrictSpec,raw:Item[],i
  if(!raw.length)return {ids,items,batches}
  const budget={cells:0,volume:0,writes:0},draft={...project,objects:project.objects.slice()}
  for(const local of raw){
-  if(Object.hasOwn(ids,local.id))throw Error('候选对象编号重复 '+local.id)
+  assertRoot(local)
+  if(Object.hasOwn(ids,local.id)||local.id==='__proto__')throw Error('候选对象编号重复 '+local.id)
   if(local.kind==='road'&&local.points.length>MAX_POINTS)throw Error('道路超过 512 个路点，请缩小选区')
-  let id=uid()
-  while(taken.has(id))id=uid()
+  const stable=Object.hasOwn(reuse,local.id)
+  let id=stable?reuse[local.id]:uid()
+  if(!stable)while(taken.has(id))id=uid()
   ids[local.id]=id
-  const members=checkedEdit(draft,{...local,id},undefined,spec.area,budget)
-  if(items.length+members.length>MAX_OPS)throw Error('联动展开后超过 32 项，请减少建筑或缩小范围')
+  const part={cells:0,volume:0,writes:0}
+  const members=checkedEdit(draft,{...local,id},undefined,spec.area,part)
+  if(items.length+members.length>MAX_OPS)throw new GroupLimit('联动展开后超过 32 项，请减少建筑或缩小范围')
+  for(const k of ['cells','volume','writes'] as const)
+   if((budget[k]+=part[k])>MAX_CELLS)throw new GroupLimit('联动展开后单批预计超过 100 万格')
   for(const o of members){
    const b=bounds(o)
    if(b.minY<(world?.minY??-64)||b.maxY>(world?.maxY??319))throw Error(o.name+' 超出世界高度，请调整区域')
@@ -48,6 +60,73 @@ export function stageDistrict(ctx:SamplingContext,spec:DistrictSpec,raw:Item[],i
  return {ids,items,batches}
 }
 
+/** Accumulate validated batches only in this private scene. Revisions reuse
+ * identifiers of the same street/parcel. Never expose a partially valid
+ * prefix, even when an abort arrives between the last two batches. */
+export async function stageBatches(ctx:SamplingContext,spec:DistrictSpec,raw:Item[],issues:PlanIssue[],
+ options:PlanOptions={},reuse:Record<string,string>={}):Promise<Staged>{
+ const {signal,onProgress}=options
+ signal?.throwIfAborted()
+ if(options.singleBatch)return stageDistrict(ctx,spec,raw,issues,reuse)
+ const roots=raw.slice().sort((a,b)=>Number(b.kind==='road')-Number(a.kind==='road'))
+ const out=empty(),seen=new Set<string>()
+ const groups:Item[][]=[]
+ let current:Item[]=[],count=0,estimate=0
+ for(const item of roots){
+  if(seen.has(item.id))throw Error('候选对象编号重复 '+item.id)
+  seen.add(item.id)
+  const n=1+(item.kind==='building'&&item.assembly?Object.keys(item.assembly.slots).length:0)
+  const size=cost(item)
+  if(current.length&&(count+n>MAX_OPS||estimate+size>MAX_CELLS)){
+   groups.push(current)
+   current=[];count=0;estimate=0
+  }
+  current.push(item);count+=n;estimate+=size
+ }
+ if(current.length)groups.push(current)
+ let scene=ctx
+ for(let i=0;i<groups.length;){
+  onProgress?.('分批复核',i,groups.length)
+  if(i)await new Promise<void>(done=>setTimeout(done,0))
+  signal?.throwIfAborted()
+  const local:PlanIssue[]=[],group=groups[i]
+  let trial:Staged
+  try{
+   trial=stageDistrict(scene,spec,group,local,reuse)
+  }catch(e){
+   if(e instanceof GroupLimit||e instanceof TrialWriteLimit){
+    if(group.length>1){
+     // Split at roots only. No dependent fixture crosses this boundary.
+     const mid=group.length>>1
+     groups.splice(i,1,group.slice(0,mid),group.slice(mid))
+     continue
+    }
+   }
+   signal?.throwIfAborted()
+   local.push({code:'BATCH_FAILED',level:'error',message:e instanceof Error?e.message:'批次试算失败'})
+   trial=empty()
+  }
+  const failed=local.some(o=>o.level==='error')
+  for(const issue of local)issues.push(failed?{...issue,message:'第 '+(i+1)+' 批 · '+issue.message}:issue)
+  if(failed)return empty()
+  Object.assign(out.ids,trial.ids)
+  out.items.push(...trial.items)
+  out.batches.push(...trial.batches)
+  scene=districtCandidate(ctx,[...ctx.project.objects,...out.items])
+  i++
+ }
+ if(groups.length)onProgress?.('分批复核',groups.length,groups.length)
+ signal?.throwIfAborted()
+ return out
+}
+
+// Both hosts check the session version and the source chunks. Also compare
+// the reviewed values after transferring a structured clone from the worker.
+export function reviewKey(project:Project,c:DistrictCandidate,stamp=sourceStamp(project)){
+ return JSON.stringify([stamp,c.layoutDefaults,c.spec,c.network,c.lots,c.items,c.ids,c.batches,c.marks,
+  c.lockLotIds,c.lockAreas,c.evidence,c.issues,c.access,c.construction,c.placed,c.shortfall,c.alternatives])
+}
+
 // Callers bind candidates to an editor session/revision and verify the linked
 // world immediately before this synchronous all-or-nothing publication.
 export function districtProject(project:Project,candidate:DistrictCandidate):Project{
@@ -57,5 +136,11 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
   if(ids.has(item.id))throw Error('工程中已有同编号对象，请重新规划')
   ids.add(item.id)
  }
+ districtSpec(project,candidate.spec)
+ if(candidate.reviewKey!==reviewKey(project,candidate))throw Error('工程或规划内容已变化，请重新试算街区')
+ const reviewed=candidate.batches.flatMap(b=>b.ids)
+ if(reviewed.length!==candidate.items.length||candidate.items.some((o,i)=>o.id!==reviewed[i])||
+    candidate.batches.some(b=>!b.ids.length||b.ids.length>MAX_OPS||b.estimated>MAX_CELLS||b.writes>MAX_TRIAL_WRITES))
+  throw Error('街区批次与复核结果不一致，请重新规划')
  return {...project,objects:[...project.objects,...candidate.items],marks:[...project.marks,...candidate.marks]}
 }

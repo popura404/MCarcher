@@ -14,6 +14,7 @@ export const mapControls=`
    <pattern id="planKeep" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M -1 1 L 1 -1 M 0 5 L 5 0 M 4 6 L 6 4" stroke="#ff9987" stroke-width=".4" opacity=".62"/></pattern>
   </defs>
   <g data-layer="base"></g><g data-layer="proposal"></g><g data-layer="pins"></g>
+  <g data-layer="revision" pointer-events="none"></g>
   <g data-layer="guides" pointer-events="none"></g>
  </svg>
  <div class="planZoom">
@@ -37,12 +38,17 @@ interface Actions {
  pick(id:string):void
  block(b:Bounds):void
 }
+interface Adjustments {area?:Bounds,locks:Bounds[],lotIds:Set<string>,removed:Set<string>}
+const outline=(b:Bounds,color:string,solid=false)=>
+ '<rect '+size(b)+' fill="'+color+'" fill-opacity=".06" stroke="'+color+'" stroke-width="2" '+
+ (solid?'':'stroke-dasharray="6 4" ')+'vector-effect="non-scaling-stroke"/>'
 export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
  const svg=host.querySelector<SVGSVGElement>('#planningMap')!
- const [base,proposal,pins,guides]=svg.querySelectorAll<SVGGElement>('[data-layer]')
+ const [base,proposal,pins,revision,guides]=svg.querySelectorAll<SVGGElement>('[data-layer]')
  const scaleBar=host.querySelector<HTMLElement>('.planScale')!
  let area:Bounds,points:Connection[]=[],local:Item[]=[]
  let exclusions:Bounds[]=[],drawing=false,mask=''
+ let adjustment:Adjustments|undefined,drawColor=''
  let candidate:DistrictCandidate|undefined,stage:Stage='roads',selected=''
  let w=0,h=0,x=0,z=0,k=1,min=1
  const X=(client:number)=>x+(client-svg.getBoundingClientRect().left-w/2)/k
@@ -64,6 +70,22 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
  function drawProposal(){
   proposal.innerHTML=candidate?candidate.network.roads.map(s=>roadLine(s.road,s.role)).join('')+
    junctions(candidate,k)+lotLayer(candidate,stage,k,selected):''
+  drawChanges()
+ }
+ function drawChanges(){
+  const c=candidate,a=adjustment
+  revision.replaceChildren()
+  if(!c)return
+  for(const o of proposal.querySelectorAll<SVGGElement>('[data-road]'))o.classList.toggle('removeRoad',!!a?.removed.has(o.dataset.road!))
+  const locked=a?.lotIds??new Set(c.lockLotIds)
+  const boxes=a?.locks??c.lockAreas??[]
+  const affected=new Set(c.diff?.affected)
+  revision.innerHTML=(a?.area?'<g data-adjust="area">'+outline(a.area,'#94c8ff')+'</g>':'')+
+   boxes.map(b=>'<g data-adjust="lock">'+outline(b,'#f8cf6a')+'</g>').join('')+
+   c.lots.map(l=>{
+    if(l.buildingId&&affected.has(c.ids[l.buildingId]))return outline(l.bounds,'#ff806f',true)
+    return locked.has(l.id)?'<g data-locked="'+esc(l.id)+'">'+outline(l.bounds,'#f8cf6a',true)+'</g>':''
+   }).join('')
  }
  function paint(){
   view()
@@ -112,7 +134,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   const target=e.target as Element,pin=target.closest<SVGGElement>('[data-pin]')
   const key=target.closest<SVGGElement>('[data-road],[data-lot]')?.dataset
   const object=key?.lot??(key?.role!=='old'?key?.road:undefined)
-  drag={id:e.pointerId,i:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,start:drawing?worldPoint(e,area.minY):undefined}
+  drag={id:e.pointerId,i:adjustment?-1:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,start:drawing?worldPoint(e,area.minY):undefined}
   guides.replaceChildren()
   svg.setPointerCapture(e.pointerId)
  }
@@ -120,7 +142,8 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   if(!drag||drag.id!==e.pointerId)return
   const {i}=drag
   if(drag.start){
-   guides.innerHTML=exclusionBox(span(drag.start,worldPoint(e,area.maxY)),'禁建')
+   const b=span(drag.start,worldPoint(e,area.maxY))
+   guides.innerHTML=drawColor?outline(b,drawColor):exclusionBox(b,'禁建')
    return
   }
   if(i<0){x=drag.x-(e.clientX-drag.u)/k;z=drag.z-(e.clientY-drag.v)/k;view();return}
@@ -153,7 +176,9 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
    guides.innerHTML='<circle cx="'+x+'" cy="'+z+'" r="'+16/k+'" fill="none" stroke="#ffdc8e" stroke-width="2.5" vector-effect="non-scaling-stroke"/>'
   },
   pins(p:Connection[]){points=p;drawPins()},
-  blockMode(enabled:boolean){
+  adjust(values?:Adjustments){adjustment=values;drawChanges()},
+  blockMode(enabled:boolean,color=''){
+   drawColor=color
    drawing=enabled;svg.classList.toggle('drawing',enabled);guides.replaceChildren()
   },
   noBuild(b:Bounds[]){exclusions=b;paint()},

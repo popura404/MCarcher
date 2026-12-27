@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-MCarcher 独立服务提供 [32 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
+MCarcher 独立服务提供 [34 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)的 18 个工具连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
 
 ## 连接与状态
 
@@ -112,6 +112,42 @@ MCarcher 独立服务提供 [32 个 MCP 工具](../mcp/tools.cjs)，支持在进
 - 返回的 `districtId` 绑定当前工程和本次试算结果。对象的 `objectId` 可供 `inspect_district` 使用，传入 `revision`、`districtId`、`ids` 和 `includePath: true` 核对主入口到人行道的通路。地块和道路的局部编号只用于本次规划关系。查看 `issues`、`access`、`shortfall` 和 `ready` 后再决定是否接受。
 - 放弃时调用 `cancel_district` 并提供 `revision`、`districtId`。接受时调用 `apply_district`，除上述两个参数外还必须明确传入 `confirm: true`。每个会话仅暂存最近 4 个街区候选，版本变化或重启即失效。普通设计的 `planId` 不可混用。
 - 确认时重读参与分析的原始区块，数据变化则重新试算。整片只产生一条撤销记录。用 `manage_design` 的 `undo` 或 `redo` 回退或恢复，`save_project` 另行保存。对关联世界仍需独立预检、导出施工包及游戏内确认。
+
+## 自然语言与局部重算
+
+复制[合成河岸工程](examples/v0.6-site.mcs)到 MCP 工作区，打开后读取 `studio_status` 的工程版本。每一步均使用当前版本。可先通过 `interpret_district` 查看中文理解结果。
+
+```json
+{
+  "revision": "当前工程版本",
+  "prompt": "沿河建一片九十年代工业区。仓库靠货运路，工人住宅靠东，沿街放几间商铺。保留旧厂房和河岸绿带，别堵住原来的入口。",
+  "base": {"area":{"minX":-224,"maxX":223,"minY":-64,"maxY":319,"minZ":-144,"maxZ":143}}
+}
+```
+
+1. 检查 `questions` 和 `summary`。有待补问题时不会返回 `spec`。独立服务默认在本地解析中文，也可用 `reply` 传入由客户端取得的模型 JSON 字符串。仅接收[声明的参数](../src/urban/intent-reply.ts)，模型不能提供节点坐标、方块列表或工程命令。
+2. 将 `spec` 中的字段与 `revision` 并列传入 `plan_district`。`zoning` 为每种用途指定 `west`、`east`、`north`、`south`、`main` 或 `any`。前四项要求整块地在相应半区，`main` 优先临主路。`styles` 按 `road`、`warehouse`、`residential`、`shop` 引用 `{"id":"industrial-90s","revision":1}` 这样的预设。使用 `list_styles` 获取当前可用版本。手填完整参数可省略理解步骤。
+3. 检查 `ready`、`roads`、`lots`、`access`、`shortfall`、`issues`、`construction` 和 `batches`。有备选路网时 `alternatives` 列出通行、目标缺额、可用地块面积及全宽挖填量。`selected` 标出采用的路网。`issues` 最多返回 128 条，优先返回错误，`issueCount` 为总数。
+4. 在已通过的候选上调用 `interpret_district`，传 `revision`、`districtId` 和 `prompt: "只把东侧住宅改得更疏"`，此时省略 `base`。核对返回的 `edit` 后，调用 `replan_district`。下面是相应的手动参数。
+
+```json
+{
+  "revision": "当前工程版本",
+  "districtId": "试算返回的候选编号",
+  "edit": {
+    "area":{"minX":0,"maxX":223,"minY":-64,"maxY":319,"minZ":-144,"maxZ":143},
+    "uses":["residential"],"counts":{"residential":7},"gap":8,
+    "lockAreas":[{"minX":-224,"maxX":-1,"minY":-64,"maxY":319,"minZ":-144,"maxZ":143}]
+  }
+}
+```
+
+5. 调整范围和锁框以地块为单位，Y 的上下界必须和原选区相同。`counts` 是整片目标，包含保留的建筑。`lockLotIds` 使用 `lots[].id`，省略锁定参数会继承上次的锁，传空数组可清空对应锁。可局部更改 `gap`、`seed`、`styles` 或 `excludedLotIds`。`removeRoadIds` 使用 `roads[].id`。涉及依赖时先读 `diff.affected`，经作者同意后在**上一份合格方案**重试并指定 `rebuildAffected: true`。必要主干路、锁定或越界的依赖仍不得移除。
+6. 使用新 `districtId` 核对 `diff.added/changed/removed/retained` 和整片通行。`apply_district` 需要 `confirm: true`。一次 `manage_design` 的 `undo` 可恢复规划前状态。不要用多次 `apply_design` 拼接。打开原工程时建议用新路径 `save_project`。平地导出 `export_design` 时可传 `"format":"world","spawn":{"x":0,"z":4}`，仅用于生成新世界。
+
+最多规划 128 栋新建筑。每批含联动展开最多 32 项、预计 100 万格、试写 125 万次。先在私有草稿叠加，再分组巡检入口，全部通过后才可提交。缺少地形、过期版本、缺失材料、失败或取消不能保留已完成批次。锁、地块编号及未确认候选只在当前复核期间存在。
+
+桌面协作端也支持 `interpret_district`，可使用当前选区。`submit_district` 的参数为 `revision`、`title` 和完整 `spec` 对象。工具返回待审提案，作者在编辑器试算、调整或拒绝，客户端通过 `proposal_status` 查看处理结果。桌面协作端不提供直接确认或施工命令。
 
 ## 管理工程风格
 

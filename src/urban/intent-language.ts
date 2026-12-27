@@ -1,0 +1,123 @@
+import {resolveStyle} from '../styles/presets'
+import {contacts,half,labels,type Site} from './intent-site'
+import {kinds,uses,type Suggestion} from './intent-reply'
+import {names,readWords,type Words} from './intent-words'
+import {DEFAULT_COUNTS,districtRevision,districtSpec} from './spec'
+import type {Counts,DistrictRevision,DistrictStyles,Zoning} from './types'
+
+function compatible(words:Words,model:Suggestion){
+ if(words.revise&&model.mode!=='revise')throw Error('你要求局部重算，模型却建议整片重建，请核对范围')
+ if(words.region&&model.region&&words.region!==model.region)throw Error('模型选择的局部方位与要求不符')
+ for(const k of uses){
+  if(words.counts[k]!==undefined&&model.counts[k]!==undefined&&words.counts[k]!==model.counts[k])
+   throw Error('模型给出的'+names[k]+'数量与要求不一致，请核对')
+  if(words.zoning[k]&&model.zoning[k]&&words.zoning[k]!==model.zoning[k])
+   throw Error('模型给出的'+names[k]+'位置与要求不一致，请核对')
+  if(words.roadOnly&&model.counts[k])throw Error('仅规划道路时不能增加建筑')
+ }
+ for(const k of kinds){
+  const a=words.styles[k],b=model.styles[k]
+  if(a&&b&&(a.id!==b.id||a.revision!==b.revision))throw Error('模型选择的风格与要求不一致，请重新选择')
+ }
+ for(const key of Object.keys(words.settings) as (keyof Words['settings'])[])
+  if(model.settings[key]!==undefined&&model.settings[key]!==words.settings[key])throw Error('模型更改了指定参数，请核对数量、道路或种子')
+}
+
+function styleNames(site:Site,styles?:DistrictStyles){
+ const names=new Set<string>()
+ for(const ref of Object.values(styles??{}))names.add(resolveStyle(site.project,ref).name)
+ return names.size?[...names].join('、'):'工程默认外观'
+}
+
+function revision(site:Site,w:Words,m?:Suggestion){
+ const previous=site.previous
+ if(!previous)throw Error('局部调整需要已有街区方案，请先生成整片预览')
+ const prior=previous.spec.area
+ if((Object.keys(prior) as (keyof typeof prior)[]).some(k=>prior[k]!==site.spec.area[k]))
+  throw Error('规划范围已经改变，局部调整需以原方案范围为准')
+ const selected=w.mentioned.size?[...w.mentioned]:m?.uses??[]
+ if(!selected.length)throw Error('请指定局部需要重算的用途，例如东侧住宅')
+ if(m?.uses&&(m.uses.length!==selected.length||m.uses.some(k=>!selected.includes(k))))throw Error('模型调整的用途超出本次要求，请重新选择')
+ if(w.roadIds.length||Object.keys(w.settings).some(k=>k!=='gap'&&k!=='seed'))
+  throw Error('局部调整会保留现有路网与退距，如需改变道路请重新规划整片')
+ const region=w.region??m?.region
+ const edit:DistrictRevision={uses:selected}
+ if(region)edit.area=half(previous.spec.area,region)
+ if(w.locks.length)edit.lockAreas=[...(previous.lockAreas??[]).map(b=>({...b})),...w.locks.map(r=>half(prior,r))]
+ const counts={...m?.counts,...w.counts},styles={...m?.styles,...w.styles}
+ const settings={...m?.settings,...w.settings}
+ for(const k of selected)if(w.sparse||w.dense){
+  const before=previous.placed[k]
+  counts[k]??=w.sparse?Math.round(before*.7):Math.ceil(before*1.3)
+  if(w.sparse&&counts[k]>before||w.dense&&counts[k]<before)throw Error('数量调整与要求的疏密方向冲突')
+ }
+ if(Object.keys(counts).length)edit.counts=counts
+ if(Object.keys(styles).length)edit.styles=styles
+ if(settings.seed!==undefined)edit.seed=settings.seed
+ const gap=previous.spec.gap
+ if(settings.gap!==undefined)edit.gap=settings.gap
+ else if(w.sparse)edit.gap=Math.min(32,Math.max(8,gap+2))
+ else if(w.dense)edit.gap=Math.max(1,gap-2)
+ if(edit.gap!==undefined&&(w.sparse&&edit.gap<gap||w.dense&&edit.gap>gap))
+  throw Error('楼间距调整与要求的疏密方向冲突')
+ const {spec}=districtRevision(site.project,previous,edit)
+ const area=region?labels[region]:'指定用途'
+ const changes=selected.map(k=>names[k]+' '+previous.placed[k]+' → '+spec.counts[k]+' 栋')
+ const summary='仅重算'+area+'，'+changes.join('、')+'，楼距 '+gap+' → '+spec.gap+
+  ' 格。保留道路、锁定片区和其他用途。风格为'+styleNames(site,edit.styles??spec.styles)+'，种子 '+spec.seed+'。'
+ return {summary,edit}
+}
+
+function targets(site:Site,w:Words,m?:Suggestion){
+ const {area,counts:base}=site.spec
+ const large=(area.maxX-area.minX+1)*(area.maxZ-area.minZ+1)>=100000
+ const defaults=w.industrial&&large&&uses.every(k=>base[k]===DEFAULT_COUNTS[k])?
+  {warehouse:18,residential:10,shop:4}:base
+ const counts:Counts={warehouse:0,residential:0,shop:0}
+ if(w.roadOnly)return counts
+ const requested={...m?.counts,...w.counts}
+ const only=/[只仅](?:要|建|规划|设|安排)/.test(w.text)
+ const all=w.industrial&&!only||!w.housing&&!w.mentioned.size&&!Object.keys(requested).length
+ for(const k of uses){
+  const target=w.mentioned.has(k)||w.housing&&k==='residential'
+  if(only&&!target&&requested[k])throw Error('仅建指定用途与额外建筑目标冲突，请核对用途')
+  counts[k]=requested[k]??(all||target?defaults[k]||DEFAULT_COUNTS[k]:0)
+ }
+ return counts
+}
+
+export function understand(site:Site,m?:Suggestion){
+ const words=readWords(site)
+ if(m)compatible(words,m)
+ if(words.revise||m?.mode==='revise')return revision(site,words,m)
+ const {project,spec:base}=site
+ const roads=/(规划|建设|新建|铺设)(?:1条)?(?:路网|道路)|建路|修路|道路网络|铺路|主干路|主干道|支路|接入道路/.test(words.text)
+ const district=/(建设|建造|规划|布置|生成).{0,10}(街区|园区|片区|城区)/.test(words.text)
+ if(!m&&!words.industrial&&!words.housing&&!words.mentioned.size&&!words.roadOnly&&!roads&&
+    !district)
+  throw Error('请说明要规划的用途、数量或道路，例如西侧仓库、东侧住宅、沿街商铺')
+ if(roads&&!district&&!words.industrial&&!words.housing&&!words.mentioned.size&&!m)words.roadOnly=true
+ const counts=targets(site,words,m)
+ const zoning:Zoning={
+  ...(words.industrial?{warehouse:'west',residential:'east',shop:'main'} as const:{}),
+  ...base.zoning,...m?.zoning,...words.zoning
+ }
+ const styles:DistrictStyles={...base.styles,...m?.styles,...words.styles}
+ if(!Object.keys(styles).length&&(words.industrial||words.housing)){
+  const preset=site.styles.find(o=>o.id===(words.industrial?'industrial-90s':'residential-00s'))!
+  for(const k of preset.appliesTo)styles[k]={id:preset.id,revision:preset.revision}
+ }
+ const keepIds=[...new Set([...words.keepIds,...(m?.keepIds??[])])]
+ const roadIds=[...new Set([...words.roadIds,...(m?.roadIds??[])])]
+ const draft={...base,...m?.settings,...words.settings,counts,keepIds,
+  ...(Object.keys(zoning).length?{zoning}:{}),...(Object.keys(styles).length?{styles}:{})}
+ const spec=districtSpec(project,{...draft,connections:contacts(site,draft,roadIds)})
+ const area=spec.area
+ const buildings=uses.filter(k=>spec.counts[k]).map(k=>(zoning[k]?labels[zoning[k]]:'')+names[k]+' '+counts[k]+' 栋')
+ const access=spec.connections.length?spec.connections.length+' 个接点':'自动选点'
+ const summary=(area.maxX-area.minX+1)+' × '+(area.maxZ-area.minZ+1)+' 格，'+(buildings.join('、')||'仅规划道路')+
+  '。'+styleNames(site,spec.styles)+'，'+(spec.spacing?'主干路与支路':'仅主干路')+'，'+access+
+  '。保留 '+spec.keepIds.length+' 个指定或锁定对象和保护区'+(words.river?'，避开水面及河岸绿带':'')+
+  '，种子 '+spec.seed+'。'
+ return {summary,spec}
+}

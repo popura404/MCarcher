@@ -1,8 +1,11 @@
 import type {Bounds,Building,Item,Point,Project,Road} from '../model'
 import type {DistrictBuilding} from '../district-audit'
+import type {StyleRef} from '../styles/types'
 
 export type Use='warehouse'|'residential'|'shop'
 export type Counts=Record<Use,number>
+export type DistrictStyles=Partial<Record<Use|'road',StyleRef>>
+export type Zoning=Partial<Record<Use,'any'|'west'|'east'|'north'|'south'|'main'>>
 export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
  area:Bounds
@@ -22,11 +25,42 @@ export interface DistrictSpec {
  noBuild:Bounds[]
  keepIds:string[]
  excludedLotIds:string[]
+ zoning?:Zoning
+ styles?:DistrictStyles
+}
+/** Targets are totals for the whole proposal. Retained buildings count
+ * toward the requested total and never move to meet a new gap. */
+export interface DistrictRevision {
+ area?:Bounds
+ uses?:Use[]
+ lockLotIds?:string[]
+ lockAreas?:Bounds[]
+ removeRoadIds?:string[]
+ rebuildAffected?:boolean
+ counts?:Partial<Counts>
+ gap?:number
+ seed?:number
+ excludedLotIds?:string[]
+ styles?:DistrictStyles
+}
+export interface DistrictDiff {
+ added:string[]
+ changed:string[]
+ retained:string[]
+ removed:string[]
+ affected:string[]
+ before:Counts
+ gapBefore:number
+ gapAfter:number
+ accessBefore:number
+ accessAfter:number
 }
 export interface PlanOptions {
  signal?:AbortSignal
  onProgress?:(stage:string,done:number,total:number)=>void
  onSurvey?:(survey:Survey)=>void
+ /** For callers verifying the legacy one-batch envelope. */
+ singleBatch?:boolean
 }
 export interface PlanIssue {
  level:'info'|'warning'|'error'
@@ -37,6 +71,8 @@ export interface PlanIssue {
 }
 export interface GroundCell {
  y:number|null
+ /** Lowest verified solid layer continuously connected to the dry surface. */
+ supportY?:number
  water:boolean
  buffer:boolean
  blocked?:string
@@ -82,12 +118,18 @@ export interface DistrictLot {
  sidewalk:Point
  use?:Use
  buildingId?:string
+ /** Local settings follow a plot and its use, including currently empty
+  * plots. They never become defaults for another part of the site. */
+ local?:Partial<Record<Use,{gap?:number,seed?:number,style?:StyleRef}>>
  status:'built'|'available'|'excluded'|'blocked'
  reason?:string
 }
 export interface LotPlan {
  lots:DistrictLot[]
  buildings:Building[]
+ retainedLotIds?:string[]
+ /** Existing layouts receiving only a new palette, not new buildings. */
+ repaintLotIds?:string[]
  issues:PlanIssue[]
  placed:Counts
  shortfall:Counts
@@ -106,9 +148,29 @@ export interface DistrictAccess {
  incomplete:number
  buildings:DistrictBuilding[]
 }
+export interface AlignmentReview {
+ selected:boolean
+ connected:boolean
+ ready:boolean
+ usable:number
+ missing:number
+ earthwork:number
+ passed:number
+ unresolved:number
+}
 /** Temporary IDs stay in the review graph. Only items and marks enter a project. */
 export interface DistrictCandidate {
  spec:DistrictSpec
+ alternatives?:AlignmentReview[]
+ /** The initial values before any scoped edit. spec keeps the last values
+  * displayed in the controls, which may only apply to a subset of lots. */
+ layoutDefaults?:Pick<DistrictSpec,'gap'|'seed'>
+ /** Only for the paired editor/worker. Never sent in a tool response. */
+ reviewKey?:string
+ construction?:{cut:number,fill:number,roadColumns:number,footprintColumns:number,writes:number}
+ diff?:DistrictDiff
+ lockLotIds?:string[]
+ lockAreas?:Bounds[]
  items:Item[]
  marks:Project['marks']
  network:RoadNetwork
