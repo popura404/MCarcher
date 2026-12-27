@@ -2,7 +2,7 @@ import {$,escapeHtml as esc,invoke,errorText} from './api'
 import {check,dialog,fail,icon,input,modal,select,field,pair} from './ui'
 import {parseSkill,blankSkill,referencedSkills,SPOTLIGHT,categories,categoryLabel,modLabel,modTitle,tagSkill,type SkillDoc} from './skills'
 import {lessonMarkup,streetPlan} from './skill-markup'
-import {architectureLesson,isPreset,presets,presetNames,sampleScene} from './skill-presets'
+import {architectureLesson,districtCard,isPreset,presets,presetNames,sampleScene} from './skill-presets'
 import {labelFilter,matchesSkill,parseEnabled,refSize} from './skill-access'
 import type {Project} from './model'
 import {checkRoadLesson} from './road-lesson'
@@ -53,11 +53,22 @@ type Actions={project:Project,selected:string,hasExample:boolean,practice:(d:Ski
 function templatePicker(doc:SkillDoc){
  if(!doc.variants||!doc.example)return ''
  const entries=Object.entries({'':doc.example,...doc.variants}).map(([id,text])=>{
-  const name=JSON.parse(text).operations[0].name
+  const name=districtCard(doc,id)?.title??JSON.parse(text).operations[0].name
   const key=id||'默认'
   return [id,typeof name==='string'&&name.trim()?name.trim().slice(0,24)+' · '+key:key]
  })
  return field('模板',select('skillVariant','',Object.fromEntries(entries)))
+}
+function lessonArticle(doc:SkillDoc,variant:string){
+ const guide=lessonMarkup(doc.body,variant)
+ const card=districtCard(doc,variant)
+ if(!card)return guide
+ const {id,era,buildings,roads}=card,title=esc(card.title)
+ const count=buildings+' 栋'+(id==='mill'?'及 4 间高跨车间':'')
+ const photo=(tail:string,alt:string)=>'<img src="districts/'+id+tail+'.jpg" width="1620" height="1080" alt="'+title+alt+'">'
+ return '<figure class="districtPhotos">'+
+  '<figcaption aria-live="polite"><strong>'+title+' · '+era+'</strong><span>'+count+'　'+roads+' 条道路</span></figcaption>'+
+  photo('','鸟瞰')+photo('-near','近景')+'</figure>'+guide
 }
 function setActive(doc:SkillDoc,state:boolean){
  if(!state){enabled.delete(doc.name);return}
@@ -89,7 +100,7 @@ export async function showSkills(actions:Actions){
    '<div class="row">'+button('export','导出','FileOutput')+(base?button('clone','创建副本','Copy'):button('edit','编辑','PenLine')+button('remove','移除','','danger'))+'</div></div>'+
    '<div class="skFacts"><span>'+icon('Library')+esc(categoryLabel(doc.category))+'</span><span>'+icon('Boxes')+esc(modLabel(doc))+'</span><span title="仅统计说明和指南。启用 MCP 分享后，客户端也可以单独读取练习 JSON。">'+icon('BookOpen')+'指南 '+refSize(doc).toLocaleString('zh-CN')+' 字</span></div>'+
    (road?streetPlan():'')+
-   '<div id="skillAudit" aria-live="polite"></div><article>'+lessonMarkup(doc.body,'')+'</article></div>'
+   '<div id="skillAudit" aria-live="polite"></div><article>'+lessonArticle(doc,'')+'</article></div>'
   const tools='<div class="skAccess"><div><label>'+check('skillMCP',isShared(doc))+'启用 MCP 分享</label><small>'+(base?'本机记住选择，跨工程生效':'关闭连接或切换工程后停用')+'</small></div>'+
    '<div><label>'+check('skillActive',active)+'内置助手引用</label><small>仅附说明与指南</small></div>'+
    '<div class="skCount"><strong id="skillCount"></strong>'+button('clear','全部停用')+'</div></div>'+
@@ -137,7 +148,8 @@ export async function showSkills(actions:Actions){
   pick('skillFilter').onchange=()=>{filter=pick('skillFilter').value;list()}
   const variant=shelf.querySelector<HTMLSelectElement>('[data-field=skillVariant]')
   if(variant)variant.onchange=()=>{
-   shelf.querySelector('#skillArticle article')!.innerHTML=lessonMarkup(doc.body,variant.value)
+   shelf.querySelector('#skillArticle article')!.innerHTML=lessonArticle(doc,variant.value)
+   if(districtCard(doc,variant.value))$('skillArticle').scrollTop=0
   }
   toggle.onchange=()=>{
    try{setActive(doc,toggle.checked);list();$('dialogError').textContent=''}

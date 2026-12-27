@@ -67,6 +67,7 @@ async function main(){
   if(process.argv.includes('--edit-bench'))return await require('./edit-bench.cjs')({page,action,loc,settle,shot,choose,output,errors})
   if(process.argv.includes('--mcp'))return await require('./mcp-qa.cjs')({page,action,loc,settle,shot,choose,output,root,hasStreet,errors})
   if(process.argv.includes('--architecture'))return await require('./architecture-qa.cjs')({page,loc,shot,settle,choose,action,set,errors,output,examples,hasStreet})
+  if(process.argv.includes('--districts'))return await require('./districts-qa.cjs')({page,loc,shot,settle,action,errors,force,output})
   if(process.argv.includes('--skills'))return await skills({page,loc,shot,settle,choose,action,set,errors,force})
   if(process.argv.includes('--street'))return await street({page,loc,shot,settle,choose,action,set,errors,force})
   if(process.argv.includes('--flat'))return await flat({page,loc,shot,settle,choose,action,set,errors})

@@ -339,6 +339,10 @@ dialog:has(#skillShelf) .error:not(:empty){padding:7px 18px 12px;margin:0}
 .skBar button:first-child{margin-right:auto}
 #skillEditor>small{display:block;margin:8px 0}
 .streetPlan{display:block;width:100%;margin:6px 0 10px;border-radius:4px}
+.districtPhotos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 20px}
+.districtPhotos figcaption{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;font-size:13px;color:var(--dim)}
+.districtPhotos strong{font-size:16px;color:var(--text)}
+.districtPhotos img{width:100%;height:auto;min-width:0;border-radius:4px}
 .skBar{flex-shrink:0;border-top:1px solid var(--line);padding:13px 18px;justify-content:flex-end;flex-wrap:wrap}
 .skBar label{display:flex;align-items:center;gap:6px;margin-right:auto;color:var(--accent)}
 #skillAudit section{margin-top:12px;padding:12px;background:#14171c}

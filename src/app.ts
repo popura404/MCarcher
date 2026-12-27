@@ -8,7 +8,7 @@ import {$,escapeHtml as esc,invoke,readChunks,errorText} from './api'
 import {paint,icon,btn,section,field,input,number,check,pair,select,badge,modal,get,val,num,toast,fail,close,dialog,styles,materials} from './ui'
 import {surfaceContext} from './ai-context'
 import {showSkills,ensureSkills,activeSkills,resetAssistantSkills} from './skill-ui'
-import {sampleScene,architectureLesson} from './skill-presets'
+import {sampleScene,architectureLesson,districtCard} from './skill-presets'
 import {refSize} from './skill-access'
 import {exercise,skillReferences,type SkillDoc} from './skills'
 import {summary,aiPrompt} from './planner'
@@ -984,7 +984,7 @@ function review(text:string,lesson?:SkillDoc){
 }
 async function practice(doc:SkillDoc,variant?:string){
  if(!sampleScene(doc)){
-  const next=fresh(doc.title.split(' · ')[0]+'练习')
+  const next=fresh((districtCard(doc,variant)?.title??doc.title.split(' · ')[0])+'练习')
   const lesson=exercise(doc,pt(0,next.ground,0),variant)
   return ensureSaved(()=>{
    reset(next,undefined,{...initialView(),zoom:14,angle:.43,pitch:.50})
