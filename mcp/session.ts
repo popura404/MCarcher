@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {openWorld,type World} from '../world/index.cjs'
-import {fresh,uid,touches,dims,type Project,type Bounds} from '../src/model'
+import {fresh,uid,touches,dims,projectFormat,type Project,type Bounds} from '../src/model'
+import {changedItems,detachGroup,removeGroup} from '../src/assembly'
 import {baseBlocks} from '../src/registry'
 import {proposal,schema,cleanName} from '../src/planner'
 import {reviewPlan,objectPage,objectInfo,buildingInfo,findMaterials,type Args} from '../src/agent-plan'
@@ -27,7 +28,8 @@ function describeSchema(topic='all'){
  return {operations:schema.operations.filter((_v,i)=>all||types[i]===topic),
   rules:schema.rules.filter((_v,i)=>all||i===0||fields[topic].includes(i)),limits:schema.limits}
 }
-type Prepared={objects:Project['objects'],report:ReturnType<typeof reviewPlan>,ids:string[],planId:string}
+type Prepared={objects:Project['objects'],report:ReturnType<typeof reviewPlan>,ids:string[],planId:string,
+ groups:{rootId:string,childIds:string[]}[]}
 
 export async function createSession(opts:Options){
  const disk=workspace(opts.root),skills=createSkills(opts.root,opts.enabled)
@@ -63,7 +65,7 @@ export async function createSession(opts:Options){
  }
  function status(){
   const info=world?.info
-  return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,
+  return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,format:projectFormat(project.objects),
    chunkEdits:opts.chunkEdits??'copy',
    ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
    pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
@@ -132,31 +134,38 @@ export async function createSession(opts:Options){
   if(report.changed.some(o=>o.bounds.minY<lo||o.bounds.maxY>hi)){
    report.valid=false;report.issues.push('Design exceeds world height '+lo+'..'+hi)
   }
+  const changed=changedItems(project.objects,plan.objects)
+  const rootIds=changed.map(o=>o.kind==='prefab'&&o.binding?o.binding.parentId:o.id)
   for(let i=0;i<report.changed.length;i++){
    const item=report.changed[i]
    if(item.kind==='terrain')continue
-   for(const other of report.changed.slice(0,i)){
+   for(let j=0;j<i;j++){
+    if(rootIds[i]===rootIds[j])continue
+    const other=report.changed[j]
     if(other.kind==='terrain'||(other.kind==='road'&&item.kind==='road'))continue
     if(report.warnings.length<10&&touches(item.bounds,other.bounds))
      report.warnings.push('Check overlap: '+other.name+' / '+item.name)
    }
   }
-  const ids=plan.objects.filter((o,i)=>o!==project.objects[i]).map(o=>o.id)
-  return {objects:plan.objects,report,ids,planId:randomUUID()}
+  const ids=changed.map(o=>o.id)
+  const groups=changed.flatMap(o=>o.kind==='building'&&o.assembly?[{rootId:o.id,childIds:Object.values(o.assembly.slots)}]:[])
+  if(groups.length&&projectFormat(project.objects)==='mc-map-studio-1')
+   report.warnings.push('联动建筑需保存为 mc-map-studio-2，旧客户端无法打开。建议另存为新的 .mcs。')
+  return {objects:plan.objects,report,ids,groups,planId:randomUUID()}
  }
  function designCall(a:Args,apply:boolean){
   if(a.planId&&(a.template||a.variant!==undefined||a.origin||a.operations||a.area))throw Error('planId must be used alone with revision')
   const batch=a.planId?plans.get(a.planId):prepare(a)
   if(!batch)throw Error('Plan expired. Validate again or supply operations directly.')
-  const {report,ids,planId,objects}=batch
+  const {report,ids,groups,planId,objects}=batch
   if(!report.valid)return {applied:false,...report}
   if(!apply){
    if(plans.size>=3)plans.delete(plans.keys().next().value!)
    plans.set(planId,batch)
-   return {planId,...report}
+   return {planId,ids,groups,...report}
   }
   commit({...project,objects})
-  return {applied:true,ids,writes:report.generatedWrites,warnings:report.warnings,...(!a.planId?{changed:report.changed}:{})}
+  return {applied:true,ids,groups,writes:report.generatedWrites,warnings:report.warnings,...(!a.planId?{changed:report.changed}:{})}
  }
  function manage(a:Args){
   if(a.action==='undo'||a.action==='redo'){
@@ -167,10 +176,17 @@ export async function createSession(opts:Options){
    dest.push(project);project=next;advance()
   }else if(a.action==='remove'){
    if(!a.ids?.length)throw Error('Expected ids')
-   const ids=new Set(a.ids)
-   const objects=project.objects.filter(o=>!ids.has(o.id)||o.locked||o.hidden)
-   if(objects.length+ids.size!==project.objects.length)throw Error('Object missing, hidden or locked')
+   let objects=project.objects
+   for(const id of new Set(a.ids)){
+    const o=objects.find(o=>o.id===id)
+    if(!o||o.locked||o.hidden)throw Error('Object missing, hidden or locked')
+    objects=removeGroup({...project,objects},o)
+   }
    commit({...project,objects})
+  }else if(a.action==='detach_group'){
+   const o=project.objects.find(o=>o.id===a.id&&!o.hidden)
+   if(!o)throw Error('Expected visible group member id')
+   commit({...project,objects:detachGroup(project,o)})
   }else if(a.action==='protect'){
    if(!a.area)throw Error('Expected area')
    checkBox(a.area)
@@ -256,7 +272,7 @@ export async function createSession(opts:Options){
     const savedFile=await disk.save(project,a.path??file?.relative,file,signal)
     saved=project;file=savedFile.file
     advance()
-    return {path:file.relative,bytes:savedFile.bytes,dirty:false}
+    return {path:file.relative,bytes:savedFile.bytes,format:projectFormat(project.objects),dirty:false}
    }
    case 'manage_design':return manage(a)
    case 'delete_chunks':return chunks(a,true,signal)

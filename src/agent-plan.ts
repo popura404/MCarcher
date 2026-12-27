@@ -8,6 +8,7 @@ import {listSkills,readSkill} from './skill-access'
 import {checkRoadLesson} from './road-lesson'
 import {inspectBuilding} from './inspect-building'
 import {auditBuilding} from './building-audit'
+import {changedItems,groupBounds} from './assembly'
 export type Args=Record<string,any>
 
 const cliHint='请核对 MCP 启动选项 --skills。'
@@ -46,7 +47,9 @@ export function objectPage(p:Project,a:Args){
  for(const o of p.objects){
   if(o.hidden||a.kind&&a.kind!==o.kind||q&&!(cleanName(o.name)+' '+o.id).toLowerCase().includes(q))continue
   if(total++<offset||entries.length>=limit)continue
-  entries.push({id:o.id,name:cleanName(o.name),kind:o.kind,locked:!!o.locked,bounds:bounds(o)})
+  entries.push({id:o.id,name:cleanName(o.name),kind:o.kind,locked:!!o.locked,bounds:bounds(o),
+   ...(o.kind==='building'&&o.assembly?{assembly:o.assembly}:{}),
+   ...(o.kind==='prefab'&&o.binding?{binding:o.binding}:{})})
  }
  return {total,offset,entries,hasMore:offset+entries.length<total}
 }
@@ -54,6 +57,7 @@ export function objectInfo(p:Project,a:Args){
  const o=p.objects.find(o=>o.id===a.id&&!o.hidden)
  if(!o)throw Error('对象不存在或已隐藏')
  const offset=a.offset??0,end=offset+(a.limit??128)
+ const group=(o.kind==='building'&&o.assembly||o.kind==='prefab'&&o.binding)?{groupBounds:groupBounds(p.objects,o)}:{}
  if(o.kind==='building'&&o.floorPlans){
   // Keys are validated non-negative integers, enumerated in numeric order.
   // Page by override entry, not storey number. Sparse overrides on high
@@ -62,9 +66,9 @@ export function objectInfo(p:Project,a:Args){
   const page=keys.slice(offset,offset+(a.limit??8))
   const floorPlans=Object.fromEntries(page.map(k=>[k,plans[+k]]))
   const next=offset+page.length,hasMore=next<keys.length
-  return {...describe({...o,floorPlans}),floorPlanCount:keys.length,offset,hasMore,...(hasMore?{nextOffset:next}:{})}
+  return {...describe({...o,floorPlans}),...group,floorPlanCount:keys.length,offset,hasMore,...(hasMore?{nextOffset:next}:{})}
  }
- const base=describe(o)
+ const base={...describe(o),...group}
  if(o.kind==='road')return {...base,offset,points:o.points.slice(offset,end).map(q=>[q.x,q.y,q.z]),pointsSampled:false,hasMore:end<o.points.length}
  if(o.kind==='prefab')return {...base,offset,manual:!!o.manual,palette:o.template.palette.slice(offset,end),paletteSize:o.template.palette.length,hasMore:end<o.template.palette.length,blockCount:o.template.blocks.length/2}
  return base
@@ -128,12 +132,10 @@ export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
 export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson=false){
  return reviewPlan(proposal(text,p,area,materials),p,lesson)
 }
-export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson=false,nearby?:(box:Bounds)=>Item[]){
- const changed=plan.objects.filter((o,i)=>o!==p.objects[i])
- const b=changed.map(bounds)
+export function reviewMaterials(changed:Item[],p:Project){
  const registry=blockIndex(p.catalog?.blocks)
  const resolve=stateResolver(p.catalog?.blocks)
- const states=new Set<string>(),problems=new Set<string>(),warnings=new Set<string>()
+ const states=new Set<string>(),problems=new Set<string>()
  let writes=0
  // Measure writes without carrying a second map of one million cells.
  design(changed,(_x,_y,_z,state)=>{
@@ -144,6 +146,13 @@ export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson=fal
   if(block?.blockEntity)problems.add(id+' 包含方块实体')
   states.add(state)
  })
+ return {writes,states,problems}
+}
+export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson=false,nearby?:(box:Bounds)=>Item[]){
+ const changed=changedItems(p.objects,plan.objects)
+ const b=changed.map(bounds)
+ const {writes,states,problems}=reviewMaterials(changed,p)
+ const warnings=new Set<string>()
  const initial=new Set(changed.map(o=>o.id))
  const candidates=nearby?new Set(b.flatMap(nearby)):plan.objects
  for(const o of candidates){

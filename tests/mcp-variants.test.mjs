@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {bundle} from './bundle.mjs'
 import {tools} from '../mcp/tools.cjs'
 import {tools as editor} from '../mcp/editor-tools.cjs'
@@ -12,6 +15,82 @@ const {createSession,createSkills,skillInfo,planText}=bundle(`
 `)
 const name='china-millennium',origin={x:231,y:65,z:-117}
 const validate=(tools,method,args)=>check(args,tools.find(t=>t.name===method).inputSchema)
+
+async function client(t){
+ const root=await mkdtemp(join(tmpdir(),'millennium-'))
+ const session=await createSession({root,enabled:[name]})
+ t.after(async()=>{await session.close();await rm(root,{recursive:true,force:true})})
+ let {revision}=await session.call('studio_status',{},new AbortController().signal)
+ return async(method,args={})=>{
+  const spec=tools.find(t=>t.name===method).inputSchema
+  if(spec.required.includes('revision'))args={revision,...args}
+  check(args,spec)
+  const r=await session.call(method,args,new AbortController().signal)
+  revision=r.revision
+  return r
+ }
+}
+
+test('a validated assembly keeps IDs through atomic edits, save, detach, remove and undo',async t=>{
+ const call=await client(t)
+ const plan=await call('validate_design',{template:name,origin:{x:0,y:64,z:0}})
+ const [id,front,east]=plan.ids
+ assert.equal(plan.operations.length,1)
+ assert.deepEqual(plan.groups,[{rootId:id,childIds:[front,east]}])
+ assert.match(plan.warnings.join(),/mc-map-studio-2/)
+ const placed=await call('apply_design',{planId:plan.planId})
+ assert.deepEqual(placed.groups,plan.groups)
+ assert.deepEqual(placed.ids,plan.ids)
+ const obj=id=>call('read_object',{id})
+ assert.deepEqual((await obj(id)).assembly.slots,{front,east})
+ assert.equal((await obj(east)).binding.parentId,id)
+ assert.deepEqual((await obj(id)).groupBounds,(await obj(front)).groupBounds)
+ const edit=(id,set)=>call('apply_design',{operations:[{type:'edit',id,set}]})
+ const manage=(action,args)=>call('manage_design',{action,...args})
+ const status=await call('studio_status')
+ await assert.rejects(edit(east,{x:99}),new RegExp(id))
+ await assert.rejects(manage('remove',{ids:[front]}),new RegExp(id))
+ await assert.rejects(edit(id,{width:26}),/ASSEMBLY_UNSUPPORTED_EDIT/)
+ assert.deepEqual(await call('studio_status'),status)
+ const updated=await edit(id,{floors:3,rotation:90,x:-32})
+ assert.deepEqual(updated.ids,placed.ids)
+ assert.equal((await obj(front)).bounds.maxY,79)
+ await manage('undo')
+ assert.equal((await obj(front)).bounds.maxY,94)
+ await manage('redo')
+ assert.equal((await call('save_project',{path:'three.mcs'})).format,'mc-map-studio-2')
+ await call('open_project',{mode:'open',path:'three.mcs'})
+ assert.equal((await obj(front)).binding.parentId,id)
+ await manage('detach_group',{id:east})
+ assert.equal((await obj(id)).assembly,undefined)
+ assert.equal((await obj(front)).binding,undefined)
+ await edit(east,{x:99})
+ await manage('undo')
+ await manage('undo')
+ assert.equal((await obj(front)).binding.parentId,id)
+ await manage('remove',{ids:[id]})
+ assert.equal((await call('list_objects')).total,0)
+ await manage('undo')
+ assert.deepEqual((await call('list_objects')).entries.map(e=>e.id),placed.ids)
+})
+
+test('all 17 millennium variants validate, apply and reopen with the original object order',async t=>{
+ const call=await client(t)
+ const {skills:[skill]}=await call('list_skills')
+ assert.equal(skill.variants.length,16)
+ for(const variant of [undefined,...skill.variants]){
+  const path=(variant??'default')+'.mcs'
+  await call('open_project',{mode:'new'})
+  const plan=await call('validate_design',{template:name,origin,...(variant?{variant}:{})})
+  assert.ok(plan.valid,plan.issues.join())
+  const placed=await call('apply_design',{planId:plan.planId})
+  assert.deepEqual(placed.ids,plan.ids)
+  const saved=await call('save_project',{path})
+  assert.equal(saved.format,variant?'mc-map-studio-1':'mc-map-studio-2')
+  await call('open_project',{mode:'open',path})
+  assert.deepEqual((await call('list_objects',{limit:64})).entries.map(o=>o.id),plan.ids)
+ }
+})
 
 test('MCP validates a named template, reuses its exact plan and can apply a different variant directly',async t=>{
  const session=await createSession({root:process.cwd(),enabled:[name]})

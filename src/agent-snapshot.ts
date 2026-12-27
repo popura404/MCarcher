@@ -109,6 +109,9 @@ export async function designSnapshot(text:string,p:Project,available:Record<stri
     slice=performance.now()
    }
    if(o.hidden)continue
+   // Snapshot a whole assembly even if a saved child precedes its root.
+   // Include child IDs in the overlap exclusion set, too.
+   if(o.kind==='prefab'&&o.binding&&edits.has(o.binding.parentId))edits.add(o.id)
    if(edits.has(o.id)||(o.kind==='road'&&connections.has(o.id))){
     project.objects.push(o)
    }else if(o.kind==='terrain'&&(probes.length||clips.length)){

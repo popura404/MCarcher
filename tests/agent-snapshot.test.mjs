@@ -5,11 +5,12 @@ import {bundle} from './bundle.mjs'
 
 const {
   designSnapshot,withOverlapWarnings,trial,checkDesign,resetDesignCheck,
-  exercise,parseSkill,fresh,pt,makeRoad,makePrefab,terrainHeight
+  exercise,parseSkill,fresh,pt,makeRoad,makePrefab,terrainHeight,proposal
 }=bundle([
   "export * from './src/agent-snapshot.ts'",
   "export * from './src/agent-check.ts'",
   "export * from './src/agent-plan.ts'",
+  "export {proposal} from './src/planner.ts'",
   "export * from './src/skills.ts'",
   "export * from './src/model.ts'",
   "export {makeRoad,makePrefab} from './engine/index.ts'"
@@ -33,6 +34,18 @@ async function compare(input,p,lesson=false){
  assert.deepEqual(actual,expected)
  return {...snapshot,report:actual}
 }
+
+test('an edit snapshot keeps linked geometry and excludes its own children from overlap checks',async()=>{
+ const md=readFileSync(new URL('../skills/china-millennium/SKILL.md',import.meta.url),'utf8')
+ const p=fresh()
+ const [root,front,east]=proposal(exercise(parseSkill(md),pt(0,64,0)),p).objects
+ p.objects=[makePrefab('unrelated',500,64,500,template),front,root,east]
+ const snap=await compare(text({type:'edit',id:root.id,set:{floors:3}}),p)
+ assert.deepEqual(snap.project.objects,[front,root,east])
+ assert.equal(snap.report.operations.length,1)
+ assert.equal(snap.report.changed.length,3)
+ assert.deepEqual(snap.report.warnings,[])
+})
 
 test('a 20,000-object project sends no unrelated templates, graymaps or history and preserves overlap order',async t=>{
  const p=fresh('private')

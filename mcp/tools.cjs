@@ -62,8 +62,8 @@ const tools=[
  tool('design_schema','Fetch examples and constraints only for the operation you need. Coordinates are absolute except structure boxes and furniture.',{topic:one('road','building','structure','prefab','edit','all')}),
  tool('validate_design','Dry run a batch. Returns audit, overlaps and a reusable planId. Does not sample world conflicts. Use export_design dryRun for that.',design,['revision']),
  tool('apply_design','Immediately apply a valid planId or validate and apply a batch in one call. Returns IDs and new revision. Save explicitly.',{...design,planId:str(64)},['revision'],true),
- tool('manage_design','Undo or redo a draft change, remove unlocked objects by ids, protect an area or unprotect a zone by id.',{
-  revision,action:one('undo','redo','remove','protect','unprotect'),ids:array(id,32),area,id,name:str(128)
+ tool('manage_design','Undo or redo a draft change, remove unlocked objects by ids (supply assembly roots), detach_group by member id to keep independent snapshots, protect an area or unprotect a zone by id.',{
+  revision,action:one('undo','redo','remove','detach_group','protect','unprotect'),ids:array(id,32),area,id,name:str(128)
  },['revision','action'],true,true),
  tool('import_asset','Import a grayscale PNG (heightmap), projection (.schem/.litematic/.nbt), static mod JAR(s) or Forge catalog JSON. paths adds JARs to path. Heightmap x,z are NW corner, y is base ground.',{
   revision,kind:one('heightmap','template','mods','catalog'),path,paths:array(path,63),name:str(128),

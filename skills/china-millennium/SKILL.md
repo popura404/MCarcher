@@ -8,7 +8,7 @@ metadata:
 
 # 中国大陆千禧年 · 城镇建筑
 
-参照 1995–2005 年中国大陆城镇。先核对开间、地形和檐线，区分新建与改造。主路设地标，转角接百货，支路通住宅。按用途选 variant。
+参照 1995–2005 年中国大陆城镇。按用途选 variant，核对开间、地形和檐线。
 
 ## 平面布局 · l-wing / h-wing / courtyard / u-wing
 
@@ -16,7 +16,7 @@ L 形图书馆沿街折转，内角接雨廊。H 形科教楼两翼独立设梯�
 
 ## 单元与小区 · 默认 / estate
 
-默认六层家属楼配米白面砖、深色勒脚和浅粉栏板。封阳台外挑 2 格，仅作装饰，保留原窗。背面设梯窗和厨房小窗，外机按户错开。小区北高南低，五栋檐色、屋顶和阳台各异。树池、车棚避开单元门和十字步道。
+默认六层家属楼采用 cn-residence v1，限 25×13 住宅、居中入口。改主体 ID 对应的层数、朝向或位置会联动外挑件。第六层无外机，第七层起右、左交替。单改投影需先解绑。其余变体无联动。小区北高南低，车棚避开单元门。
 
 ## 百货与商住 · hall / mixed
 
@@ -42,103 +42,13 @@ L 形图书馆沿街折转，内角接雨廊。H 形科教楼两翼独立设梯�
 
 原版用石英、染色玻璃与半砖。方块小镇可选 yuushya:cream_worn_concrete、yuushya:iron_burglar_mesh、yuushya:rain_shed_2，末日装饰可选 doomsday_decoration:verticaltile、doomsday_decoration:whiteandgreenceramictiles、doomsday_decoration:airconditioning。`search_blocks` 核验材料，缺项保留原版。
 
-原点在南入口或前场，Y 取地面。整组试算含外挑件。inspect_building 查楼层，read_blocks 查自定义结构与两格净空。
+原点取南入口或前场地面。inspect_building 查楼层，inspect_district 查通路，read_blocks 查方块。
 
 ```mapstudio
 {
   "anchor":"center",
   "operations":[
-    {"type":"building.add","name":"梧桐里 · 家属院单元楼","x":-12,"y":0,"z":-12,"width":25,"depth":13,"floors":6,"style":"residential","use":"apartment","facade":"ribbon","bay":4,"crown":"classic","wall":"minecraft:smooth_quartz","trim":"minecraft:white_concrete","roof":"minecraft:bricks","glass":"minecraft:light_blue_stained_glass","floor":"minecraft:birch_planks","finish":"warm","floorPlans":{"0":{"facade":"frame","use":"apartment","split":false}}},
-    {"type":"structure.add","name":"封阳台、门斗与外机","x":0,"y":0,"z":0,"boxes":[
-  [-8,5,1,-8,29,2,"minecraft:white_concrete"],
-  [-4,5,1,-4,29,2,"white_concrete"],
-  [-7,5,1,-5,5,2,"white_concrete"],
-  [-7,6,2,-5,6,2,"minecraft:white_terracotta"],
-  [-7,7,2,-5,8,2,"minecraft:light_blue_stained_glass"],
-  [-7,9,2,-5,9,2,"white_concrete"],
-  [-7,10,1,-5,10,2,"white_concrete"],
-  [-7,11,2,-5,11,2,"white_terracotta"],
-  [-7,12,2,-5,13,2,"light_blue_stained_glass"],
-  [-7,14,2,-5,14,2,"white_concrete"],
-  [-7,15,1,-5,15,2,"white_concrete"],
-  [-7,16,2,-5,16,2,"white_terracotta"],
-  [-7,17,2,-5,18,2,"light_blue_stained_glass"],
-  [-7,19,2,-5,19,2,"white_concrete"],
-  [-7,20,1,-5,20,2,"white_concrete"],
-  [-7,21,2,-5,21,2,"white_terracotta"],
-  [-7,22,2,-5,23,2,"light_blue_stained_glass"],
-  [-7,24,2,-5,24,2,"white_concrete"],
-  [-7,25,1,-5,25,2,"white_concrete"],
-  [-7,26,2,-5,26,2,"white_terracotta"],
-  [-7,27,2,-5,28,2,"light_blue_stained_glass"],
-  [-7,29,2,-5,29,2,"white_concrete"],
-  [-8,30,1,-4,30,2,"minecraft:smooth_stone_slab[type=bottom]"],
-  [4,5,1,4,29,2,"white_concrete"],
-  [8,5,1,8,29,2,"white_concrete"],
-  [5,5,1,7,5,2,"white_concrete"],
-  [5,6,2,7,6,2,"white_terracotta"],
-  [5,7,2,7,8,2,"light_blue_stained_glass"],
-  [5,9,2,7,9,2,"white_concrete"],
-  [5,10,1,7,10,2,"white_concrete"],
-  [5,11,2,7,11,2,"white_terracotta"],
-  [5,12,2,7,13,2,"light_blue_stained_glass"],
-  [5,14,2,7,14,2,"white_concrete"],
-  [5,15,1,7,15,2,"white_concrete"],
-  [5,16,2,7,16,2,"white_terracotta"],
-  [5,17,2,7,18,2,"light_blue_stained_glass"],
-  [5,19,2,7,19,2,"white_concrete"],
-  [5,20,1,7,20,2,"white_concrete"],
-  [5,21,2,7,21,2,"white_terracotta"],
-  [5,22,2,7,23,2,"light_blue_stained_glass"],
-  [5,24,2,7,24,2,"white_concrete"],
-  [5,25,1,7,25,2,"white_concrete"],
-  [5,26,2,7,26,2,"white_terracotta"],
-  [5,27,2,7,28,2,"light_blue_stained_glass"],
-  [5,29,2,7,29,2,"white_concrete"],
-  [4,30,1,8,30,2,"smooth_stone_slab[type=bottom]"],
-  [-2,0,1,-2,2,1,"minecraft:polished_andesite"],
-  [2,0,1,2,2,1,"polished_andesite"],
-  [-2,3,1,2,3,1,"minecraft:smooth_stone"],
-  [-2,3,2,2,3,2,"smooth_stone_slab[type=bottom]"],
-  [-2,4,1,2,4,1,"white_terracotta"],
-  [0,5,1,0,29,1,"white_terracotta"],
-  [-12,1,1,-12,29,1,"minecraft:andesite_wall[up=true]"],
-  [-12,0,1,-12,0,1,"polished_andesite"],
-  [12,1,1,12,29,1,"andesite_wall[up=true]"],
-  [12,0,1,12,0,1,"polished_andesite"],
-  [-10,6,1,-10,6,1,"minecraft:iron_block"],
-  [-10,6,2,-10,6,2,"minecraft:iron_trapdoor[facing=south,half=bottom,open=true]"],
-  [-10,16,1,-10,16,1,"iron_block"],
-  [-10,16,2,-10,16,2,"iron_trapdoor[facing=south,half=bottom,open=true]"],
-  [10,11,1,10,11,1,"iron_block"],
-  [10,11,2,10,11,2,"iron_trapdoor[facing=south,half=bottom,open=true]"],
-  [10,21,1,10,21,1,"iron_block"],
-  [10,21,2,10,21,2,"iron_trapdoor[facing=south,half=bottom,open=true]"],
-  [-12,30,1,12,30,1,"smooth_stone_slab[type=bottom]"],
-  [-8,0,1,-8,4,1,"polished_andesite"],
-  [-4,0,1,-4,4,1,"polished_andesite"],
-  [4,0,1,4,4,1,"polished_andesite"],
-  [8,0,1,8,4,1,"polished_andesite"],
-  [-8,10,3,-4,10,3,"smooth_stone_slab[type=bottom]"],
-  [-8,15,3,-4,15,3,"smooth_stone_slab[type=bottom]"],
-  [-8,20,3,-4,20,3,"smooth_stone_slab[type=bottom]"],
-  [-8,25,3,-4,25,3,"smooth_stone_slab[type=bottom]"],
-  [4,10,3,8,10,3,"smooth_stone_slab[type=bottom]"],
-  [4,15,3,8,15,3,"smooth_stone_slab[type=bottom]"],
-  [4,20,3,8,20,3,"smooth_stone_slab[type=bottom]"],
-  [4,25,3,8,25,3,"smooth_stone_slab[type=bottom]"],
-  [-11,2,1,-9,3,1,"minecraft:iron_bars[east=true,west=true]"],
-  [9,2,1,11,3,1,"iron_bars[east=true,west=true]"]
-    ]},
-    {"type":"structure.add","name":"东侧落水管及檐线","x":13,"y":0,"z":0,"boxes":[
-  [0,1,-12,0,29,-12,"andesite_wall[up=true]"],
-  [0,0,-12,0,0,-12,"polished_andesite"],
-  [0,1,-8,0,29,-8,"minecraft:smooth_quartz"],
-  [0,1,-4,0,29,-4,"smooth_quartz"],
-  [0,0,-8,0,0,-8,"polished_andesite"],
-  [0,0,-4,0,0,-4,"polished_andesite"],
-  [0,30,-12,0,30,1,"smooth_stone_slab[type=bottom]"]
-    ]}
+    {"type":"building.add","name":"梧桐里 · 家属院单元楼","x":-12,"y":0,"z":-12,"width":25,"depth":13,"floors":6,"style":"residential","use":"apartment","facade":"ribbon","bay":4,"crown":"classic","wall":"minecraft:smooth_quartz","trim":"minecraft:white_concrete","roof":"minecraft:bricks","glass":"minecraft:light_blue_stained_glass","floor":"minecraft:birch_planks","finish":"warm","floorPlans":{"0":{"facade":"frame","use":"apartment","split":false}},"assembly":{"recipe":"cn-residence","version":1}}
   ]
 }
 ```

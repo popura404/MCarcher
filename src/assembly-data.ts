@@ -1,0 +1,89 @@
+import {quarter,type DetailBox} from '../engine/model.ts'
+import {canonicalState,transformXZ} from '../engine/states.ts'
+import {residenceV1} from './assembly-recipes/cn-residence'
+import type {Item,Project,Template} from './model'
+import {compileBoxes,type Budget} from './structure'
+
+const slots=['front','east'] as const
+type Slot=typeof slots[number]
+export type Assembly={recipe:'cn-residence';version:1;slots:Record<Slot,string>}
+export type Binding={parentId:string;slot:Slot}
+type Root=Extract<Item,{kind:'building'}>
+type Child=Extract<Item,{kind:'prefab'}>
+
+function exact(input:unknown,keys:readonly string[]){
+ return !!input&&typeof input==='object'&&!Array.isArray(input)&&
+  Object.keys(input).length===keys.length&&keys.every(k=>Object.hasOwn(input,k))
+}
+function checkRecipe(a:Assembly){
+ if(a.recipe!=='cn-residence'||a.version!==1)throw Error('不支持的联动规则或版本，当前只支持 cn-residence v1')
+}
+// External operations can choose only a built-in recipe. Persistent IDs
+// always come from the host and are never part of that operation schema.
+export function newAssembly(input:unknown,uid:()=>string):Assembly{
+ if(!exact(input,['recipe','version']))throw Error('assembly 仅允许指定 recipe 和 version')
+ checkRecipe(input as Assembly)
+ return {recipe:'cn-residence',version:1,slots:{front:uid(),east:uid()}}
+}
+export function derivedPrefabs(root:Root,budget:Budget):Child[]{
+ const a=root.assembly
+ if(!a)return []
+ checkRecipe(a)
+ const parts=residenceV1(root),turn=quarter(root.rotation)
+ return slots.map(slot=>{
+  const {name,boxes}=parts[slot]
+  const canonical=boxes.map(([x,y,z,X,Y,Z,state]):DetailBox=>[x,y,z,X,Y,Z,canonicalState(state)])
+  const part=compileBoxes(a.slots[slot],{x:0,y:0,z:0},name,canonical,budget)
+  // Rotate the anchor in the parent's frame. Keep the local palette and
+  // content unrotated for generatePrefab, even outside the parent outline.
+  const corners=[]
+  for(const u of [part.x,part.x+part.template.width-1])
+   for(const v of [part.z,part.z+part.template.depth-1])
+    corners.push(transformXZ(u,v,root.width,root.depth,turn,false))
+  return {...part,x:root.x+Math.min(...corners.map(q=>q[0])),z:root.z+Math.min(...corners.map(q=>q[1])),
+   y:root.y+part.y,rotation:root.rotation,binding:{parentId:root.id,slot},locked:root.locked,hidden:root.hidden}
+ })
+}
+
+function sameTemplate(a:Template,b:Template){
+ return a.width===b.width&&a.height===b.height&&a.depth===b.depth&&
+  a.palette.length===b.palette.length&&a.palette.every((v,i)=>v===b.palette[i])&&
+  a.blocks.length===b.blocks.length&&a.blocks.every((v,i)=>v===b.blocks[i])
+}
+export function projectFormat(objects:Item[]):Project['format']{
+ return objects.some(o=>'assembly' in o||'binding' in o)?'mc-map-studio-2':'mc-map-studio-1'
+}
+// Check both directions *after* unpacking and validating the assets. Never
+// repair a stale snapshot on load: it could have been deliberately edited.
+export function validateAssemblies(objects:Item[],format:Project['format']){
+ if(format==='mc-map-studio-1'){
+  if(projectFormat(objects)!==format)throw Error('联动对象必须使用 mc-map-studio-2 工程格式')
+  return
+ }
+ const byId=new Map(objects.map(o=>[o.id,o]))
+ if(byId.size!==objects.length)throw Error('对象编号重复')
+ for(const o of objects){
+  if('assembly' in o){
+   if(o.kind!=='building'||!o.assembly||!exact(o.assembly,['recipe','version','slots'])||
+      !exact(o.assembly.slots,slots)||o.manual)throw Error('联动建筑或槽位无效 '+o.id)
+   const ids=slots.map(slot=>o.assembly!.slots[slot])
+   if(new Set([o.id,...ids]).size!==3)throw Error('联动槽位重复或自引用 '+o.id)
+   for(const expected of derivedPrefabs(o,{cells:0,writes:0,volume:0})){
+    const child=byId.get(expected.id),slot=expected.binding!.slot
+    if(child?.kind!=='prefab'||child.binding?.parentId!==o.id||child.binding.slot!==slot)
+     throw Error('联动构件缺失或归属不符 '+o.id+' / '+slot)
+    if(child.manual||child.x!==expected.x||child.y!==expected.y||child.z!==expected.z||
+       child.rotation!==expected.rotation||child.mirror!==expected.mirror||child.includeAir!==expected.includeAir||
+       !!child.hidden!==!!o.hidden||!!child.locked!==!!o.locked||!sameTemplate(child.template,expected.template))
+     throw Error('联动构件快照不符 '+o.id+' / '+slot)
+   }
+  }
+  if('binding' in o){
+   if(o.kind!=='prefab'||!o.binding||!exact(o.binding,['parentId','slot'])||!slots.includes(o.binding.slot))
+    throw Error('联动构件槽位无效 '+o.id)
+   const parent=byId.get(o.binding.parentId)
+   if(parent?.kind!=='building'||parent.assembly?.slots?.[o.binding.slot]!==o.id)
+    throw Error('联动构件缺少对应主体 '+o.id)
+  }
+ }
+}
