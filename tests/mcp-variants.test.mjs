@@ -16,9 +16,9 @@ const {createSession,createSkills,skillInfo,planText}=bundle(`
 const name='china-millennium',origin={x:231,y:65,z:-117}
 const validate=(tools,method,args)=>check(args,tools.find(t=>t.name===method).inputSchema)
 
-async function client(t){
+async function client(t,template=name){
  const root=await mkdtemp(join(tmpdir(),'millennium-'))
- const session=await createSession({root,enabled:[name]})
+ const session=await createSession({root,enabled:[template]})
  t.after(async()=>{await session.close();await rm(root,{recursive:true,force:true})})
  let {revision}=await session.call('studio_status',{},new AbortController().signal)
  return async(method,args={})=>{
@@ -74,19 +74,20 @@ test('a validated assembly keeps IDs through atomic edits, save, detach, remove 
  assert.deepEqual((await call('list_objects')).entries.map(e=>e.id),placed.ids)
 })
 
-test('all 17 millennium variants validate, apply and reopen with the original object order',async t=>{
- const call=await client(t)
+for(const [template,count] of [[name,17],['china-districts',8]])
+test('all '+count+' '+template+' templates validate, apply and reopen with the original object order',async t=>{
+ const call=await client(t,template)
  const {skills:[skill]}=await call('list_skills')
- assert.equal(skill.variants.length,16)
+ assert.equal(skill.variants.length,count-1)
  for(const variant of [undefined,...skill.variants]){
   const path=(variant??'default')+'.mcs'
   await call('open_project',{mode:'new'})
-  const plan=await call('validate_design',{template:name,origin,...(variant?{variant}:{})})
+  const plan=await call('validate_design',{template,origin,...(variant?{variant}:{})})
   assert.ok(plan.valid,plan.issues.join())
   const placed=await call('apply_design',{planId:plan.planId})
   assert.deepEqual(placed.ids,plan.ids)
   const saved=await call('save_project',{path})
-  assert.equal(saved.format,variant?'mc-map-studio-1':'mc-map-studio-2')
+  assert.equal(saved.format,template===name&&!variant?'mc-map-studio-2':'mc-map-studio-1')
   await call('open_project',{mode:'open',path})
   assert.deepEqual((await call('list_objects',{limit:64})).entries.map(o=>o.id),plan.ids)
  }

@@ -10,6 +10,7 @@
     "build": "node tools/build.cjs",
     "desktop": "npm run desktop:build && npm --prefix desktop start --",
     "desktop:build": "node tools/build-desktop.cjs",
+    "districts": "node tools/district-projects.mjs",
     "desktop:check": "tsc --noEmit -p desktop/tsconfig.json",
     "desktop:test": "node --test \"desktop/*.test.mjs\"",
     "start": "node mcp/stdio.cjs",

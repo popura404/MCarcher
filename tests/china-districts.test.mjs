@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
+import {districtProject} from '../tools/district-projects.mjs'
 
 const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPlan,parseSkill,exercise,
- createSkills,readSkill,SceneIndex,auditDistrict,auditBuilding,itemsBounds,architectureLesson,presets}=bundle(`
+ createSkills,readSkill,SceneIndex,auditDistrict,auditBuilding,itemsBounds,architectureLesson,districtCard,presets}=bundle(`
  export * from './src/model'
  export {proposal} from './src/planner'
  export {reviewPlan} from './src/agent-plan'
@@ -14,7 +15,7 @@ const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPla
  export {auditDistrict} from './src/district-audit'
  export {auditBuilding} from './src/building-audit'
  export {itemsBounds} from './src/assembly'
- export {architectureLesson,presets} from './src/skill-presets'
+ export {architectureLesson,districtCard,presets} from './src/skill-presets'
 `)
 const name='china-districts',doc=presets.find(d=>d.name===name)
 const origin={x:-149,y:71,z:247}
@@ -51,7 +52,9 @@ test('the opt-in district shelf serves ordinary, paged operations with no implic
  assert.deepEqual(info.variants,Object.keys(reference).slice(1))
  assert.doesNotMatch(shelf.read({name}).markdown,/operations|mapstudio/)
  assert.deepEqual(parseSkill(doc.text),doc)
+ assert.equal(districtCard(parseSkill(doc.text)),undefined)
  for(const variant of [undefined,...info.variants]){
+  assert.equal(districtCard(doc,variant).buildings,reference[variant||'convention'])
   if(variant)assert.ok(doc.guide.includes(variant))
   let offset=0,text=''
   do{
@@ -68,6 +71,56 @@ test('the opt-in district shelf serves ordinary, paged operations with no implic
  for(const more of [{operations:[]},{anchor:'north'},{url:'file:'}])
   assert.throws(()=>parseSkill(doc.text.replace(ref,JSON.stringify({...JSON.parse(ref),...more}))),/仅接受/)
  assert.throws(()=>parseSkill(doc.text.replace('"district":"electronics"','"district":"convention"')),/重复/)
+})
+
+test('all eight neighbourhoods share a continuous public road network and retain their entrances',async()=>{
+ const {project,view,sites}=districtProject('all')
+ const saved=serialize(project,view),p=parseProject(saved)
+ assert.equal(serialize(p,p.view),saved)
+ assert.equal(p.marks.length,8)
+ assert.equal(p.objects.length,228)
+ assert.equal(p.world,undefined)
+ assert.equal(p.catalog,undefined)
+ assert.equal(new Set(p.objects.map(o=>o.id)).size,p.objects.length)
+ const scene={project:p,index:new SceneIndex(p.objects)}
+ const b=itemsBounds(p.objects)
+ const w=b.maxX-b.minX+3,h=b.maxZ-b.minZ+3
+ const ix=(x,z)=>(z-b.minZ+1)*w+x-b.minX+1
+ const road=new Uint8Array(w*h),blocked=new Uint8Array(w*h)
+ const emit=(x,y,z,state)=>{
+  if(y<=p.ground)return
+  const i=ix(x,z),bit=1<<(y-p.ground-1)
+  if(state==='minecraft:air')blocked[i]&=~bit
+  else blocked[i]|=bit
+ }
+ emit.roadSurface=({x,z,kind})=>{road[ix(x,z)]=kind==='lane'?1:2}
+ design(p.objects,emit,{...b,maxY:p.ground+2})
+ // Follow lanes or pavements only, starting on the pavement outside the
+ // convention centre. No shortcuts through unbuilt grass or private yards.
+ const queue=[ix(215,-185)]
+ const reached=new Uint8Array(w*h)
+ assert.equal(road[queue[0]],2)
+ assert.equal(blocked[queue[0]],0)
+ reached[queue[0]]=1
+ for(let i=0;i<queue.length;i++)for(const step of [-1,1,-w,w]){
+  const j=queue[i]+step
+  if(!road[j]||blocked[j]||reached[j])continue
+  reached[j]=1;queue.push(j)
+ }
+ for(const {id,origin:{x,z}} of sites){
+  assert.ok(reached[ix(x,z+7)],id)
+  for(const dz of [-2,2])for(let dx=-112;dx<112;dx++){
+   const j=ix(x+dx,z+dz)
+   assert.equal(road[j],1,'lane gap at '+[x+dx,z+dz])
+   assert.ok(reached[j],'blocked avenue at '+[x+dx,z+dz])
+  }
+  for(let dz=-192;dz<=0;dz++)assert.ok(reached[ix(x+101,z+dz)],'blocked cross street at '+[x+101,z+dz])
+  const ids=p.objects.filter(o=>o.kind==='building'&&o.id.startsWith(id+'-')).map(o=>o.id)
+  const check=await auditDistrict(scene,{ids})
+  assert.deepEqual(check.issues,[])
+  assert.equal(check.summary.pass,reference[id])
+  assert.ok(check.complete)
+ }
 })
 
 // Ground contacts, setbacks and roof details can be hard to see from a
