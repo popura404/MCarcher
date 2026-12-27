@@ -44,7 +44,7 @@ type Stats={chunks:number,missingChunks:number,samples:number,visited:number,wri
 
 export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
  const {project,world}=vp,serial=world?.serial
- const {objects,ground,zones,patches,catalog}=project
+ const {objects,ground,zones,patches,catalog,world:link}=project
  const stats:Stats={chunks:0,missingChunks:0,samples:0,visited:0,writes:0,candidates:0}
  const charge=roadBudget(),resolve=stateResolver(catalog?.blocks)
  const registry=blockIndex(catalog?.blocks),base=blockIndex()
@@ -53,14 +53,18 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
   signal?.throwIfAborted()
   if((vp as SamplingContext&{original?:boolean}).original)throw Error('当前显示原存档，请先切回设计视图')
   if(vp.project!==project||vp.world!==world||vp.world?.serial!==serial||project.objects!==objects||
-     project.ground!==ground||project.zones!==zones||project.patches!==patches||project.catalog!==catalog)
+     project.ground!==ground||project.zones!==zones||project.patches!==patches||project.catalog!==catalog||project.world!==link)
    throw Error('巡检期间工程或存档已变化，请重新巡检')
   if(project.world&&!world)throw Error('存档离线，请先重新关联存档再巡检')
  }
  async function pause(){
   check()
   if(performance.now()-slice<6)return
-  await new Promise(resolve=>setTimeout(resolve,0))
+  // Yield to pending IPC promptly in Node, even with coarse OS timers.
+  await new Promise<void>(resolve=>{
+   if(typeof setImmediate==='function')setImmediate(resolve)
+   else setTimeout(resolve,0)
+  })
   check()
   slice=performance.now()
  }
@@ -75,6 +79,7 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
   const sections=new Map(restored.sections!.map(s=>[s.y,s.blocks]))
   const palette:DistrictCell[]=c.palette.map(state=>({state,source:'world'}))
   const air:DistrictCell={state:AIR,source:'world'}
+  let damaged=false
   for(const g of grids){
    const b=g.box,left=Math.max(b.minX,c.cx*16),right=Math.min(b.maxX,c.cx*16+15)
    for(let y=b.minY;y<=b.maxY;y++){
@@ -85,7 +90,10 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
      for(let x=left;x<=right;x++,i++,j++){
       const cell=before?palette[before[j]]:air
       const state=after?restored.palette[after[j]]:AIR
-      if(!cell?.state||!state){g.incomplete=true;continue}
+      if(!cell?.state||typeof cell.state!=='string'||!state||typeof state!=='string'){
+       damaged=g.incomplete=true
+       continue
+      }
       g.cells[i]=cell.state===state?cell:{source:'restored',state}
      }
     }
@@ -95,6 +103,7 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
     g.cells[i]={...g.cells[i],blockEntity:true}
    }
   }
+  if(damaged)stats.missingChunks++
  }
 
  async function sample(boxes:(Bounds|null)[]){
@@ -158,23 +167,24 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    await pause()
   }
   let owner=''
-  const states=new Map<string,{state:string,entity:boolean}>()
+  // A generated wall or floor can cover thousands of positions with the
+  // same material and owner. Allocate separate records only for exceptions.
+  const states=new Map<string,DistrictCell>()
   const emit:Emit=(x,y,z,raw)=>{
    if(stats.writes>=500000)throw new SearchLimit()
    stats.writes++
    const i=g.index(x,y,z),old=g.cells[i]
    if(old.protected)return
-   let material=states.get(raw)
-   if(!material){
+   let cell=states.get(raw)
+   if(!cell||cell.objectId!==owner){
     const state=resolve(raw),id=state.split('[',1)[0]
-    material={state,entity:!!(registry.get(id)?.blockEntity||base.get(id)?.blockEntity)}
-    states.set(raw,material)
+    cell={source:'design',objectId:owner,state}
+    if(registry.get(id)?.blockEntity||base.get(id)?.blockEntity)cell.blockEntity=true
+    states.set(raw,cell)
    }
-   const {state,entity}=material
-   const cell:DistrictCell={source:'design',objectId:owner,state}
-   if(old.source==='unknown'||old.baseUnknown)cell.baseUnknown=true
-   if(old.blockEntity||entity)cell.blockEntity=true
-   if(old.objectId&&old.objectId!==owner&&old.state!==state)cell.previousId=old.objectId
+   if(old.source==='unknown'||old.baseUnknown)cell={...cell,baseUnknown:true}
+   if(old.blockEntity&&!cell.blockEntity)cell={...cell,blockEntity:true}
+   if(old.objectId&&old.objectId!==owner&&old.state!==cell.state)cell={...cell,previousId:old.objectId}
    g.cells[i]=cell
   }
   emit.source=id=>{owner=id}

@@ -206,10 +206,11 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
  for(const [i,o] of items.entries()){
   await sampler.pause()
   const g=grids[i],doors=lanes[i]
+  grids[i]=undefined
   const result:DistrictBuilding={id:o.id,status:'unknown',entry:doors[0]?.door??null,entryWidth:doors.length,
    openWidth:0,start:null,target:null,roadId:null,distance:null,bounds:g?.box??null}
   const add:AddIssue=(code,at,severity='warning',roadId)=>{
-   const cell=at&&g?.get(at.x,at.y,at.z)
+   const cell=code==='SEARCH_LIMIT'||code==='NO_SIDEWALK_TARGET'?null:at&&g?.get(at.x,at.y,at.z)
    report.issues.push({code,severity,buildingId:o.id,blockerId:cell?.objectId??null,at,
     state:cell?.state??null,source:cell?.source??null,hint:hints[code],
     ...(cell?.previousId?{previousId:cell.previousId}:{}),...(roadId?{roadId}:{}),

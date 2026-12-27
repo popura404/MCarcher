@@ -151,7 +151,9 @@ test('the road observer sees only merged tops. Source, emission order, clipping 
 
 test('unknown chunks are never proof of access. An unrelated missing chunk need not invalidate a known path',async()=>{
  const vp=ctx(objects,world())
- for(const broken of [null,{error:'SECRET'},{...chunk(0,1),partial:true},chunk(2,1),{...chunk(0,1),sections:undefined}]){
+ const corrupt=chunk(0,1)
+ corrupt.sections[0].blocks[5*16+10]=65535
+ for(const broken of [null,{error:'SECRET'},{...chunk(0,1),partial:true},chunk(2,1),{...chunk(0,1),sections:undefined},corrupt]){
   vp.readChunks=async coords=>coords.map(([x,z])=>x===0&&z===1?broken:chunk(x,z))
   const r=await auditDistrict(vp,{ids:['home']})
   assert.equal(r.summary.unknown,1);assert.equal(r.stats.missingChunks,1)
