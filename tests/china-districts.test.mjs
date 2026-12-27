@@ -1,10 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
-import {districtProject} from '../tools/district-projects.mjs'
 
 const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPlan,parseSkill,exercise,
- createSkills,readSkill,SceneIndex,auditDistrict,auditBuilding,itemsBounds,architectureLesson,districtCard,presets}=bundle(`
+ createSkills,readSkill,SceneIndex,auditDistrict,auditBuilding,itemsBounds,architectureLesson,districtCard,presets,districtProject,keys}=bundle(`
  export * from './src/model'
  export {proposal} from './src/planner'
  export {reviewPlan} from './src/agent-plan'
@@ -16,6 +15,7 @@ const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPla
  export {auditBuilding} from './src/building-audit'
  export {itemsBounds} from './src/assembly'
  export {architectureLesson,districtCard,presets} from './src/skill-presets'
+ export {districtProject,keys} from './src/districts/projects'
 `)
 const name='china-districts',doc=presets.find(d=>d.name===name)
 const origin={x:-149,y:71,z:247}
@@ -73,14 +73,37 @@ test('the opt-in district shelf serves ordinary, paged operations with no implic
  assert.throws(()=>parseSkill(doc.text.replace('"district":"electronics"','"district":"convention"')),/重复/)
 })
 
+test('each sample is a portable project, framed at its saved camera angle',()=>{
+ assert.deepEqual(keys.slice(3),Object.keys(reference))
+ for(const key of keys){
+  const {project:p,view:v,sites}=districtProject(key)
+  assert.equal(p.world,undefined)
+  assert.equal(p.catalog,undefined)
+  assert.equal(p.marks.length,sites.length)
+  const saved=serialize(p,v),opened=parseProject(saved)
+  assert.equal(serialize(opened,opened.view),saved)
+  const c=Math.cos(v.angle),s=Math.sin(v.angle)
+  for(const o of p.objects){
+   const b=bounds(o)
+   for(const dx of [b.minX-v.x,b.maxX+1-v.x])for(const dz of [b.minZ-v.z,b.maxZ+1-v.z]){
+    assert.ok(Math.abs(dx*c-dz*s)*v.zoom<460,key+' clips '+o.name+' horizontally')
+    for(const dy of [b.minY-v.y-1,b.maxY-v.y]){
+     const y=Math.sin(v.pitch)*(dx*s+dz*c)-Math.cos(v.pitch)*dy
+     assert.ok(Math.abs(y)*v.zoom<375,key+' clips '+o.name+' vertically')
+    }
+   }
+  }
+ }
+})
+
 test('all eight neighbourhoods share a continuous public road network and retain their entrances',async()=>{
  const {project,view,sites}=districtProject('all')
  const saved=serialize(project,view),p=parseProject(saved)
  assert.equal(serialize(p,p.view),saved)
  assert.equal(p.marks.length,8)
  assert.equal(p.objects.length,228)
- assert.equal(p.world,undefined)
- assert.equal(p.catalog,undefined)
+ assert.equal(p.objects.filter(o=>o.kind==='road').length,53)
+ assert.equal(p.objects.reduce((n,o)=>n+(o.floors??0),0),614)
  assert.equal(new Set(p.objects.map(o=>o.id)).size,p.objects.length)
  const scene={project:p,index:new SceneIndex(p.objects)}
  const b=itemsBounds(p.objects)

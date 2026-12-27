@@ -339,10 +339,23 @@ dialog:has(#skillShelf) .error:not(:empty){padding:7px 18px 12px;margin:0}
 .skBar button:first-child{margin-right:auto}
 #skillEditor>small{display:block;margin:8px 0}
 .streetPlan{display:block;width:100%;margin:6px 0 10px;border-radius:4px}
-.districtPhotos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 20px}
+.districtPhotos{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin:0 0 12px}
 .districtPhotos figcaption{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;font-size:13px;color:var(--dim)}
 .districtPhotos strong{font-size:16px;color:var(--text)}
-.districtPhotos img{width:100%;height:auto;min-width:0;border-radius:4px}
+.districtPhotos button{grid-column:2;position:relative;padding:0;width:100%;height:100%;aspect-ratio:3/2;overflow:hidden;cursor:zoom-in}
+.districtPhotos button[aria-pressed=true]{grid-area:2/1/4/2;cursor:default}
+.districtPhotos img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.districtPhotos button[aria-pressed=false]:hover img{filter:brightness(1.12)}
+.districtCities{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--dim);font-size:13px;margin-bottom:18px}
+.districtCities span{margin-right:4px}
+@media(max-height:840px){
+ #skillArticle:has(.districtPhotos){padding-top:12px}
+ .districtCities{margin-bottom:8px}
+ .districtPhotos{display:flex;flex-wrap:wrap;align-items:center}
+ .districtPhotos figcaption{flex-basis:100%}
+ .districtPhotos button{flex:1;height:auto}
+ .districtPhotos button[aria-pressed=true]{flex:1.6}
+}
 .skBar{flex-shrink:0;border-top:1px solid var(--line);padding:13px 18px;justify-content:flex-end;flex-wrap:wrap}
 .skBar label{display:flex;align-items:center;gap:6px;margin-right:auto;color:var(--accent)}
 #skillAudit section{margin-top:12px;padding:12px;background:#14171c}

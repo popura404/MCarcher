@@ -9,6 +9,7 @@ import {paint,icon,btn,section,field,input,number,check,pair,select,badge,modal,
 import {surfaceContext} from './ai-context'
 import {showSkills,ensureSkills,activeSkills,resetAssistantSkills} from './skill-ui'
 import {sampleScene,architectureLesson,districtCard} from './skill-presets'
+import {districtProject,type City} from './districts/projects'
 import {refSize} from './skill-access'
 import {exercise,skillReferences,type SkillDoc} from './skills'
 import {summary,aiPrompt} from './planner'
@@ -535,7 +536,7 @@ function zoom(f:number,sx=vp.W/2,sy=vp.H/2){
  const was=a.zoom
  a.zoom=limit(a.zoom*f,.000001,90)
  if((a.zoom<1.5)!==(was<1.5))render()
- if(a.mode==='3d'&&a.zoom<Math.max(3.5,vp.W/305))mode('map')
+ if(a.mode==='3d'&&a.zoom<was&&a.zoom<Math.max(3.5,vp.W/305))mode('map')
  if(a.mode==='map'){a.x=point.x-(sx-vp.W/2)/a.zoom;a.z=point.z-(sy-vp.H/2)/a.zoom}
  vp.invalidate()
 }
@@ -1003,8 +1004,17 @@ async function practice(doc:SkillDoc,variant?:string){
   review(lesson,doc)
  })
 }
+function openCity(key:City){
+ return ensureSaved(()=>{
+  const {project,view}=districtProject(key,vp.W,vp.H)
+  close()
+  reset(project,undefined,view)
+  tab='marks';render()
+  toast('左侧书签可定位各街区。整片工程请按选区分批导出施工包。',false,6500)
+ })
+}
 function skillLibrary(){
- return showSkills({project:p,selected,hasExample:hasStreet,practice,preview:(d,variant)=>review(exercise(d,area?center(area):centerPoint(),variant),d),assistant:assist})
+ return showSkills({project:p,selected,hasExample:hasStreet,practice,openCity,preview:(d,variant)=>review(exercise(d,area?center(area):centerPoint(),variant),d),assistant:assist})
 }
 function aiContext(){
  const center=centerPoint(),prompt=val('prompt')

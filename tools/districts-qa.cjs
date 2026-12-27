@@ -18,11 +18,15 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
   await picker.selectOption(variant)
   const id=variant||'convention'
   const images=page.locator('.districtPhotos img')
-  assert.equal(await images.count(),2)
+  assert.equal(await images.count(),3)
   assert.deepEqual(await images.evaluateAll(async els=>Promise.all(els.map(async el=>{
    await el.decode()
    return [el.getAttribute('src'),el.naturalWidth,el.naturalHeight]
-  }))),['','-near'].map(s=>['districts/'+id+s+'.jpg',1620,1080]))
+  }))),['','-near','-street'].map(s=>['districts/'+id+s+'.jpg',1620,1080]))
+  for(const n of [2,1,0]){
+   await images.nth(n).click()
+   assert.equal(await loc('[data-photo][aria-pressed=true] img').getAttribute('src'),await images.nth(n).getAttribute('src'))
+  }
   const caption=await loc('.districtPhotos figcaption').innerText()
   for(const label of [name,buildings+' 栋',roads+' 条道路'])assert.ok(caption.includes(label),caption)
   if(!variant){
@@ -50,6 +54,46 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
   assert.ok(project.objects.some(o=>o.kind==='prefab'))
   await shot('district-'+id)
   console.log(name,project.objects.length,'objects saved')
+ }
+ // Cancelling an unsaved switch keeps the original practice project.
+ await action('undo')
+ const open=async key=>{
+  await action('skills')
+  await loc('[data-doc=china-districts]').click()
+  await loc('[data-skill='+key+']').click()
+ }
+ await open('all')
+ assert.equal(await loc('dialog h2').innerText(),'保留当前工程？')
+ await action('close')
+ assert.equal(await loc('#name').textContent(),'江湾理工练习')
+ for(const [key,title,count,n] of [['all','大陆街区全景',228,8],['nineties','九十年代街区',109,4],['millennium','千禧年街区',119,4]]){
+  await open(key)
+  if(key==='all')await action('discard')
+  await loc('dialog').waitFor({state:'hidden'})
+  await settle()
+  assert.equal(await loc('#name').textContent(),title)
+  assert.equal(await page.locator('[data-do^="visit:"]').count(),n)
+  await shot('city-'+key)
+  if(key==='all'){
+   const box=await loc('#layer').boundingBox()
+   await page.mouse.move(box.x+box.width/2,box.y+box.height/2)
+   await page.mouse.wheel(0,-100)
+   await settle()
+   assert.ok(await loc('[data-do="3d"]').evaluate(el=>el.classList.contains('on')))
+  }
+  await action('save')
+  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('工程已保存'))
+  const file=path.join(output,title+'.mcs')
+  const p=JSON.parse(gunzipSync(fs.readFileSync(file)))
+  assert.equal(p.objects.length,count)
+  assert.equal(p.marks.length,n)
+  assert.equal(p.world,undefined)
+  for(let i=0;i<n;i++){
+   await action('visit:'+i)
+   assert.ok((await loc('footer').innerText()).includes('X '+p.marks[i].x+' Y '+p.marks[i].y+' Z '+p.marks[i].z))
+  }
+  await settle()
+  console.log(title,count,'objects and',n,'bookmarks')
  }
  assert.deepEqual(errors,[])
 }

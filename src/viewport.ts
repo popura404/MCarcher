@@ -354,12 +354,18 @@ export class Viewport{
   const wx=mode==='walk'?7:Math.min(three?13:20,Math.ceil(this.W/(32*zoom))+1)
   const wz=mode==='walk'?7:Math.min(three?13:20,Math.ceil(this.H/(32*zoom))+1)
   const r=Math.min(15,Math.ceil(Math.hypot(wx,wz)*1.35)+2)
+  // Saved flat panoramas can span two adjacent 31-chunk windows. Keep
+  // the 31-row depth and cap the total at 61 × 31 tiles. Linked worlds,
+  // street-level walks and regular interactive zooms retain their limits.
+  const wide=mode==='3d'&&!this.world&&this.W/zoom>448
+  const rx=wide?Math.min(30,Math.ceil(this.W/(32*zoom))+1):three?r:wx
+  const rz=three?r:wz
   const list:Task[]=[]
   // Account for the vertical distance from a high-rise focus to the flat
   // ground. Culling only at the camera target leaves gaps along the top.
   const northMargin=this.world?16:16+Math.max(0,this.view.y-this.project.ground)*Math.cos(this.view.pitch)
   this.targets.clear()
-  if(!overview)for(let cz=midZ-(three?r:wz);cz<=midZ+(three?r:wz);cz++)for(let cx=midX-(three?r:wx);cx<=midX+(three?r:wx);cx++){
+  if(!overview)for(let cz=midZ-rz;cz<=midZ+rz;cz++)for(let cx=midX-rx;cx<=midX+rx;cx++){
    const id=key(cx,cz)
    const dist=sq(cx-midX)+sq(cz-midZ)
    if(three&&mode!=='walk'){

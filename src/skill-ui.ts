@@ -5,6 +5,7 @@ import {lessonMarkup,streetPlan} from './skill-markup'
 import {architectureLesson,districtCard,isPreset,presets,presetNames,sampleScene} from './skill-presets'
 import {labelFilter,matchesSkill,parseEnabled,refSize} from './skill-access'
 import type {Project} from './model'
+import type {City} from './districts/projects'
 import {checkRoadLesson} from './road-lesson'
 import {auditBuilding} from './building-audit'
 
@@ -49,7 +50,7 @@ export function ensureSkills(){
 function button(action:string,label:string,ic='',cls=''){
  return '<button type="button" data-skill="'+action+'" class="'+cls+'">'+(ic?icon(ic):'')+esc(label)+'</button>'
 }
-type Actions={project:Project,selected:string,hasExample:boolean,practice:(d:SkillDoc,variant?:string)=>Promise<void>,preview:(d:SkillDoc,variant?:string)=>void,assistant:()=>void}
+type Actions={project:Project,selected:string,hasExample:boolean,practice:(d:SkillDoc,variant?:string)=>Promise<void>,openCity:(key:City)=>Promise<void>,preview:(d:SkillDoc,variant?:string)=>void,assistant:()=>void}
 function templatePicker(doc:SkillDoc){
  if(!doc.variants||!doc.example)return ''
  const entries=Object.entries({'':doc.example,...doc.variants}).map(([id,text])=>{
@@ -65,10 +66,11 @@ function lessonArticle(doc:SkillDoc,variant:string){
  if(!card)return guide
  const {id,era,buildings,roads}=card,title=esc(card.title)
  const count=buildings+' 栋'+(id==='mill'?'及 4 间高跨车间':'')
- const photo=(tail:string,alt:string)=>'<img src="districts/'+id+tail+'.jpg" width="1620" height="1080" alt="'+title+alt+'">'
+ const photo=(tail:string,alt:string)=>'<button type="button" data-photo aria-pressed="'+(!tail)+'" title="查看'+alt+'">'+
+  '<img src="districts/'+id+tail+'.jpg" width="1620" height="1080" alt="'+title+alt+'"></button>'
  return '<figure class="districtPhotos">'+
   '<figcaption aria-live="polite"><strong>'+title+' · '+era+'</strong><span>'+count+'　'+roads+' 条道路</span></figcaption>'+
-  photo('','鸟瞰')+photo('-near','近景')+'</figure>'+guide
+  photo('','鸟瞰')+photo('-near','近景')+photo('-street','街景')+'</figure>'+guide
 }
 function setActive(doc:SkillDoc,state:boolean){
  if(!state){enabled.delete(doc.name);return}
@@ -96,9 +98,14 @@ export async function showSkills(actions:Actions){
   const base=isPreset(doc),road=doc.name===SPOTLIGHT,canCheck=road||architectureLesson(doc)
   const sample=doc.example!==undefined,active=enabled.has(doc.name)
   const practice=base&&sample&&(!sampleScene(doc)||actions.hasExample)
+  const facts=districtCard(doc)?
+   '<div class="districtCities"><span>打开连片工程</span>'+
+    button('all','八区全景','Map','bordered')+button('nineties','九十年代','','bordered')+
+    button('millennium','千禧年','','bordered')+'</div>':
+   '<div class="skFacts"><span>'+icon('Library')+esc(categoryLabel(doc.category))+'</span><span>'+icon('Boxes')+esc(modLabel(doc))+'</span><span title="仅统计说明和指南。启用 MCP 分享后，客户端也可以单独读取练习 JSON。">'+icon('BookOpen')+'指南 '+refSize(doc).toLocaleString('zh-CN')+' 字</span></div>'
   const lesson='<div id="skillArticle" class="scroll"><div class="skTitle"><div><small>'+(base?'内置预设':'本机导入')+'　$'+esc(doc.name)+'</small><h3>'+esc(doc.title)+'</h3></div>'+
    '<div class="row">'+button('export','导出','FileOutput')+(base?button('clone','创建副本','Copy'):button('edit','编辑','PenLine')+button('remove','移除','','danger'))+'</div></div>'+
-   '<div class="skFacts"><span>'+icon('Library')+esc(categoryLabel(doc.category))+'</span><span>'+icon('Boxes')+esc(modLabel(doc))+'</span><span title="仅统计说明和指南。启用 MCP 分享后，客户端也可以单独读取练习 JSON。">'+icon('BookOpen')+'指南 '+refSize(doc).toLocaleString('zh-CN')+' 字</span></div>'+
+   facts+
    (road?streetPlan():'')+
    '<div id="skillAudit" aria-live="polite"></div><article>'+lessonArticle(doc,'')+'</article></div>'
   const tools='<div class="skAccess"><div><label>'+check('skillMCP',isShared(doc))+'启用 MCP 分享</label><small>'+(base?'本机记住选择，跨工程生效':'关闭连接或切换工程后停用')+'</small></div>'+
@@ -158,6 +165,7 @@ export async function showSkills(actions:Actions){
   share.onchange=()=>{setShared(doc,share.checked);list()}
 
   async function handle(action:string){
+   if((action==='all'||action==='nineties'||action==='millennium')&&districtCard(doc))return actions.openCity(action)
    if(action==='clearFilters'){clearFilters();library();return}
    if(action==='clear'){
     published.clear();shared.clear();enabled.clear()
@@ -207,6 +215,10 @@ export async function showSkills(actions:Actions){
   }
   shelf.onclick=e=>{
    const target=(e.target as Element).closest<HTMLButtonElement>('button')
+   if(target?.hasAttribute('data-photo')){
+    for(const b of shelf.querySelectorAll('[data-photo]'))b.setAttribute('aria-pressed',String(b===target))
+    return
+   }
    if(target?.dataset.doc){current=target.dataset.doc;library();return}
    const action=target?.dataset.skill
    if(!target||!action)return

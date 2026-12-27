@@ -37,5 +37,5 @@ buildSync({
 for(const name of ['index.html','app.css'])fs.copyFileSync('src/'+name,'dist/'+name)
 fs.mkdirSync('dist/districts',{recursive:true})
 for(const name of fs.readdirSync('docs/images/districts')){
- if(/^[a-z]+(-near)?\.jpg$/.test(name))fs.copyFileSync('docs/images/districts/'+name,'dist/districts/'+name)
+ if(/^[a-z]+(-near|-street)?\.jpg$/.test(name))fs.copyFileSync('docs/images/districts/'+name,'dist/districts/'+name)
 }
