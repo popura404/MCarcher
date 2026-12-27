@@ -1,6 +1,6 @@
 ---
 name: china-districts
-description: 中国大陆 1990 年代和千禧年前后的连片街区，原版大厦、商业街、职工新村、花园小区、棉纺厂和电子工业园，可分区拼接。
+description: 中国大陆 1990 年代和千禧年前后的连片街区，原版大厦、商业街、职工新村、花园小区、棉纺厂、电子工业园、中学校园和大学新校区，可分区拼接。
 metadata:
   mapstudio-category: building
   mapstudio-mods: vanilla
@@ -19,6 +19,10 @@ metadata:
 ## 厂区 · mill / industrial
 
 江桥一棉 mill 四间锯齿顶车间沿南北方向开高窗，西侧设铁路专用线，东侧保留烟囱和水塔。海丰工业园 industrial 的六栋标准厂房按工序分排，货运专道与职工主路分设，东侧有宿舍、食堂和球场。
+
+## 校园 · middle / university
+
+城南一中 middle 将三排外廊教学楼和实验楼布置在校道两旁，东侧有跑道、看台、升旗台和球场。江湾理工 university 用图书馆钟楼对景，三座步桥串联南北教学区，宿舍在北。
 
 ## 拼接与修改
 
@@ -46,4 +50,12 @@ metadata:
 
 ```mapstudio industrial
 {"anchor":"center","district":"industrial"}
+```
+
+```mapstudio middle
+{"anchor":"center","district":"middle"}
+```
+
+```mapstudio university
+{"anchor":"center","district":"university"}
 ```

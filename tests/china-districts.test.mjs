@@ -18,7 +18,7 @@ const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPla
 `)
 const name='china-districts',doc=presets.find(d=>d.name===name)
 const origin={x:-149,y:71,z:247}
-const reference={convention:12,electronics:16,workers:18,garden:16,mill:8,industrial:14}
+const reference={convention:12,electronics:16,workers:18,garden:16,mill:8,industrial:14,middle:8,university:13}
 
 // Prove a common ground-level route from the public pavement to every door.
 // Allow no jumps or shortcuts through buildings. The first two air cells
@@ -112,11 +112,14 @@ for(const [key,n] of Object.entries(reference))test(key+' keeps all storeys, str
   targets.push([x,z-31])
  }
  walk(p.objects,targets)
- const streets=new Set()
- design(p.objects.filter(o=>o.kind==='road'),(x,y,z)=>streets.add(x+','+z))
+ const streets=new Set(),sidewalks=new Set()
+ const surface=(x,y,z)=>streets.add(x+','+z)
+ surface.roadSurface=({kind,x,z})=>{if(kind==='sidewalk')sidewalks.add(x+','+z)}
+ design(p.objects.filter(o=>o.kind==='road'),surface)
  for(const z of [0,-2,2])for(let x=-112;x<112;x++)assert.ok(streets.has([origin.x+x,origin.z+z].join()))
  for(let z=-192;z<=0;z++)assert.ok(streets.has([origin.x+101,origin.z+z].join()))
  design(p.objects.filter(o=>o.kind==='prefab'),(x,y,z,state)=>{
+  if(y===origin.y&&sidewalks.has(x+','+z))assert.fail('sidewalk overpainted at '+[x-origin.x,z-origin.z,state])
   if(y<=origin.y||y>origin.y+3||!streets.has(x+','+z))return
   // The only low structures in the public right of way are median railings.
   assert.ok(z===origin.z&&y===origin.y+1&&/^minecraft:(iron_bars|polished_andesite)/.test(state),

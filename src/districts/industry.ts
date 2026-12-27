@@ -85,7 +85,7 @@ export function mill(){
  const s=new Site(),{paving:p,green:g}=s
  const front=street(s,'纺织路 · 一棉南门','厂东路',17,false)
  s.road('职工大道',[[17,0],[17,-176]],7,2,true)
- s.road('运棉路',[[-99,-128],[101,-128]],7)
+ s.road('运棉路',[[-98,-128],[101,-128]],7)
  s.road('成品库路',[[-102,-68],[101,-68]],7)
  const admin=s.layer('一棉厂牌、门廊与宿舍晒台')
  for(const [i,x] of [-83,-42,47,79].entries()){

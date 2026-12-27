@@ -147,7 +147,7 @@ export function electronics(){
   wings(a,n,18,glass)
   if(i===1)crown(s.layer('八角塔冠与天线').at(x,-143),n*5,blue)
   if(i===3)for(let j=0;j<4;j++)a.box(-14+j*3,77+j*3,-12+j,14-j*3,79+j*3,-4-j,j%2?white:glass)
-  p.ground(x-19,-142,x+19,-134,'polished_diorite')
+  p.ground(x-18,-142,x+18,-134,'polished_diorite')
   g.grove(x-18,-180,x+18,-173,9)
  }
  const mall=s.layer('电子城 · 竖招、雨篷和连续骑楼')
@@ -155,7 +155,7 @@ export function electronics(){
  const colors=['blue_concrete','orange_concrete','red_concrete','cyan_concrete','yellow_concrete']
  for(const x of [-60,32]){
   p.ground(x,-122,x+9,-64,grey)
-  for(const z of [-115,-83])parking(g.at(x+8,z,90),4,['white_concrete','',red,'light_gray_concrete'])
+  for(const z of [-115,-84])parking(g.at(x+8,z,90),4,['white_concrete','',red,'light_gray_concrete'])
  }
  for(const [i,x] of [-102,56].entries()){
   parking(g.at(x,-49),5,['black_concrete','',iron,'',colors[i]])
