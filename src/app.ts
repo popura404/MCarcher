@@ -36,6 +36,7 @@ import {showFrontage} from './frontage-ui'
 import {showDetour} from './detour-ui'
 import {showGrade} from './grade'
 import {showDistrict} from './district-ui'
+import {showPlanning} from './planning/panel'
 import {manageChunks} from './chunk-ui'
 import {selectionActions,selectionDialog,selectionPanel,type SelectionClipboard} from './selection-ui'
 import {floorPanel,adjustFloor} from './floor-ui'
@@ -273,7 +274,7 @@ function inspector(){
  el.dataset.id=selected
  if(vp.original){el.innerHTML=section('原存档对照','<p>正在查看上次保存退出后的实际方块。设计草稿暂时隐藏。点击下方按钮或按 Q 返回编辑。</p>'+b('original','Eye','返回设计'));return}
  if(tool==='area'&&area){
-  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('街区通行',b('inspectDistrict','Footprints','巡检选区内的入口'))
+  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('街区规划',b('planDistrict','MapPinned','在选区内规划街区')+b('inspectDistrict','Footprints','巡检选区内的入口'))
   return
  }
  if(tool==='brush'){
@@ -1175,6 +1176,14 @@ async function act(command:string){
    })
   }
   case 'agent':return agent.open()
+  case 'planDistrict':{
+   if(drag||draft.length)throw Error('请先完成当前绘制，再规划街区')
+   const revision=version,selection=area
+   return showPlanning(vp,selection,centerPoint(),()=>revision===version&&selection===area,(next,id,extent)=>{
+    commit(next,'规划街区',id)
+    tab='objects';node=0;vp.focus(extent);switchTool('select')
+   })
+  }
   case 'inspectDistrict':{
    if(!o&&!area)return
    return showDistrict(vp,area?{area}:{ids:[o!.id]},q=>{

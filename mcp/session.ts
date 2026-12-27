@@ -15,6 +15,7 @@ import {auditDistrict} from '../src/district-audit'
 import {entryReview} from '../src/district-plan'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
+import {DistrictReviews} from './district'
 
 type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
 const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
@@ -42,6 +43,7 @@ export async function createSession(opts:Options){
  let saved=project
  const undo:Project[]=[],redo:Project[]=[]
  const plans=new Map<string,Prepared>()
+ const districts=new DistrictReviews()
  let patchPreviews=new PatchPreviews()
  let catalog:Project['catalog'],names:Record<string,string>=defaults
  function labels(){
@@ -54,6 +56,7 @@ export async function createSession(opts:Options){
  function advance(){
   counter++
   plans.clear()
+  districts.clear()
   patchPreviews=new PatchPreviews()
  }
  function commit(next:Project,barrier=false){
@@ -274,6 +277,10 @@ export async function createSession(opts:Options){
    }
   }
   if(a.revision!==revision())throw Error('Stale revision. Call studio_status and re-read affected objects.')
+  const checkRevision=()=>{
+   signal.throwIfAborted()
+   if(a.revision!==revision())throw Error('Stale revision. 工程已更改，请重新规划。')
+  }
   switch(name){
    case 'open_project':return open(a,signal)
    case 'save_project':{
@@ -284,15 +291,30 @@ export async function createSession(opts:Options){
    }
    case 'manage_design':return manage(a)
    case 'delete_chunks':return chunks(a,true,signal)
+   case 'plan_district':{
+    const {revision:_,...params}=a
+    return districts.preview(ctx,params,checkRevision)
+   }
+   case 'cancel_district':return districts.cancel(a.districtId)
+   case 'apply_district':{
+    const {next,result}=await districts.accept(ctx,a.districtId,a.confirm,checkRevision)
+    checkRevision()
+    districts.get(a.districtId)
+    commit(next)
+    return result
+   }
    case 'inspect_district':{
-    const {revision:expected,planId,...args}=a
+    const {revision:expected,planId,districtId,...args}=a
+    if(planId!==undefined&&districtId!==undefined)throw Error('请只提供 planId 或 districtId 其中一个')
+    const district=districtId===undefined?undefined:districts.get(districtId)
     const plan=planId===undefined?undefined:plans.get(planId)
     if(planId!==undefined&&!plan)throw Error('Plan expired. Validate again before inspecting.')
-    const scene=plan?{...project,objects:plan.objects}:project
+    const scene=plan?{...project,objects:plan.objects}:district?{...project,objects:[...project.objects,...district.items]}:project
     const report=await auditDistrict(sampling({...ctx,project:scene}),args,signal)
     signal.throwIfAborted()
     if(revision()!==expected||plan&&plans.get(planId)!==plan)throw Error('Stale district inspection. Retry with the current revision.')
-    return {scope:plan?'candidate':'draft',...report}
+    if(district)districts.get(districtId)
+    return {scope:plan||district?'candidate':'draft',...report}
    }
    case 'validate_design':case 'apply_design':return designCall(a,name==='apply_design',signal)
    case 'import_asset':{

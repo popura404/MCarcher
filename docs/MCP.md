@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-MCarcher 独立服务提供 [24 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
+MCarcher 独立服务提供 [27 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
 
 ## 连接与状态
 
@@ -89,6 +89,29 @@ MCarcher 独立服务提供 [24 个 MCP 工具](../mcp/tools.cjs)，支持在进
 | `inspect_building` | 按 `id` 检查建筑。省略 `level` 时返回巡检概览，指定从 0 起的层号时返回该层 ASCII 平面、门、楼梯和家具 |
 | `inspect_district` | 按 `ids` 或 `area` 在组合场景检查主入口和到人行道的通路。必填 `revision`，独立服务可传 `planId` 巡检候选方案 |
 | `search_blocks` | `query` 支持名称或 ID，可按 `namespace` 和 `registeredOnly` 筛选。施工前需核对 `registered`、`blockEntity`、`properties` 和 `defaultState` |
+
+## 离线规划街区
+
+先读取 `studio_status` 的 `revision`，在平地或已关联的 Java 1.20.1 世界调用 `plan_district`。以下参数适合 224 × 192 格平地。将 `revision` 换成当前值。
+
+```json
+{
+  "revision": "当前工程版本",
+  "area": {"minX":-112,"maxX":111,"minY":-64,"maxY":319,"minZ":-96,"maxZ":95},
+  "connections": [{"x":-100,"y":64,"z":0},{"x":99,"y":64,"z":0}],
+  "counts": {"warehouse":6,"residential":4,"shop":2},
+  "mainWidth":7,"branchWidth":5,"sidewalk":2,"spacing":54,
+  "setback":2,"gap":3,"waterBuffer":2,"maxSlope":6,"seed":1997
+}
+```
+
+- `area` 包括两端。每边水平长度最多 1,024 格，水平面积最多 393,216 格。预留地基、灯杆、屋顶和净空高度。
+- `connections` 可填 0 至 8 个路面接点。少于两点时会补选终点。点的 `roadId` 必须指向真实可见、相同标高的道路。主干路宽度与支路宽度仅计车道。`sidewalk` 是单侧人行道宽度。`spacing` 为支路间距，至少 24 格，填 0 仅生成主路。`maxSlope` 是每升降一格需要的最少水平格数，6 表示最大纵坡约 16.7%。
+- `counts` 省略时默认仓库 6、住宅 4、商铺 2。提供时未列出的用途为 0。仅规划路网可传空对象。`setback` 是道路外缘到建筑之间的退距，`gap` 是楼间净距，`waterBuffer` 是水面外再退让的格数。
+- `noBuild` 为额外禁建范围数组，`keepIds` 为保留对象编号。保护区和锁定对象始终保留。没有可用空间时会列出缺额。查看 `lots` 后把不想使用的地块编号放入 `excludedLotIds`，再用同一版本试算。
+- 返回的 `districtId` 绑定当前工程和本次试算结果。对象的 `objectId` 可供 `inspect_district` 使用，传入 `revision`、`districtId`、`ids` 和 `includePath: true` 核对主入口到人行道的通路。地块和道路的局部编号只用于本次规划关系。查看 `issues`、`access`、`shortfall` 和 `ready` 后再决定是否接受。
+- 放弃时调用 `cancel_district` 并提供 `revision`、`districtId`。接受时调用 `apply_district`，除上述两个参数外还必须明确传入 `confirm: true`。每个会话仅暂存最近 4 个街区候选，版本变化或重启即失效。普通设计的 `planId` 不可混用。
+- 确认时重读参与分析的原始区块，数据变化则重新试算。整片只产生一条撤销记录。用 `manage_design` 的 `undo` 或 `redo` 回退或恢复，`save_project` 另行保存。对关联世界仍需独立预检、导出施工包及游戏内确认。
 
 ## 街区通行巡检
 

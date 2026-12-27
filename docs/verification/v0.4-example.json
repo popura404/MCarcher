@@ -1,0 +1,53 @@
+{
+  "name": "MCarcher-Neighborhood",
+  "seed": 1997,
+  "area": {
+    "minX": -112,
+    "maxX": 111,
+    "minZ": -96,
+    "maxZ": 95,
+    "minY": -64,
+    "maxY": 319
+  },
+  "counts": {
+    "warehouse": 6,
+    "residential": 4,
+    "shop": 2
+  },
+  "objects": 24,
+  "added": 20,
+  "roads": 8,
+  "lots": 55,
+  "joins": 18,
+  "deadEnds": 0,
+  "access": 13,
+  "batches": [
+    {
+      "objects": 20,
+      "estimated": 146245,
+      "writes": 122431
+    }
+  ],
+  "world": {
+    "batches": 1,
+    "changes": 129165,
+    "chunks": 134,
+    "regions": 4,
+    "bytes": 582298
+  },
+  "projectBytes": 1524,
+  "zipBytes": 116748,
+  "verified": {
+    "chunks": 134,
+    "cells": 129165,
+    "solid": 50308,
+    "dataVersion": 3465
+  },
+  "times": {
+    "previewMs": 188.49,
+    "servicePreviewMs": 113.72,
+    "exportMs": 329.89,
+    "readbackMs": 113.51
+  },
+  "peakRssMiB": 289.74
+}

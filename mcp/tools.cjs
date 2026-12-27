@@ -54,8 +54,23 @@ const tools=[
  tool('list_objects','Page visible objects by kind or name. IDs are stable across saves.',{query,offset,limit,kind:one('road','building','prefab','terrain')}),
  tool('read_object','Read editable properties. Pages road points, prefab palettes or floor overrides.',{id,offset,limit:int(1,512)},['id']),
  tool('inspect_building','Audit a building. Supply zero-based level for ASCII plan, doors, stairs and furniture.',{id,level:int(0,47)},['id']),
- tool('inspect_district','Check main entrances and walking routes to designed sidewalks using final combined blocks. Supply ids OR area. Optional planId inspects a cached candidate without applying it. A partial or unknown result needs review.',{
-  revision,ids:array(id,32),area,radius:{...int(4,64),default:16},includePath:bool,planId:str(64)
+ tool('plan_district','Preview one editable neighborhood in a private draft. Existing objects and protection zones are preserved. Omit connections for automatic alignment. Use local lot IDs in excludedLotIds to replan. Returns districtId without applying anything.',{
+  revision,area,connections:{...array(obj({x,y,z,roadId:id},['x','y','z']),8),minItems:0},
+  counts:obj({warehouse:int(0,128),residential:int(0,128),shop:int(0,128)}),
+  seed:int(0,2147483647),mainWidth:int(3,21),branchWidth:int(3,21),sidewalk:int(1,6),
+  spacing:{...int(0,512),description:'Branch spacing in blocks, at least 24, or 0 to disable branches.'},
+  maxSlope:{...int(2,32),description:'Minimum horizontal blocks per one-block rise or fall.'},
+  setback:int(1,14),gap:int(1,32),waterBuffer:int(0,32),noBuild:{...array(area,64),minItems:0},
+  keepIds:{...array(id,512),minItems:0},excludedLotIds:{...array(id,512),minItems:0}
+ },['revision','area']),
+ tool('apply_district','After explicit user confirmation, recheck the world and apply the exact reviewed neighborhood in one undoable change. Does not save or export.',{
+  revision,districtId:str(64),confirm:{...bool,enum:[true]}
+ },['revision','districtId','confirm'],true),
+ tool('cancel_district','Discard one neighborhood preview. The project and undo stack stay unchanged.',{
+  revision,districtId:str(64)
+ },['revision','districtId'],true),
+ tool('inspect_district','Check main entrances and walking routes to designed sidewalks using final combined blocks. Supply ids OR area. Optional planId or districtId inspects a cached candidate without applying it. A partial or unknown result needs review.',{
+  revision,ids:array(id,32),area,radius:{...int(4,64),default:16},includePath:bool,planId:str(64),districtId:str(64)
  },['revision']),
  tool('inspect_road','Audit grade and estimate cuts, fills, clearance and foundation along the centerline. Default slope limit 0.125. Pass offset or limit for profile samples.',{id,maxSlope:{type:'number',minimum:0,maximum:1},offset,limit},['id']),
  tool('list_skills','Enabled design references and templates. Filters are author labels, independent of installed mods.',{category:str(32),mod:str(64),query,offset,limit,verbose:bool}),

@@ -1,0 +1,75 @@
+import {escapeHtml as esc} from '../api'
+import {bounds,center,type Bounds,type Point} from '../model'
+import type {DistrictCandidate,DistrictLot,Use} from '../urban/types'
+
+export type Stage='roads'|'lots'|'buildings'
+export const frontage={north:'北',east:'东',south:'南',west:'西'}
+export const uses={warehouse:'仓库',residential:'住宅',shop:'商铺'}
+export const lotLabel=(index:number)=>'地块 '+String(index+1).padStart(2,'0')
+export const xyz=(p:Point)=>[p.x,p.y,p.z].join(', ')
+export const useColor:Record<Use,string>={warehouse:'#d7a266',residential:'#62c7aa',shop:'#c68cdf'}
+export function boxSize(b:Bounds){
+ return 'x="'+b.minX+'" y="'+b.minZ+'" width="'+(b.maxX-b.minX+1)+'" height="'+(b.maxZ-b.minZ+1)+'"'
+}
+export function terrainMask(area:Bounds,mask:Uint8Array){
+ const w=area.maxX-area.minX+1,h=area.maxZ-area.minZ+1
+ if(w*h!==mask.length)throw Error('地形范围与选区不一致，请重新规划')
+ const canvas=document.createElement('canvas')
+ canvas.width=w;canvas.height=h
+ const ctx=canvas.getContext('2d')!
+ const image=ctx.createImageData(w,h)
+ const colors=[[0,0,0,0],[18,20,24,255],[36,105,164,255],[47,87,90,255],[89,70,72,190]]
+ for(let i=0;i<mask.length;i++)if(mask[i])image.data.set(colors[mask[i]],i*4)
+ ctx.putImageData(image,0,0)
+ return '<image style="image-rendering:pixelated" '+boxSize(area)+' href="'+canvas.toDataURL()+'"/>'
+}
+export function exclusionBox(b:Bounds,name:string,id=''){
+ return '<g data-zone="'+esc(id)+'" fill="#ffbaaf"><title>'+esc(name)+'</title><rect '+boxSize(b)+' fill="#6b3d40" opacity=".8"/>'+
+  '<rect '+boxSize(b)+' fill="url(#planKeep)" stroke="#ff9987" vector-effect="non-scaling-stroke"/></g>'
+}
+function point(q:Point){
+ return 'cx="'+(q.x+.5)+'" cy="'+(q.z+.5)+'"'
+}
+export function junctions(c:DistrictCandidate,k:number){
+ const mark=(p:Point,title:string,color:string)=>
+  '<circle '+point(p)+' r="'+Math.max(3/k,1)+'" fill="'+color+'" stroke="#1a2734" stroke-width="1.5" vector-effect="non-scaling-stroke"><title>'+title+' · '+xyz(p)+'</title></circle>'
+ return c.network.joins.map(p=>mark(p,'同高接点','#cbe7ff')).join('')+
+  c.network.deadEnds.map(p=>mark(p,'断头路','#ff9866')).join('')
+}
+function entrance(lot:DistrictLot,k:number){
+ const p=lot.entry,q=lot.sidewalk
+ return '<path d="M'+(p.x+.5)+' '+(p.z+.5)+'L'+(q.x+.5)+' '+(q.z+.5)+'" stroke="#f3f6ef" stroke-width="1.5" vector-effect="non-scaling-stroke"/>'+
+  '<circle '+point(p)+' r="'+Math.max(2.5/k,.6)+'" fill="#f3f6ef" stroke="#18332e" vector-effect="non-scaling-stroke"><title>入口 '+xyz(p)+'</title></circle>'
+}
+function route(c:DistrictCandidate,id:string,k:number){
+ const check=c.access.buildings.find(b=>b.id===id)
+ if(!check?.path?.length||check.pathTruncated||!check.target||check.status!=='pass')return ''
+ const {entry,target}=check
+ const points=[...(entry?[entry]:[]),...check.path].map(p=>(p.x+.5)+','+(p.z+.5)).join(' ')
+ const line='<polyline fill="none" points="'+points+'" stroke-linejoin="round" vector-effect="non-scaling-stroke"'
+ return '<g data-path="'+esc(id)+'"><title>实际通路 · '+check.distance+' 步</title>'+
+  line+' stroke="#152333" stroke-width="6"/>'+line+' stroke="#ffe18b" stroke-width="3"/>'+
+  [entry,target].map(p=>p?'<circle '+point(p)+' r="'+4/k+'" fill="#ffe18b" stroke="#152333" stroke-width="1.5" vector-effect="non-scaling-stroke"/>':'').join('')+'</g>'
+}
+/** The diagram keeps candidate-local keys. Use the ID table to locate the
+ * exact reviewed footprint, including rotation, for the last stage. */
+export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected=''){
+ if(stage==='roads')return ''
+ const objects=new Map(c.items.map(o=>[o.id,o]))
+ return c.lots.map((l,i)=>{
+  const building=l.buildingId?objects.get(c.ids[l.buildingId]):undefined
+  const vacant=l.status==='blocked'||l.status==='excluded'
+  const drawn=stage==='buildings'&&building?.kind==='building'?building:undefined
+  const b=drawn?bounds(drawn):l.bounds,{x,z}=center(b)
+  const color=drawn?useColor[drawn.style]:vacant?'#98655f':'#92bfe9'
+  const text=drawn?uses[drawn.style]:String(i+1).padStart(2,'0')
+  const room=(b.maxX-b.minX+1)*k>text.length*(drawn?13:9)&&(b.maxZ-b.minZ+1)*k>15
+  const visible=stage==='lots'||drawn||selected===l.id
+  const label=room&&visible?'<text x="'+x+'" y="'+z+'" text-anchor="middle" dominant-baseline="middle" fill="'+(drawn?'#181d22':'#e2eff9')+'" font-size="'+11/k+'" font-weight="600">'+text+'</text>':''
+  const path=drawn&&selected===l.id?route(c,drawn.id,k):''
+  return '<g data-lot="'+esc(l.id)+'" data-status="'+l.status+'"><title>'+esc(lotLabel(i)+' · '+frontage[l.front]+'向 · '+l.width+' × '+l.depth+' · '+(l.reason??(l.use?uses[l.use]:'空地')))+'</title>'+
+   '<rect '+boxSize(b)+' opacity="'+(visible||vacant?1:.3)+'" fill="'+color+'" fill-opacity="'+(drawn?'.94':'.27')+'" stroke="'+(selected===l.id?'#fff':color)+'" stroke-width="'+(selected===l.id?2.5:1)+'" vector-effect="non-scaling-stroke"'+(vacant?' stroke-dasharray="3 3"':'')+'/>'+
+   (vacant?'<rect '+boxSize(b)+' fill="url(#planKeep)"/>':'')+label+
+   (path||(!vacant&&(stage==='lots'||drawn)?entrance(l,k):''))+'</g>'
+ }).join('')
+}

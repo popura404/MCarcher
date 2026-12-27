@@ -1,0 +1,165 @@
+import {$,escapeHtml as esc} from '../api'
+import {lengthOf,type Point} from '../model'
+import {icon} from '../ui'
+import type {DistrictCandidate,DistrictLot,Street} from '../urban/types'
+import {frontage,lotLabel,uses,xyz,type Stage} from './diagram'
+import type {planningMap} from './map'
+
+const stages:Stage[]=['roads','lots','buildings']
+const titles={roads:'道路',lots:'地块',buildings:'建筑'}
+const labels={roads:['已有','保护区','主路','支路'],lots:['已有','保护区','地块','留空'],buildings:['仓库','住宅','商铺','入口']}
+export const stepControls=`
+ <div class="planToolbar">
+  <div id="planStages">${stages.map((s,i)=>'<button type="button" data-stage="'+s+'" '+(i?'disabled':'class="on"')+'>'+(i+1)+'　'+titles[s]+'</button>').join('')}</div>
+  <div class="planKey" id="planKey"></div>
+ </div>`
+export const reviewDetails=`
+ <div id="planDetails" hidden>
+  <select id="planTarget" aria-label="查看道路或地块"></select>
+  <button type="button" id="locatePlanTarget" class="tiny" title="定位所选项">${icon('LocateFixed')}</button>
+  <div id="planDescription"></div>
+  <button type="button" id="excludeLot" class="bordered" hidden></button>
+ </div>
+ <div class="planSummary">
+  <b id="planningStatus" role="status">设置范围和接点后试算</b>
+  <span id="planCounts">拖动平移 · 滚轮缩放</span>
+  <button type="button" id="togglePlanIssues" aria-controls="planIssues" hidden></button>
+  <progress id="planProgress" hidden></progress>
+ </div>
+ <div id="planIssues"></div>`
+export const nextControls=`
+ <button type="button" id="planBack" hidden>${icon('ChevronRight')}上一步</button>
+ <button type="button" id="planNext" class="primary" hidden></button>
+ <button type="button" id="confirmPlan" class="primary" hidden>确认加入工程</button>`
+const percent=(grade:number)=>Math.round(grade*10)/10+'%'
+const grade=(s:Street)=>s.road.width+' 格宽 · '+lengthOf(s.road)+' 格长 · 最大纵坡 '+percent(s.grade)
+const direction=(l:DistrictLot)=>'朝'+frontage[l.front]+' · '+l.width+' × '+l.depth+' · Y '+l.y+' · 入口 '+xyz(l.entry)
+const actual=(c:DistrictCandidate)=>Object.entries(uses).map(([id,name])=>{
+ const use=id as keyof typeof uses
+ return name+' '+c.placed[use]+'/'+c.spec.counts[use]
+}).join('　')
+const inspected=(c:DistrictCandidate)=>c.access.passed+'/'+c.access.checked+' 处入口可达'
+function description(c:DistrictCandidate,l:DistrictLot){
+ const item=c.items.find(o=>o.id===c.ids[l.buildingId??''])
+ if(!item||item.kind!=='building')return l.reason??(l.status==='excluded'?'已排除，未放置建筑':'留空')
+ const entry=c.access.buildings.find(b=>b.id===item.id)
+ const path=entry?.status==='pass'?'入口可达'+(entry.distance!==null?' · '+entry.distance+' 步':''):'入口待复核'
+ return uses[item.style]+' · '+item.width+' × '+item.depth+' · '+item.floors+' 层 · '+path
+}
+export function planningReview(map:ReturnType<typeof planningMap>,exclude:(id:string)=>void){
+ const next=$<HTMLButtonElement>('planNext'),back=$<HTMLButtonElement>('planBack'),accept=$<HTMLButtonElement>('confirmPlan')
+ const preview=$<HTMLButtonElement>('viewProposal'),run=$<HTMLButtonElement>('planRun')
+ const details=$('planDetails'),target=$<HTMLSelectElement>('planTarget'),omit=$<HTMLButtonElement>('excludeLot')
+ const locate=$<HTMLButtonElement>('locatePlanTarget'),text=$('planDescription')
+ const issues=$('planIssues'),counts=$('planCounts'),status=$('planningStatus'),key=$('planKey')
+ const toggle=$<HTMLButtonElement>('togglePlanIssues')
+ let current:DistrictCandidate|undefined,step:Stage='roads'
+ let focus:Point|undefined
+ function issueVisibility(hidden:boolean){
+  const all=current?.issues??[],errors=all.filter(i=>i.level==='error').length,warnings=all.filter(i=>i.level==='warning').length
+  toggle.hidden=!all.length
+  toggle.classList.toggle('warn',!!(errors||warnings))
+  const title=errors?errors+' 个冲突':warnings?warnings+' 项提醒':all.length+' 条说明'
+  toggle.innerHTML=title+icon(hidden?'ChevronDown':'ChevronUp')
+  toggle.setAttribute('aria-expanded',String(!hidden))
+  issues.hidden=hidden
+ }
+ toggle.onclick=()=>issueVisibility(!issues.hidden)
+ function detail(){
+  const c=current
+  if(!c)return
+  const i=target.selectedIndex-1,s=c.network.roads[i],lot=c.lots[i]
+  const road=step==='roads',selected=road?s:lot
+  omit.hidden=road||!lot||lot.status==='blocked'
+  omit.textContent=lot?.status==='excluded'?'恢复并重算':'排除并重算'
+  const buildingId=lot?.buildingId&&c.ids[lot.buildingId]
+  const entry=buildingId?c.access.buildings.find(b=>b.id===buildingId)?.entry:undefined
+  focus=road?s?.road.points[Math.floor(s.road.points.length/2)]:entry??lot?.entry
+  locate.hidden=!focus
+  map.show(c,step,selected?.id)
+  const {survey,network}=c
+  const terrain='可用 '+survey.available+' 格 · 水面 '+survey.water+' 格 · 未知 '+survey.unknown+' 格'
+  const summary=road?'最大纵坡 '+percent(Math.max(0,...network.roads.map(s=>s.grade)))+' · 断头路 '+network.deadEnds.length+' · '+terrain:
+   step==='lots'?'选择地块查看临街方向、入口与可建尺寸，可逐块排除。':inspected(c)+' · 新增 '+c.items.length+' 个对象和 '+c.marks.length+' 个书签'
+  text.textContent=selected?road?grade(s)+(s.detour?' · 绕行'+s.detour:''):
+   (step==='lots'?direction(lot)+(lot.reason?' · '+lot.reason:''):description(c,lot)):summary
+  text.title=text.textContent
+ }
+ function pick(id:string){
+  if(!current)return
+  const index=(step==='roads'?current.network.roads:current.lots).findIndex(o=>o.id===id)
+  if(index<0)return
+  target.selectedIndex=index+1
+  detail()
+ }
+ target.onchange=detail
+ locate.onclick=()=>{if(focus)map.locate(focus)}
+ omit.onclick=()=>{
+  const lot=current?.lots[target.selectedIndex-1]
+  if(lot&&!omit.hidden)exclude(lot.id)
+ }
+ function stage(s:Stage){
+  const c=current
+  step=s
+  $('planning').dataset.step=s
+  key.innerHTML=labels[s].map(item=>'<span>'+item+'</span>').join('')
+  if(c?.survey.water)key.innerHTML+='<span class="planWater">水面</span>'
+  for(const b of $('planStages').querySelectorAll<HTMLButtonElement>('button')){
+   b.disabled=!c
+   b.classList.toggle('on',b.dataset.stage===s)
+   b.setAttribute('aria-current',b.dataset.stage===s?'step':'false')
+  }
+  details.hidden=!c
+  preview.disabled=!c?.items.length
+  preview.title=s==='buildings'?'在编辑器内对照全部新增对象':'在编辑器内对照新增道路'
+  next.hidden=!c||s==='buildings';back.hidden=!c||s==='roads'
+  next.innerHTML='查看'+(s==='roads'?'地块':'建筑')+icon('ChevronRight')
+  accept.hidden=!c||s!=='buildings'
+  accept.disabled=!c?.ready
+  run.className=c?'bordered':'primary'
+  issueVisibility(!!c&&s==='buildings'&&!c.issues.some(i=>i.level!=='info'))
+  if(!c)return
+  const {roads,joins}=c.network
+  const length=roads.reduce((n,a)=>n+lengthOf(a.road),0)
+  status.textContent=s==='roads'?c.network.connected?'道路已连通':'道路未连通':s==='lots'?
+   '排除 '+c.lots.filter(l=>l.status==='excluded').length+' 块':c.ready?'可确认方案':'请先解决冲突'
+  counts.textContent=s==='roads'?roads.length+' 条道路 · 总长 '+length+' 格 · 同高连接 '+joins.length+' 处':s==='lots'?
+   c.lots.length+' 块地 · 已安排 '+c.lots.filter(l=>l.status==='built').length+' 块 · 留空 '+c.lots.filter(l=>l.status==='available'||l.status==='blocked').length+' 块':actual(c)
+  target.innerHTML=s==='roads'?'<option>全部道路</option>'+roads.map(a=>'<option>'+esc(a.road.name)+'</option>').join(''):
+   '<option>全部地块</option>'+c.lots.map((l,i)=>'<option>'+lotLabel(i)+' · '+(l.status==='excluded'?'排除':l.use?uses[l.use]:'空地')+'</option>').join('')
+  detail()
+ }
+ $('planStages').onclick=e=>{
+  const s=(e.target as Element).closest('button')?.dataset.stage as Stage|undefined
+  if(s&&current)stage(s)
+ }
+ back.onclick=()=>stage(step==='buildings'?'lots':'roads')
+ next.onclick=()=>stage(step==='roads'?'lots':'buildings')
+ issues.onclick=e=>{
+  const i=(e.target as Element).closest<HTMLElement>('[data-issue]')?.dataset.issue
+  const p=current?.issues[Number(i)]?.point
+  if(p)map.locate(p)
+ }
+ stage('roads')
+ return {
+  get step(){return step},
+  pick,
+  clear(){
+   current=undefined
+   map.show();map.survey()
+   issues.replaceChildren();counts.textContent=''
+   stage('roads')
+  },
+  show(c:DistrictCandidate,preferred:Stage,id=''){
+   current=c
+   const rank={error:0,warning:1,info:2}
+   issues.innerHTML=c.issues.map((issue,i)=>({...issue,i})).sort((a,b)=>rank[a.level]-rank[b.level]).map(({level,message,point,i})=>'<div class="planIssue '+(level==='info'?'':'warn')+'" data-level="'+level+'">'+
+    (point?'<button type="button" data-issue="'+i+'" title="定位到 '+xyz(point)+'">'+icon('LocateFixed')+'定位</button>':'')+
+    '<span>'+esc(message)+'</span></div>').join('')
+   issues.scrollTop=0
+   stage(preferred)
+   if(id)pick(id)
+   run.innerHTML=icon('RefreshCw')+'重新规划'
+  }
+ }
+}

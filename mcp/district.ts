@@ -1,0 +1,86 @@
+import {randomUUID} from 'node:crypto'
+import type {World} from '../world/index.cjs'
+import type {Project} from '../src/model'
+import {cleanName} from '../src/design-limits'
+import {planDistrict} from '../src/urban/plan'
+import {verifySite} from '../src/urban/evidence'
+import {districtProject} from '../src/urban/stage'
+import type {DistrictCandidate} from '../src/urban/types'
+import {sampling} from './map'
+
+type Context={project:Project,world?:World,signal:AbortSignal}
+
+async function refresh({world,project,signal}:Context){
+ signal.throwIfAborted()
+ if(!world){
+  if(project.world)throw Error('请重新关联原存档后再规划')
+  return
+ }
+ const ref=project.world,{minY,maxY}=world.info
+ await world.invalidate()
+ signal.throwIfAborted()
+ const info=world.info
+ if(!ref||info.dataVersion!==3465||ref.dataVersion!==info.dataVersion||ref.name!==info.name||
+    ref.dimension!==info.dimension||minY!==info.minY||maxY!==info.maxY)
+  throw Error('存档名称、高度、版本或维度不匹配，请重新核对关联世界')
+}
+
+// Never put chunk contents, file names, catalogs or live candidate objects on
+// the wire. Keep review identifiers in a namespace separate from planId.
+function report(c:DistrictCandidate,districtId:string){
+ const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
+ const {buildings,...counts}=access
+ return structuredClone({
+  districtId,ready,spec,survey,placed,shortfall,batches,
+  connected:network.connected,joins:network.joins,deadEnds:network.deadEnds,
+  roads:network.roads.map(({id,role,grade,dependsOn,detour,road})=>({
+   id,objectId:ids[id],role,grade,dependsOn,detour,points:road.points,width:road.width,sidewalk:road.sidewalk,
+   material:road.material,sidewalkMaterial:road.sidewalkMaterial,lamps:road.lamps,foundation:road.foundation
+  })),
+  lots:lots.map(l=>({...l,objectId:l.buildingId?ids[l.buildingId]:undefined})),
+  buildings:items.filter(o=>o.kind==='building').map(o=>({...o,name:cleanName(o.name)})),
+  access:{...counts,buildings:buildings.map(({id,status,entry,openWidth,entryWidth,target,roadId,distance})=>
+   ({id,status,entry,openWidth,entryWidth,target,roadId,distance}))},
+  issueCount:issues.length,issues:issues.slice().sort((a,b)=>Number(b.level==='error')-Number(a.level==='error')).slice(0,128),
+  hint:'仅试算。确认前可用 inspect_district 按对象编号查看详细通路。应用只修改草稿，保存和导出须另行发起。'
+ })
+}
+
+export class DistrictReviews {
+ private readonly reviews=new Map<string,DistrictCandidate>()
+ clear(){this.reviews.clear()}
+ get(id:string){
+  const c=this.reviews.get(id)
+  if(!c)throw Error('街区候选已过期或已取消，请重新规划')
+  return c
+ }
+ async preview(ctx:Context,params:unknown,check:()=>void){
+  await refresh(ctx)
+  const candidate=await planDistrict(sampling(ctx),params,{signal:ctx.signal})
+  ctx.signal.throwIfAborted()
+  check()
+  const id=randomUUID()
+  const result=report(candidate,id)
+  if(this.reviews.size>=4)this.reviews.delete(this.reviews.keys().next().value!)
+  this.reviews.set(id,candidate)
+  return result
+ }
+ cancel(id:string){
+  this.get(id)
+  this.reviews.delete(id)
+  return {cancelled:true,districtId:id}
+ }
+ async accept(ctx:Context,id:string,confirm:unknown,check:()=>void){
+  if(confirm!==true)throw Error('须复核整片街区并显式设置 confirm=true')
+  const c=this.get(id)
+  if(!c.ready)throw Error('街区方案未通过复核，请调整参数后重新规划')
+  await refresh(ctx)
+  try{await verifySite(sampling(ctx),c.evidence,{signal:ctx.signal})}
+  catch(e){this.reviews.delete(id);throw e}
+  ctx.signal.throwIfAborted()
+  check()
+  if(this.get(id)!==c)throw Error('街区候选已变更，请重新规划')
+  return {next:districtProject(ctx.project,c),result:{applied:true,districtId:id,
+   objectIds:c.items.map(o=>o.id),added:c.items.length,placed:c.placed,batches:c.batches.length,saveRequired:true}}
+ }
+}

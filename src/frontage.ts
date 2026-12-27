@@ -139,6 +139,18 @@ function outward(n:number,normal:number){
  return (normal>0?Math.ceil(n-1e-8):Math.floor(n+1e-8))||0
 }
 
+/** Orient a world-axis footprint back toward the road. nx,nz point away
+ * from it. A caller using the centre of the last paved block passes radius .5. */
+export function frontagePose(cx:number,cz:number,nx:number,nz:number,alongX:boolean,
+ w:number,d:number,radius:number,setback:number,base=180){
+ const facing=alongX?(nz>0?0:180):(nx>0?270:90)
+ const rotation=(facing-base+360)%360
+ const distance=radius+setback+.5+(Math.abs(nx)*(w-1)+Math.abs(nz)*(d-1))/2
+ const x=outward(cx+nx*distance-(w-1)/2,nx)
+ const z=outward(cz+nz*distance-(d-1)/2,nz)
+ return {facing,rotation,x,z}
+}
+
 /** A preview only. The caller decides whether to append the returned objects.
  * All templates are shared with the library. No world reads or project edits. */
 export function planFrontage(road:Road,options:FrontageOptions,project:Project):FrontageResult{
@@ -179,13 +191,9 @@ export function planFrontage(road:Road,options:FrontageOptions,project:Project):
    if(++attempts>MAX_SLOTS){stopped=true;break slots}
    if(fold){skip('急转弯');continue}
    const nx=sign*tz,nz=-sign*tx
-   const facing=alongX?(nz>0?0:180):(nx>0?270:90)
-   const rotation=(facing-base+360)%360
-   const distance=roadRadius(road)+setback+.5+(Math.abs(nx)*(w-1)+Math.abs(nz)*(d-1))/2
    const shift=road.width%2?0:.5,localX=Math.abs(center.tx)>=Math.abs(center.tz)
    const cx=center.x+(localX?0:shift),cz=center.z+(localX?shift:0)
-   const x=outward(cx+nx*distance-(w-1)/2,nx)
-   const z=outward(cz+nz*distance-(d-1)/2,nz)
+   const {facing,rotation,x,z}=frontagePose(cx,cz,nx,nz,alongX,w,d,roadRadius(road),setback,base)
    // For warehouses, use the actual loading bay rather than the middle of
    // the lot. For templates the designated entrance is centered on its face.
    const [u,v]=door?transformXZ(door.doorX+(door.doorWidth-1)/2,door.depth-1,

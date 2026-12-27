@@ -1,0 +1,167 @@
+import {$,escapeHtml as esc} from '../api'
+import {center,hit,limit,type Bounds,type Point} from '../model'
+import {field,get,icon,number,pair} from '../ui'
+import {districtSpec,DISTRICT_DEFAULTS,DEFAULT_COUNTS} from '../urban/spec'
+import type {Connection} from '../urban/types'
+import type {Viewport} from '../viewport'
+import {pinName,planningMap} from './map'
+import {preservation,preserveFields} from './preserve'
+
+const axes=['X','Y','Z'] as const
+const num=(key:string)=>get(key).valueAsNumber
+const dimensions=(b:Bounds)=>(b.maxX-b.minX+1)+' × '+(b.maxZ-b.minZ+1)+' 格'
+const xyz=(p:Point)=>[p.x,p.y,p.z].join(', ')
+const setting=(k:keyof typeof DISTRICT_DEFAULTS,label:string,lo:number,hi:number)=>field(label,number(k,DISTRICT_DEFAULTS[k],lo,hi),true)
+function region(b:Bounds){
+ return axes.map(a=>'<div><span>'+a+'</span>'+(['min','max'] as const).map((side,i)=>{
+  const key=(side+a) as keyof Bounds
+  return (i?'<span>至</span>':'')+'<label title="'+a+(i?' 最大值':' 最小值')+'">'+
+   (a==='Y'?number(key,b[key],-2048,2047):number(key,b[key]))+'</label>'
+ }).join('')+'</div>').join('')
+}
+export function siteBounds(vp:Viewport,selection:Bounds|undefined,p:Point):Bounds{
+ return selection??{minX:p.x-112,maxX:p.x+111,minZ:p.z-96,maxZ:p.z+95,minY:vp.world?.minY??-64,maxY:vp.world?.maxY??319}
+}
+export function planFields(area:Bounds){
+ return `<div class="planGroup">
+  <div class="planRow"><b>规划范围</b><span id="planExtents">${dimensions(area)}</span><button id="planHeight" type="button">使用全高</button></div>
+  <div id="planRegion">${region(area)}</div><p id="planHeightHint" class="warn" hidden>当前高度范围较窄，建议使用全高。</p>
+ </div>
+ <div class="planGroup">
+  <div class="planRow"><b>接入道路</b><button id="autoConnection" type="button">自动选点</button><button id="addConnection" type="button">${icon('Plus')}添加接点</button></div>
+  <div id="planConnections"></div>
+  <p>拖动地图上的字母可吸附道路，按住 Alt 可自由定位。Y 为路面高度。</p>
+ </div>
+ <div class="planGroup">
+  <div class="planRow"><b>建筑目标</b><span>单位 · 栋</span><button type="button" id="planOnlyRoads">仅规划路网</button></div>
+  ${pair(field('仓库',number('warehouse',DEFAULT_COUNTS.warehouse,0,128),true),field('住宅',number('residential',DEFAULT_COUNTS.residential,0,128),true),field('商铺',number('shop',DEFAULT_COUNTS.shop,0,128),true))}
+  ${pair(setting('setback','临街退距',1,14),setting('gap','楼间距',1,32))}
+ </div>
+ <div class="planGroup">
+  <div class="planRow"><b>道路参数</b><span>单位 · 格</span></div>
+  ${pair(setting('mainWidth','主干路宽',3,21),setting('branchWidth','支路宽',3,21))}
+  ${pair(setting('spacing','支路间距，0 为无',0,512),setting('sidewalk','单侧人行道宽',1,6))}
+  ${pair(setting('maxSlope','每升一格水平距离',2,32),setting('waterBuffer','水岸退避',0,32))}
+  ${field('随机种子',number('seed',DISTRICT_DEFAULTS.seed,0,2147483647))}
+ </div>${preserveFields}`
+}
+export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof planningMap>,invalidate:()=>void){
+ const preserve=preservation(vp.project,map,invalidate)
+ const points:Connection[]=[],options:{label:string,p:Connection}[]=[]
+ const list=$('planConnections'),add=$<HTMLButtonElement>('addConnection')
+ function freePoint(x:number,z:number):Connection{
+  return {x,y:limit(vp.at(x,z)??vp.project.ground,area.minY,area.maxY),z}
+ }
+ let manual=false
+ function suggest(){
+  points.length=0
+  const {x,z}=center(area),dx=area.maxX-area.minX,dz=area.maxZ-area.minZ
+  const horizontal=dx>=dz,margin=Math.min(12,Math.floor(Math.max(dx,dz)/4))
+  if(horizontal&&dx)points.push(freePoint(area.minX+margin,z),freePoint(area.maxX-margin,z))
+  else if(dz)points.push(freePoint(x,area.minZ+margin),freePoint(x,area.maxZ-margin))
+ }
+ function choices(i:number){
+  const point=points[i]
+  const name=()=>options.find(o=>o.p.roadId===point.roadId)?.label.split(' · ')[0]??'道路'
+  const current=point.roadId?esc(name()+' · '+xyz(point)):'自定坐标'
+  return '<option value="">'+current+'</option>'+(point.roadId?'<option value="free">取消吸附</option>':'')+
+   options.map((o,i)=>'<option value="'+i+'">'+esc(o.label)+'</option>').join('')
+ }
+ function showConnections(){
+  add.disabled=points.length>=8
+  list.innerHTML=points.map((p,i)=>`<div class="planConnection" data-pin-row="${i}">
+   <div class="planRow"><b>${pinName(i)}</b><select aria-label="接点 ${pinName(i)} 吸附已有道路">${choices(i)}</select>
+    <button type="button" class="tiny" title="移除接点 ${pinName(i)}">${icon('X')}</button>
+   </div>
+   ${pair(field('X',number('connection'+i+'X',p.x)),field('Y',number('connection'+i+'Y',p.y,-2048,2047)),field('Z',number('connection'+i+'Z',p.z)))}
+  </div>`).join('')||'<p>未指定接点，将自动选择主路走向。</p>'
+  map.pins(points)
+ }
+ function move(i:number,q:Connection){
+  manual=true
+  points[i]=q
+  const row=list.children[i]
+  row.querySelector('select')!.innerHTML=choices(i)
+  const {x,y,z}=q
+  for(const [j,v] of [x,y,z].entries())get('connection'+i+axes[j]).value=String(v)
+  invalidate();map.pins(points)
+ }
+ function refresh(b:Bounds){
+  area=b
+  if(!manual)suggest()
+  $('planExtents').textContent=dimensions(b)
+  $('planHeightHint').hidden=b.maxY-b.minY>=12
+  options.length=0
+  const local=map.bounds(b)
+  preserve.refresh(b,local)
+  scan:for(const o of local)if(o.kind==='road'&&!o.locked){
+   for(const p of o.points)if(hit(b,p.x,p.z)&&p.y>=b.minY&&p.y<=b.maxY){
+    options.push({p:{...p,roadId:o.id},label:o.name+' · '+xyz(p)})
+    if(options.length===256)break scan
+   }
+  }
+  showConnections()
+ }
+ function readBox():Bounds{
+  return {minX:num('minX'),maxX:num('maxX'),minY:num('minY'),maxY:num('maxY'),minZ:num('minZ'),maxZ:num('maxZ')}
+ }
+ function updateBox(){
+  invalidate()
+  try{refresh(districtSpec(vp.project,{area:readBox()}).area)}
+  catch{$('planExtents').textContent='请检查范围'}
+ }
+ add.onclick=()=>{
+  if(points.length>=8)return
+  manual=true
+  const p=center(area)
+  points.push(freePoint(p.x,p.z));showConnections();invalidate()
+  get('connection'+(points.length-1)+'X').focus()
+ }
+ $('autoConnection').onclick=()=>{manual=true;points.length=0;showConnections();invalidate()}
+ $('planOnlyRoads').onclick=()=>{
+  for(const key of Object.keys(DEFAULT_COUNTS))get(key).value='0'
+  invalidate()
+ }
+ list.onclick=e=>{
+  const row=(e.target as Element).closest('button')?.closest<HTMLElement>('[data-pin-row]')
+  if(row){manual=true;points.splice(Number(row.dataset.pinRow),1);showConnections();invalidate()}
+ }
+ list.onchange=e=>{
+  if(!(e.target instanceof HTMLSelectElement))return
+  const n=Number(e.target.closest<HTMLElement>('[data-pin-row]')!.dataset.pinRow)
+  const v=e.target.value,p=points[n]
+  if(v)move(n,v==='free'?{x:p.x,y:p.y,z:p.z}:{...options[Number(v)].p})
+ }
+ list.oninput=e=>{
+  if(!(e.target instanceof HTMLInputElement))return
+  manual=true
+  const row=e.target.closest<HTMLElement>('[data-pin-row]')!,i=Number(row.dataset.pinRow)
+  const [x,y,z]=axes.map(a=>get('connection'+i+a).valueAsNumber)
+  if([x,y,z].every(Number.isInteger)){
+   points[i]={x,y,z}
+   row.querySelector('select')!.innerHTML=choices(i)
+   map.pins(points)
+  }
+ }
+ $('planFields').oninput=e=>{if((e.target as HTMLElement).id!=='planKeepObject')invalidate()}
+ $('planRegion').onchange=updateBox
+ $('planHeight').onclick=()=>{
+  get('minY').value=String(vp.world?.minY??-64)
+  get('maxY').value=String(vp.world?.maxY??319);updateBox()
+ }
+ refresh(area)
+ return {
+  move,block:preserve.block,
+  read(excludedLotIds:string[]){
+   const connections=points.map(({roadId},i)=>{
+    const [x,y,z]=axes.map(a=>num('connection'+i+a))
+    return {x,y,z,...(roadId?{roadId}:{})}
+   })
+   return districtSpec(vp.project,{
+    area:readBox(),connections,counts:{warehouse:num('warehouse'),residential:num('residential'),shop:num('shop')},
+    ...Object.fromEntries(Object.keys(DISTRICT_DEFAULTS).map(k=>[k,num(k)])),
+    ...preserve.read(),excludedLotIds
+   })
+  }
+ }
+}

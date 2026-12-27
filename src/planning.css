@@ -1,0 +1,99 @@
+/* The map occupies the remaining space at every window size. Long forms and
+   reports scroll independently of the review controls and cancel button. */
+dialog:has(#planning){width:min(1350px,96vw);max-height:96vh}
+dialog:has(#planning) .content{padding:0}
+dialog:has(#planning) .heading{padding:12px 17px}
+#planning{height:min(835px,calc(94vh - 52px));display:grid;grid-template-columns:clamp(308px,26vw,348px) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+#planFields{min-height:0;overflow:auto;scrollbar-gutter:stable;border-right:1px solid var(--line)}
+.planGroup{padding:14px 12px 14px 18px;border-bottom:1px solid var(--line)}
+.planGroup:last-child{border-bottom:0}
+.planGroup p{margin-bottom:0;color:var(--dim)}
+.planGroup p.warn{color:var(--warn)}
+.planGroup>.planRow{margin-bottom:8px}
+.planRow,.planToolbar,.planSummary,.planActions,#planNote{display:flex;align-items:center;gap:9px}
+.planRow{min-height:24px}
+.planRow>span{color:var(--dim);font-size:12px}
+.planGroup>.planRow>button{margin-left:auto;color:var(--a);height:25px;padding:0 4px;font-size:12px}
+.planGroup>.planRow>button+button{margin-left:0}
+.planRow button svg{width:14px}
+#planRegion>div{display:grid;grid-template-columns:15px 1fr auto 1fr;align-items:center;gap:8px;margin-top:6px;color:var(--dim);font-size:12px}
+#planRegion label{min-width:0}
+#planFields input[type=number]{max-width:none;min-width:0;flex:1;height:29px;padding:0 6px}
+#planFields input::-webkit-inner-spin-button{appearance:none}
+#planFields .field.stack input{flex:auto}
+#planFields .field:not(.stack)>span{min-width:12px}
+.planConnection+.planConnection{margin-top:12px}
+.planConnection .planRow{gap:7px;margin-bottom:6px}
+.planConnection b{display:grid;place-items:center;height:21px;flex:none;width:21px;border-radius:50%;background:#304e77;color:#d6e8ff}
+.planConnection select{height:28px;flex:1;font-size:12px}
+#planRegions .planRow>button:first-child,#planKept .planRow>button:first-child{min-width:0;flex:1;justify-content:flex-start;padding:0 2px;font-size:12px}
+#planRegions .planRow>button span,#planKept .planRow>button span{overflow:hidden;text-overflow:ellipsis}
+#planBlockedHint{margin:6px 0}
+#planConnections .field{gap:3px}
+#planReview{display:flex;flex-direction:column;min-height:0;background:#1a2028}
+.planToolbar,.planSummary{padding:10px 17px;min-height:44px;justify-content:space-between}
+.planToolbar{border-bottom:1px solid var(--line)}
+.planToolbar b{font-weight:500}
+.planToolbar b svg{color:var(--a);margin-right:4px}
+.planKey{display:flex;align-items:center;gap:16px;font-size:12px;color:var(--dim)}
+.planKey span:before{content:'';display:inline-block;width:11px;height:11px;vertical-align:-1px;background:#74869c;margin-right:6px;border-radius:2px}
+.planKey span:nth-child(2):before{background:repeating-linear-gradient(-45deg,#713f40 0px 2px,#e0948e 2px 3px);border:1px solid #ed978a}
+.planKey span:nth-child(3):before{background:#60c9b4}
+.planKey span:nth-child(4):before{background:#6892c7}
+#planning[data-step=lots] .planKey span:nth-child(3):before{background:#92bfe9}
+#planning[data-step=lots] .planKey span:nth-child(4):before{background:#98655f}
+#planning[data-step=buildings] .planKey span:first-child:before{background:#d7a266}
+#planning[data-step=buildings] .planKey span:nth-child(2):before{background:#62c7aa;border:0}
+#planning[data-step=buildings] .planKey span:nth-child(3):before{background:#c68cdf}
+#planning[data-step=buildings] .planKey span:nth-child(4):before{background:#f3f6ef;border-radius:50%}
+.planKey span.planWater:before{background:#2469a4}
+#planStages{display:flex;gap:3px}
+#planStages button{height:28px;padding:0 10px}
+#planDetails{display:flex;align-items:center;gap:6px;padding:8px 16px;border-top:1px solid var(--line)}
+#planTarget{width:clamp(111px,10vw,135px);height:28px;font-size:12px}
+#planDescription{flex:1;min-width:0;max-height:44px;overflow:auto;line-height:1.6;font-size:12px;color:#ccdae7;user-select:text}
+#excludeLot{height:27px;font-size:12px}
+.planDiagram{position:relative;flex:1;min-height:0;overflow:hidden;background:#101820}
+#planningMap{display:block;width:100%;height:100%;touch-action:none;cursor:grab;position:absolute;inset:0}
+#planningMap [data-pin]{cursor:move}
+#planningMap [data-lot],#planning[data-step=roads] #planningMap [data-role]:not([data-role=old]){cursor:pointer}
+#planningMap [data-lot]:hover>rect:first-of-type{stroke:white;stroke-width:2}
+#planningMap.drawing,#planningMap.drawing *{cursor:crosshair}
+#planningMap:active{cursor:grabbing}
+.planZoom{display:grid;position:absolute;right:14px;top:14px;background:#202730;border:1px solid #475360;border-radius:6px;overflow:hidden}
+.planZoom button{width:32px;height:32px}
+.planZoom button+button{border-top:1px solid var(--line);border-radius:0}
+.planScale,.planNorth{position:absolute;pointer-events:none;left:16px;text-align:center;color:#becede;font-size:12px;text-shadow:0 1px 2px black}
+.planScale{bottom:16px;padding-bottom:2px;white-space:nowrap;border-bottom:2px solid}
+.planNorth{top:16px}
+.planNorth:before{content:'';display:block;width:12px;height:17px;clip-path:polygon(50% 0%,100% 100%,50% 78%,0% 100%);background:#a7bccf}
+.planSummary{border-top:1px solid var(--line);position:relative}
+#planning[data-state=ready] #planningStatus{color:var(--ok)}
+#planning:is([data-state=error],[data-state=blocked]) #planningStatus{color:var(--warn)}
+#planCounts,#planNote{font-size:12px;color:var(--dim)}
+#planCounts{margin-left:auto}
+#togglePlanIssues{font-size:12px;height:24px;padding:0 5px}
+#togglePlanIssues:not(.warn){color:var(--a)}
+#togglePlanIssues svg{width:14px}
+#planProgress{position:absolute;left:0;right:0;top:-2px;width:100%;height:4px;accent-color:var(--a)}
+#planIssues{font-size:12px;line-height:1.6;max-height:min(14vh,104px);overflow:auto;color:#bfcbd6;user-select:text;overflow-wrap:anywhere}
+#planIssues:not(:empty){padding:0 17px 10px}
+.planIssue{display:flex;align-items:center;gap:6px}
+.planIssue button{height:24px;font-size:12px;color:var(--a);padding:0 5px}
+.planActions{grid-column:1/-1;padding:12px 17px;border-top:1px solid var(--line);justify-content:flex-end}
+#planNote{margin-right:auto;gap:6px}
+#planning #viewProposal{margin-right:0}
+#planBack svg{transform:rotate(180deg)}
+#planIncludeAll{color:var(--a);font-size:12px}
+@media(max-width:1160px){
+ #planning .planActions{gap:5px;padding-inline:11px}
+ #planning .planActions button{padding-inline:8px}
+ #planStages button{padding:0 7px}
+ .planKey{gap:9px}
+}
+@media(max-height:760px){
+ .planGroup{padding-top:10px;padding-bottom:10px}
+ .planSummary,.planToolbar{min-height:38px;padding:8px 14px}
+ #planIssues{max-height:12vh}
+ .planActions{padding:9px 15px}
+}

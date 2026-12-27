@@ -1,0 +1,63 @@
+import {invoke} from '../api'
+import type {Viewport} from '../viewport'
+import type {DistrictCandidate,DistrictSpec,PlanOptions} from '../urban/types'
+import type {Operation,Request,Response} from './protocol'
+
+type Options=Pick<PlanOptions,'signal'|'onProgress'>&{onMask?:(mask:Uint8Array)=>void}
+async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:Options){
+ const {world,project}=vp,serial=world?.serial
+ function check(){
+  signal?.throwIfAborted()
+  if(vp.project!==project||vp.world!==world||vp.world?.serial!==serial||vp.original)throw Error('工程或存档已变化，请重新规划')
+ }
+ check()
+ if(project.world&&!world)throw Error('请先重新关联存档，再规划街区')
+ if(world){
+  onProgress?.('重新读取存档',0,1)
+  const {serial,name,dimension,dataVersion,minY,maxY}=world
+  await invoke('refresh',{serial,expected:{name,dimension,dataVersion,minY,maxY}})
+  check()
+ }
+ const io=new Worker('planning/worker.js')
+ const send=(request:Request,buffers:Transferable[]=[])=>io.postMessage(request,buffers)
+ try{
+  return await new Promise<DistrictCandidate|undefined>((resolve,reject)=>{
+   signal?.addEventListener('abort',()=>reject(signal.reason),{once:true})
+   io.onerror=e=>{e.preventDefault();reject(Error('规划线程异常，请重新试算。'+e.message))}
+   io.onmessage=async({data}:MessageEvent<Response>)=>{
+    try{
+     check()
+     if(data.kind==='error')throw Error(data.message)
+     if(data.kind==='result')return resolve(data.candidate)
+     if(data.kind==='verified')return resolve(undefined)
+     if(data.kind==='survey'){onMask?.(data.mask);return}
+     if(data.kind==='progress'){onProgress?.(data.stage,data.done,data.total);return}
+     if(!world||data.coords.length>(data.detail?8:32))throw Error('规划读取区块的请求无效')
+     const chunks=await vp.readChunks(data.coords,data.detail)
+     check()
+     // IPC returns private copies. Transfer only these, never viewport tiles.
+     const buffers=new Set<ArrayBuffer>()
+     for(const c of chunks)if(c&&!('error' in c)){
+      for(const a of [c.heights,c.top,c.colors,...(c.sections??[]).map(s=>s.blocks)])
+       if(a.buffer instanceof ArrayBuffer)buffers.add(a.buffer)
+     }
+     send({kind:'chunks',id:data.id,chunks},[...buffers])
+    }catch(e){reject(e)}
+   }
+   // Verification reads original chunks and needs no models or patch history.
+   const snapshot=op.kind==='verify'?{...project,objects:[],patches:[],catalog:undefined}:project
+   send({kind:'start',op,project:{...snapshot,library:[]},
+    world:world&&{minY:world.minY,maxY:world.maxY,serial:world.serial}})
+  })
+ }finally{io.terminate()}
+}
+
+export async function planInWorker(vp:Viewport,spec:DistrictSpec,options:Options){
+ const result=await runInWorker(vp,{kind:'plan',spec},options)
+ if(!result)throw Error('未收到规划结果，请重新规划')
+ return result
+}
+export async function verifyInWorker(vp:Viewport,candidate:DistrictCandidate,options:Options){
+ const result=await runInWorker(vp,{kind:'verify',evidence:candidate.evidence},options)
+ if(result)throw Error('底图复核异常，请重新规划')
+}

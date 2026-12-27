@@ -1,6 +1,6 @@
 {
   "name": "mcarcher",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Headless MCP server for Minecraft Java 1.20.1 terrain, road and building design",
   "bin": { "mcarcher": "mcp/stdio.cjs" },
@@ -12,6 +12,7 @@
     "desktop:build": "node tools/build-desktop.cjs",
     "districts": "node tools/district-projects.mjs",
     "districts:world": "node tools/district-world.mjs",
+    "planning:sample": "node tools/urban-example.mjs",
     "desktop:check": "tsc --noEmit -p desktop/tsconfig.json",
     "desktop:test": "node --test \"desktop/*.test.mjs\"",
     "start": "node mcp/stdio.cjs",

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
   [ValidateSet('all','core','desktop','scenes','forge')][string]$Group = 'all',
-  [string[]]$Scenes = @('quick-start','flat','selection','districts','city-world','mcp','patch-review'),
+  [string[]]$Scenes = @('quick-start','flat','selection','districts','city-world','mcp','patch-review','planning'),
   [switch]$Online
 )
 

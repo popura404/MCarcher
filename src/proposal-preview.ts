@@ -11,7 +11,7 @@ export const savedView=(vp:Viewport)=>documentView??vp.view
 
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;cut?:number;locate?:Point}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;district?:boolean;cut?:number;locate?:Point}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
  const changes=changed.filter(o=>o.kind!=='prefab'||!o.binding)
@@ -23,7 +23,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  const shell=document.createElement('section')
  const targets=changes.map((o,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(o.name.slice(0,40))+'</option>').join('')
  shell.id='mapPreview'
- shell.innerHTML='<div class="previewBar"><b>'+(options.building?'建筑预览':'提案预览')+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
+ shell.innerHTML='<div class="previewBar"><b>'+(options.district?'街区预览':options.building?'建筑预览':'提案预览')+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
   '<i class="sep"></i>'+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+
   '<div class="previewNote"><b id="previewState"></b><span id="previewKeys"></span><span id="previewLoading"></span></div>'+
@@ -52,7 +52,9 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   const n=vp.queue.length+vp.pending.size
   $('previewLoading').textContent=n?'加载 '+n+' 个区块':vp.modelsWorking?'加载模型':''
  }
- const threeMin=()=>Math.max(4,vp.W/290)
+ // A flat district can safely use the existing wider tile window. Keep the
+ // narrower streaming range for linked saves and individual proposals.
+ const threeMin=()=>options.district&&!vp.world?Math.max(3,vp.W/448):Math.max(4,vp.W/290)
  function mode(kind:'map'|'3d'){
   const d=kind==='3d'&&!!vp.gpu
   view.mode=d?'3d':'map'

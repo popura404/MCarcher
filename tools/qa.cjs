@@ -61,6 +61,7 @@ async function main(){
   await settle();await shot('home')
   console.log('renderer',await loc('footer').innerText())
   if(mode){assert.deepEqual(errors,[]);return}
+  if(process.argv.includes('--planning'))return await require('./planning-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--patch-review'))return await require('./patch-review-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors})
   if(process.argv.includes('--selection'))return await require('./selection-qa.cjs')({page,loc,action,choose,settle,shot,set,output,errors})
   if(process.argv.includes('--chunks'))return await require('./chunk-qa.cjs')({a,page,loc,action,choose,settle,shot,output,errors})

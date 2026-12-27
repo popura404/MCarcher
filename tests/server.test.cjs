@@ -57,6 +57,59 @@ const road={type:'road.add',name:'滨河大道',points:[[-16,64,0],[24,64,0]],wi
 const shop={type:'building.add',style:'shop',x:1,y:64,z:-20,width:13,depth:13,floors:2}
 const settings={timeout:45000}
 
+test('standalone neighborhood preview, explicit confirmation, cancellation and single undo over stdio',settings,async t=>{
+ const root=await sandbox(t),{call,rpc}=await connect(t,root)
+ const {tools}=await rpc('tools/list')
+ for(const [name,readOnly] of [['plan_district',true],['apply_district',false],['cancel_district',false]])
+  assert.equal(tools.find(o=>o.name===name).annotations.readOnlyHint,readOnly)
+ const area={minX:-112,maxX:111,minZ:-96,maxZ:95,minY:-64,maxY:319}
+ const connections=[{x:-100,y:64,z:0},{x:99,y:64,z:0}]
+ const {revision:start}=await call('studio_status')
+ const {revision}=await call('manage_design',{revision:start,action:'protect',name:'保留公园',area:{...area,minX:-32,maxX:-10,minZ:-16,maxZ:15}})
+ const request={area,revision,connections,seed:1997,counts:{},spacing:0}
+ const before=await call('studio_status')
+ const p=await call('plan_district',request)
+ assert.equal(p.ready,true,JSON.stringify(p.issues))
+ assert.equal(p.connected,true)
+ assert.equal(p.revision,revision)
+ assert.equal(p.roads.length,1)
+ assert.ok(p.roads[0].detour)
+ assert.equal(p.batches[0].ids[0],p.roads[0].objectId)
+ assert.ok(!('evidence' in p))
+ assert.ok(!('planId' in p))
+ assert.deepEqual(await call('studio_status'),before)
+ await assert.rejects(call('apply_design',{revision,planId:p.districtId}),/expired|found|unknown|过期/i)
+ const action={revision,districtId:p.districtId}
+ await assert.rejects(call('apply_district',action),/confirm/)
+ await assert.rejects(call('apply_district',{...action,confirm:false}),/confirm/)
+ assert.equal((await call('cancel_district',action)).cancelled,true)
+ await assert.rejects(call('apply_district',{...action,confirm:true}),/过期/)
+ assert.deepEqual(await call('studio_status'),before)
+ assert.deepEqual(await fs.readdir(root),[])
+ const next=await call('plan_district',request)
+ const candidate=await call('inspect_district',{revision,districtId:next.districtId,area})
+ assert.equal(candidate.scope,'candidate')
+ const apply={revision,districtId:next.districtId,confirm:true}
+ const done=await call('apply_district',apply)
+ assert.notEqual(done.revision,revision)
+ assert.deepEqual(done.objectIds,next.batches[0].ids)
+ assert.equal(done.added,1)
+ assert.equal((await call('studio_status')).undo,before.undo+1)
+ assert.deepEqual((await call('read_object',{id:done.objectIds[0]})).points,next.roads[0].points.map(({x,y,z})=>[x,y,z]))
+ await assert.rejects(call('apply_district',apply),/Stale/)
+ await assert.rejects(call('apply_district',{...apply,revision:done.revision}),/过期/)
+ const rolled=await call('manage_design',{revision:done.revision,action:'undo'})
+ assert.equal(rolled.objects,0)
+ assert.equal(rolled.undo,before.undo)
+ const redone=await call('manage_design',{revision:rolled.revision,action:'redo'})
+ assert.equal(redone.objects,done.added)
+ const saved=await call('save_project',{revision:redone.revision,path:'review.mcs'})
+ const reopened=await call('open_project',{revision:saved.revision,mode:'open',path:'review.mcs'})
+ assert.equal(reopened.objects,1)
+ assert.equal(reopened.zones,1)
+ assert.deepEqual(await fs.readdir(root),['review.mcs'])
+})
+
 test('selecting a child exports the full group, with explicit cropping and no unrelated designs',settings,async t=>{
  const root=await sandbox(t)
  const {call,stop}=await connect(t,root,'--skills','china-millennium')

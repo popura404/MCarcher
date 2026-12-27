@@ -1,0 +1,168 @@
+import {escapeHtml as esc} from '../api'
+import {bounds,center,hit,limit,span,touches,type Bounds,type Item,type Point,type Road} from '../model'
+import {nearestJoin} from '../network'
+import {icon} from '../ui'
+import type {Viewport} from '../viewport'
+import type {Connection,DistrictCandidate} from '../urban/types'
+import {boxSize as size,exclusionBox,junctions,lotLayer,terrainMask,type Stage} from './diagram'
+
+export const pinName=(i:number)=>String.fromCharCode(65+i)
+export const mapControls=`
+ <svg id="planningMap" role="img" aria-label="街区俯视图，拖动接点可调整接路位置">
+  <defs>
+   <pattern id="planGrid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M 0 16 V 0 H 16" fill="none" stroke="#384859" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>
+   <pattern id="planKeep" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M -1 1 L 1 -1 M 0 5 L 5 0 M 4 6 L 6 4" stroke="#ff9987" stroke-width=".4" opacity=".62"/></pattern>
+  </defs>
+  <g data-layer="base"></g><g data-layer="proposal"></g><g data-layer="pins"></g>
+  <g data-layer="guides" pointer-events="none"></g>
+ </svg>
+ <div class="planZoom">
+  <button type="button" data-zoom="in" title="放大">${icon('Plus')}</button>
+  <button type="button" data-zoom="out" title="缩小">${icon('Minus')}</button>
+  <button type="button" data-zoom="fit" title="适应选区">${icon('Focus')}</button>
+ </div>
+ <div class="planScale" aria-hidden="true"></div><div class="planNorth" aria-hidden="true">北</div>
+`
+function roadLine(o:Road,role:'main'|'branch'|'old'){
+ const points=o.points.map(p=>(p.x+.5)+','+(p.z+.5)).join(' ')
+ const path='<polyline points="'+points+'"'
+ const stroke=(width:number,color:string)=>path+' stroke-width="'+width+'" stroke="'+color+'"/>'
+ return '<g fill="none" stroke-linejoin="round" stroke-linecap="round" data-road="'+esc(o.id)+'" data-role="'+role+'">'+
+  '<title>'+esc(o.name)+'</title>'+stroke(o.width+o.sidewalk*2,role==='old'?'#56677a':role==='main'?'#4bafa7':'#6892c7')+
+  stroke(o.width,role==='old'?'#344354':role==='main'?'#1b615e':'#345d96')+
+  (o.markings?path+' stroke-dasharray="3 3" stroke="'+(role==='old'?'#8298ab':'#ffdc8e')+'" stroke-width=".75"/>':'')+'</g>'
+}
+interface Actions {
+ move(i:number,p:Connection):void
+ pick(id:string):void
+ block(b:Bounds):void
+}
+export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
+ const svg=host.querySelector<SVGSVGElement>('#planningMap')!
+ const [base,proposal,pins,guides]=svg.querySelectorAll<SVGGElement>('[data-layer]')
+ const scaleBar=host.querySelector<HTMLElement>('.planScale')!
+ let area:Bounds,points:Connection[]=[],local:Item[]=[]
+ let exclusions:Bounds[]=[],drawing=false,mask=''
+ let candidate:DistrictCandidate|undefined,stage:Stage='roads',selected=''
+ let w=0,h=0,x=0,z=0,k=1,min=1
+ const X=(client:number)=>x+(client-svg.getBoundingClientRect().left-w/2)/k
+ const Z=(client:number)=>z+(client-svg.getBoundingClientRect().top-h/2)/k
+ function view(){
+  svg.setAttribute('viewBox',[x-w/2/k,z-h/2/k,w/k,h/k].join(' '))
+ }
+ function label(b:Bounds,name:string){
+  const {x,z}=center(b)
+  const n=Math.floor(((b.maxX-b.minX+1)*k-4)/12)
+  if(n<2||(b.maxZ-b.minZ+1)*k<15)return ''
+  const text=Array.from(name)
+  return '<text x="'+x+'" y="'+z+'" text-anchor="middle" dominant-baseline="middle" font-size="'+12/k+'" stroke="#101823" paint-order="stroke" stroke-width="'+3/k+'">'+esc(text.length<=n?name:text.slice(0,n-1).join('')+'…')+'</text>'
+ }
+ function drawPins(){
+  pins.innerHTML=points.map((p,i)=>'<g transform="translate('+(p.x+.5)+' '+(p.z+.5)+') scale('+1/k+')" data-pin="'+i+'"><title>接点 '+pinName(i)+'　'+[p.x,p.y,p.z].join(', ')+'</title>'+
+    '<circle r="11" fill="#1c3152" stroke="#b7d7ff" stroke-width="2"/><text y=".4" text-anchor="middle" dominant-baseline="central" fill="#fff" font-size="13" font-weight="600">'+pinName(i)+'</text></g>').join('')
+ }
+ function drawProposal(){
+  proposal.innerHTML=candidate?candidate.network.roads.map(s=>roadLine(s.road,s.role)).join('')+
+   junctions(candidate,k)+lotLayer(candidate,stage,k,selected):''
+ }
+ function paint(){
+  view()
+  let lines='',solids='',zones=''
+  for(const o of local){
+   if(o.kind==='road'){lines+=roadLine(o,'old');continue}
+   if(o.kind==='terrain')continue
+   const b=bounds(o)
+   solids+='<g fill="#bdccdd"><title>'+esc(o.name)+'</title><rect '+size(b)+' fill="#435269" stroke="#95a9c3" vector-effect="non-scaling-stroke"/>'+
+    ((b.maxX-b.minX)*k>=36?label(b,o.name):'')+'</g>'
+  }
+  const boxes=[...vp.project.zones,...exclusions.map((b,i)=>({...b,id:'block-'+i,name:'禁建 '+(i+1)}))]
+  for(const b of boxes)if(touches(b,area)){
+   zones+=exclusionBox(b,b.name,b.id)+'<g fill="#ffbaaf">'+label(b,b.name)+'</g>'
+  }
+  base.innerHTML='<rect '+size(area)+' fill="#202e3a"/>'+mask+'<rect '+size(area)+' fill="url(#planGrid)" stroke="#7e9fbb" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>'+lines+solids+zones
+  drawProposal();drawPins()
+  const blocks=2**Math.ceil(Math.log2(48/k))
+  scaleBar.style.width=blocks*k+'px'
+  scaleBar.textContent=blocks+' 格'
+ }
+ function fit(){
+  guides.replaceChildren()
+  w=svg.clientWidth;h=svg.clientHeight
+  if(!area||!w||!h)return
+  x=(area.minX+area.maxX+1)/2;z=(area.minZ+area.maxZ+1)/2
+  k=min=Math.max(.000001,Math.min(16,(w-72)/(area.maxX-area.minX+1),(h-46)/(area.maxZ-area.minZ+1)))
+  paint()
+ }
+ function zoom(factor:number,cx=x,cz=z){
+  const next=limit(k*factor,min*.75,32)
+  x+=(cx-x)*(1-k/next);z+=(cz-z)*(1-k/next);k=next;paint()
+ }
+ for(const button of host.querySelectorAll<HTMLButtonElement>('[data-zoom]'))button.onclick=()=>{
+  const mode=button.dataset.zoom
+  if(mode==='fit')fit()
+  else zoom(mode==='in'?1.5:1/1.5)
+ }
+ let drag:{id:number,i:number,x:number,z:number,u:number,v:number,object?:string,start?:Point}|undefined
+ const worldPoint=(e:PointerEvent,y:number)=>({
+  x:limit(Math.floor(X(e.clientX)),area.minX,area.maxX),y,z:limit(Math.floor(Z(e.clientY)),area.minZ,area.maxZ)
+ })
+ svg.onwheel=e=>{e.preventDefault();if(!drag)zoom(Math.exp(-limit(e.deltaY,-200,200)*.002),X(e.clientX),Z(e.clientY))}
+ svg.onpointerdown=e=>{
+  if(drag||e.button!==0)return
+  const target=e.target as Element,pin=target.closest<SVGGElement>('[data-pin]')
+  const key=target.closest<SVGGElement>('[data-road],[data-lot]')?.dataset
+  const object=key?.lot??(key?.role!=='old'?key?.road:undefined)
+  drag={id:e.pointerId,i:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,start:drawing?worldPoint(e,area.minY):undefined}
+  guides.replaceChildren()
+  svg.setPointerCapture(e.pointerId)
+ }
+ svg.onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  const {i}=drag
+  if(drag.start){
+   guides.innerHTML=exclusionBox(span(drag.start,worldPoint(e,area.maxY)),'禁建')
+   return
+  }
+  if(i<0){x=drag.x-(e.clientX-drag.u)/k;z=drag.z-(e.clientY-drag.v)/k;view();return}
+  if(!points[i])return
+  const a=limit(Math.floor(X(e.clientX)),area.minX,area.maxX),b=limit(Math.floor(Z(e.clientY)),area.minZ,area.maxZ)
+  const y=limit(vp.at(a,b)??points[i].y,area.minY,area.maxY),q={x:a,y,z:b}
+  const j=e.altKey?undefined:nearestJoin(local,q,limit(10/k,1,6))
+  actions.move(i,j&&hit(area,j.point.x,j.point.z)&&j.point.y>=area.minY&&j.point.y<=area.maxY?{...j.point,roadId:j.road}:q)
+ }
+ svg.onpointerup=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  const {start,object,u,v}=drag
+  drag=undefined
+  if(start&&drawing)actions.block(span(start,worldPoint(e,area.maxY)))
+  else if(object&&Math.hypot(e.clientX-u,e.clientY-v)<=4)actions.pick(object)
+ }
+ svg.onlostpointercapture=()=>{drag=undefined}
+ const observer=new ResizeObserver(fit)
+ observer.observe(svg)
+ return {
+  dispose:()=>observer.disconnect(),
+  bounds(b:Bounds){
+   area=b
+   local=vp.index.query(b).filter(o=>!o.hidden)
+   fit()
+   return local
+  },
+  locate(p:Point){
+   x=p.x+.5;z=p.z+.5;k=Math.max(6,k);paint()
+   guides.innerHTML='<circle cx="'+x+'" cy="'+z+'" r="'+16/k+'" fill="none" stroke="#ffdc8e" stroke-width="2.5" vector-effect="non-scaling-stroke"/>'
+  },
+  pins(p:Connection[]){points=p;drawPins()},
+  blockMode(enabled:boolean){
+   drawing=enabled;svg.classList.toggle('drawing',enabled);guides.replaceChildren()
+  },
+  noBuild(b:Bounds[]){exclusions=b;paint()},
+  survey(data?:Uint8Array){
+   if(!data&&!mask)return
+   mask=data?terrainMask(area,data):'';paint()
+  },
+  show(c?:DistrictCandidate,step:Stage='roads',id=''){
+   candidate=c;stage=step;selected=id;drawProposal();guides.replaceChildren()
+  }
+ }
+}

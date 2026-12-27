@@ -1,0 +1,63 @@
+import type {SamplingContext} from '../agent-sample'
+import {indexHistory,restorePreview} from '../baseline'
+import {key} from '../model'
+import {SceneIndex} from '../spatial'
+import {verifySite} from '../urban/evidence'
+import {planDistrict} from '../urban/plan'
+import type {Batch,Request,Response,Start} from './protocol'
+
+const send=(message:Response)=>postMessage(message)
+const pending=new Map<number,(entries:Batch)=>void>()
+let seq=0
+
+// A dedicated worker owns one immutable candidate. Reads are routed back to
+// the editor's open world, so this worker cannot open files or edit saves.
+const read:SamplingContext['readChunks']=async(coords,detail)=>{
+ const data:Batch=[]
+ const size=detail?8:32
+ for(let start=0;start<coords.length;start+=size){
+  const id=++seq
+  const entries=await new Promise<Batch>(resolve=>{
+   pending.set(id,resolve)
+   send({kind:'read',id,coords:coords.slice(start,start+size),detail})
+  })
+  data.push(...entries)
+ }
+ return data
+}
+async function plan({project,world,op}:Start){
+ const history=indexHistory(op.kind==='plan'?project.patches:[])
+ const hidden=new Set(project.objects.filter(o=>o.hidden).map(o=>o.id))
+ const ctx:SamplingContext={
+  project,world,index:new SceneIndex(project.objects),readChunks:read,
+  restore(c){
+   if(world)restorePreview(c,history.get(key(c.cx,c.cz)),hidden,project.zones,world.minY)
+  }
+ }
+ const onProgress=(stage:string,done:number,total:number)=>send({kind:'progress',stage,done,total})
+ if(op.kind==='verify'){
+  await verifySite(ctx,op.evidence,{onProgress})
+  send({kind:'verified'})
+  return
+ }
+ const candidate=await planDistrict(ctx,op.spec,{
+  onProgress,
+  onSurvey(survey){
+   const {minX,minZ,maxX,maxZ}=op.spec.area
+   const mask=new Uint8Array((maxX-minX+1)*(maxZ-minZ+1))
+   let i=0
+   for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++){
+    const c=survey.at(x,z)
+    mask[i++]=c.y===null?1:c.water?2:c.buffer?3:c.blocked?4:0
+   }
+   send({kind:'survey',mask})
+  }
+ })
+ send({kind:'result',candidate})
+}
+self.onmessage=({data}:MessageEvent<Request>)=>{
+ if(data.kind==='chunks'){
+  pending.get(data.id)?.(data.chunks)
+  pending.delete(data.id)
+ }else void plan(data).catch(e=>send({kind:'error',message:(e as Error).message}))
+}
