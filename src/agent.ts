@@ -2,7 +2,10 @@ import {invoke,escapeHtml as esc,$} from './api'
 import {modal,materials,dialog,btn,check,get,icon,select,toast,fail} from './ui'
 import {pt,center,type Project,type Bounds} from './model'
 import {changedItems} from './assembly'
-import {cleanName} from './planner'
+import {cleanName,proposal} from './planner'
+import {auditDistrict} from './district-audit'
+import {entryReview} from './district-plan'
+import {districtCandidate} from './district-candidate'
 import {SPOTLIGHT} from './skills'
 import {isPreset} from './skill-presets'
 import {availableSkills,resetSharedSkills,sharingCounts} from './skill-ui'
@@ -15,7 +18,8 @@ import {checkDesign,resetDesignCheck,type Report} from './agent-check'
 import type {Viewport} from './viewport'
 
 interface State {p:Project;selected:string;version:number;area?:Bounds;busy:boolean}
-type Ticket={proposalId:string,title:string,revision:string,status:'pending'|'accepted'|'partial'|'declined'|'stale',text:string,report:Report,acceptedIds?:string[]}
+type TicketReport=Report&{districtAudit?:Awaited<ReturnType<typeof entryReview>>}
+type Ticket={proposalId:string,title:string,revision:string,status:'pending'|'accepted'|'partial'|'declined'|'stale',text:string,report:TicketReport,acceptedIds?:string[],candidate?:ReturnType<typeof proposal>}
 const formats={command:'Codex · PowerShell',config:'Codex · TOML',json:'其他客户端 · JSON'}
 type Settings=Record<keyof typeof formats,string>
 const hints:Settings={
@@ -40,7 +44,9 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
  }
  const current=()=>{
   const rev=revision()
-  for(const ticket of records)if(ticket.status==='pending'&&ticket.revision!==rev)ticket.status='stale'
+  for(const ticket of records)if(ticket.status==='pending'&&ticket.revision!==rev){
+   ticket.status='stale';ticket.candidate=undefined
+  }
   return records.filter(t=>t.status==='pending')
  }
  function indicator(){
@@ -73,7 +79,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
  async function handle(name:string,a:Args,sid:string,signal:AbortSignal){
   const {p,area,selected,busy}=state(),v=camera(),rev=revision()
   const inspecting=isPreviewing()
-  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','validate_design','submit_design'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
+  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','inspect_district','validate_design','submit_design'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
   const checkCurrent=()=>{signal.throwIfAborted();if(sid!==session||rev!==revision())throw Error(stale)}
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
@@ -94,6 +100,14 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   }
   if(name==='read_object')return objectInfo(p,a)
   if(name==='inspect_building')return buildingInfo(p,a)
+  if(name==='inspect_district'){
+   const {revision:expected,...query}=a
+   if(expected!==rev||vp.project!==p)throw Error(stale)
+   const report=await auditDistrict(vp,query,signal)
+   checkCurrent()
+   if(vp.project!==p||isPreviewing()||vp.original)throw Error(stale)
+   return {...report,scope:'draft'}
+  }
   if(name==='list_objects')return objectPage(p,a)
   if(name==='search_blocks')return findMaterials(p,materials,a)
   if(name==='check_road_lesson')return {checks:checkRoadLesson(p.objects.filter(o=>!o.hidden),a.id??selected)}
@@ -115,6 +129,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   }
   if(name==='validate_design'||name==='submit_design'){
    if(sid!==session||a.revision!==rev)throw Error(stale)
+   if(vp.original)throw Error('请切回设计视图后再试算提案')
    if(busy||submitting)throw Error('正在处理工程或另一份提案，请稍后重试')
    if(p.world&&!world)throw Error('当前工程未加载关联世界，请在编辑器中重新关联')
    submitting=true
@@ -132,8 +147,18 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     }
     const source=docs.find(d=>d.name===a.exercise)
     const lesson=source?.name===SPOTLIGHT&&isPreset(source)
-    const report=inWorld(await checkDesign(text,p,area,materials,lesson,signal))
+    const checked=inWorld(await checkDesign(text,p,area,materials,lesson,signal))
     checkCurrent()
+    if(vp.project!==p||vp.original||isPreviewing())throw Error(stale)
+    // The estimate worker sees a cropped scene. Replay on the full project
+    // to include neighbouring entrances, then retain exactly that candidate
+    // for pending human review. A subset gets its own candidate in the UI.
+    const candidate=checked.valid?proposal(text,p,area,materials):undefined
+    const changes=candidate&&changedItems(p.objects,candidate.objects)
+    const districtAudit=candidate?await entryReview(districtCandidate(vp,candidate.objects),p.objects,signal):undefined
+    const report={...checked,districtAudit,changed:checked.changed.map((o,i)=>({...o,id:changes?.[i]?.id}))}
+    checkCurrent()
+    if(vp.project!==p||vp.original||isPreviewing())throw Error(stale)
     // A user may revoke or replace a shared exercise during a long trial.
     // Do not return its contents or queue a review if access has changed.
     if(source){
@@ -143,7 +168,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     }
     if(name==='validate_design')return report
     if(!report.valid)throw Error(report.issues.join('，'))
-    const ticket:Ticket={proposalId:crypto.randomUUID(),title,revision:rev,status:'pending',text,report}
+    const ticket:Ticket={proposalId:crypto.randomUUID(),title,revision:rev,status:'pending',text,report,candidate}
     records.push(ticket)
     if(records.length>20)records.splice(records.findIndex(t=>t.status!=='pending'),1)
     indicator()
@@ -183,9 +208,10 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    const changes=changedItems(p.objects,chosen.objects)
    submit({...p,objects:chosen.objects},chosen.id,'MCP · '+ticket.title)
    ticket.status=chosen.notes.length===ticket.report.operations.length?'accepted':'partial'
+   ticket.candidate=undefined
    ticket.acceptedIds=changes.map(o=>o.id)
    indicator();toast('已应用 '+chosen.notes.length+' 项设计 · Ctrl+Z 可撤销')
-  },'复核 MCP · '+ticket.title)
+  },'复核 MCP · '+ticket.title,ticket.candidate)
  }
  function renderQueue(){
   const queue=$('agentQueue')
@@ -193,7 +219,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   const entries=current()
   queue.innerHTML=entries.length?'<h3>待复核　'+entries.length+' / 3</h3>'+entries.map(t=>
    '<div class="agentItem"><div><strong>'+esc(t.title)+'</strong><small>'+t.report.operations.length+' 项设计 · 预计写入 '+t.report.generatedWrites.toLocaleString('zh-CN')+' 次'+
-   (t.report.warnings.length?' · 有交叠需检查':'')+'</small></div>'+button('decline-'+t.proposalId,'拒绝')+button('review-'+t.proposalId,'查看提案','primary','Eye')+'</div>'
+   (t.report.warnings.length?' · 有交叠需检查':'')+(t.report.districtAudit?.errors?' · '+t.report.districtAudit.errors+' 处入口异常':'')+
+   '</small></div>'+button('decline-'+t.proposalId,'拒绝')+button('review-'+t.proposalId,'查看提案','primary','Eye')+'</div>'
   ).join(''):'<p>暂无待审提案。Agent 可用 read_map 读取设计格式，试算后用 submit_design 提交。</p>'
  }
  function display(settings:Settings){
@@ -244,7 +271,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
      const ticket=current().find(t=>action.endsWith('-'+t.proposalId))
      if(!ticket)throw Error(stale)
      if(action.startsWith('review-'))review(ticket)
-     if(action.startsWith('decline-')){ticket.status='declined';indicator();renderQueue()}
+     if(action.startsWith('decline-')){ticket.status='declined';ticket.candidate=undefined;indicator();renderQueue()}
     }
    }catch(e){fail(e)}
    finally{el.disabled=false;starting=false}

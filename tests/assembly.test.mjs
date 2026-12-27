@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bundle} from './bundle.mjs'
 
-const {fresh,initialView,bounds,design,serialize,parseProject,archiveDelta,archiveSnapshot,
+const {createSession,fresh,initialView,bounds,design,serialize,parseProject,archiveDelta,archiveSnapshot,
  proposal,exercise,presets,transformState,groupItems,groupRoot,groupBounds,changedItems,updateGroup,copyGroup,
  removeGroup,detachGroup,changedTiles,SceneIndex}=bundle(`
+ export {createSession} from './mcp/session'
  export * from './src/model'
  export * from './src/assembly'
  export * from './src/archive'
@@ -30,6 +31,23 @@ function cells(items,clip){
  design(items,(x,y,z,state)=>result.set([x,y,z].join(),state),clip)
  return result
 }
+
+test('design_schema keeps assembly guidance with the corresponding operation topics',async t=>{
+ const session=await createSession({root:process.cwd()})
+ t.after(()=>session.close())
+ const signal=new AbortController().signal
+ const rules=async topic=>(await session.call('design_schema',{topic},signal)).rules.join('\n')
+ for(const topic of ['road','building','prefab','structure','edit']){
+  const {operations}=await session.call('design_schema',{topic},signal)
+  assert.deepEqual(operations.map(o=>o.type),[topic==='edit'?topic:topic+'.add'])
+ }
+ assert.match(await rules('building'),/cn-residence/)
+ assert.match(await rules('edit'),/binding\.parentId/)
+ assert.match(await rules('structure'),/boxes/)
+ const road=await rules('road')
+ assert.match(road,/lampSpacing/)
+ assert.doesNotMatch(road,/cn-residence/)
+})
 
 test('A01 default is one operation, with exactly the original six-storey states per slot',()=>{
  const before=scene(frozen),{objects,notes,id}=place()

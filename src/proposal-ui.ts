@@ -5,6 +5,7 @@ import {checkLinkedPlacement,linked} from './editor-assembly'
 import {dialog,check,get,materials,modal,icon,fail} from './ui'
 import type {Viewport} from './viewport'
 import {previewProposal} from './proposal-preview'
+import {districtPanel} from './district-ui'
 import {$,escapeHtml as esc} from './api'
 
 type Model=ReturnType<typeof proposal>
@@ -38,14 +39,14 @@ function planMap(project:Project,model:Model){
  '<small>改动范围 '+(x1-x0)+' × '+(z1-z0)+' 格　灰色为当前设计，彩色为提案</small>'+
  (overlap?'<p class="warn">部分范围与现有设计相交。应用后请检查交接位置。</p>':'')
 }
-export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|undefined,accept:(chosen:Model,selectedText:string)=>void|Promise<void>,title='复核 AI 提案'){
+export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|undefined,accept:(chosen:Model,selectedText:string)=>void|Promise<void>,title='复核 AI 提案',prepared?:Model){
  const world=vp.world
  function prepare(input:string){
   const model=proposal(input,p,area,materials)
   checkLinkedPlacement(p,changedItems(p.objects,model.objects),world)
   return model
  }
- const first=prepare(text)
+ const first=prepared??prepare(text)
  const rows=first.notes.map((s,i)=>'<label>'+check('op'+i,true)+'<span>'+esc(s)+'</span></label>').join('')
  const pick=()=>first.notes.map((_,i)=>i).filter(i=>get('op'+i).checked)
  const selectedText=()=>{
@@ -61,9 +62,10 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
   return cached.model
  }
  const notice=first.objects.some(linked)&&!p.objects.some(linked)?'<p class="warn">联动建筑将使用新版工程格式，旧版客户端无法打开。首次保存时请另存新文件。</p>':''
- const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section>'+notice+'<p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
+ const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section><section id="districtPanel"></section>'+notice+'<p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
  dialog(title,content,'应用 '+first.notes.length+' 项设计',async()=>{
   const input=selectedText()
+  district.stop()
   const options=$('aiReview').querySelectorAll<HTMLInputElement>('input')
   view.disabled=true
   for(const el of options)el.disabled=true
@@ -71,15 +73,20 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
   finally{view.disabled=false;for(const el of options)el.disabled=false}
  },'<button type="button" class="bordered" id="viewProposal">'+icon('Box')+'在地图预览</button>')
  const view=$<HTMLButtonElement>('viewProposal')
- view.onclick=()=>{try{previewProposal(vp,p,chosen().objects)}catch(e){fail(e)}}
+ const district=districtPanel(vp,$('districtPanel'),locate=>previewProposal(vp,p,chosen().objects,{locate}))
+ district.preview(first.objects)
+ view.onclick=()=>{try{district.stop();previewProposal(vp,p,chosen().objects)}catch(e){fail(e)}}
  const ok=modal.querySelector<HTMLButtonElement>('[data-do=accept]')!
  $('aiReview').onchange=()=>{
   try{
    ok.disabled=true;view.disabled=true
    ok.textContent='应用 '+pick().length+' 项设计'
-   $('proposalMap').innerHTML=planMap(p,chosen())
+   const next=chosen()
+   $('proposalMap').innerHTML=planMap(p,next)
+   district.preview(next.objects)
    $('dialogError').textContent='';ok.disabled=false;view.disabled=false
   }catch(e){
+   district.preview()
    $('proposalMap').innerHTML=''
    $('dialogError').textContent=(e as Error).message
   }

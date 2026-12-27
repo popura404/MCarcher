@@ -11,6 +11,8 @@ import {workspace,type SavedFile} from './workspace'
 import {createSkills} from './skills'
 import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
 import {inspectRoad} from './road'
+import {auditDistrict} from '../src/district-audit'
+import {entryReview} from '../src/district-plan'
 import {importAsset,exportDesign} from './assets'
 
 type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
@@ -23,9 +25,8 @@ function checkBox(box:Bounds){
 }
 function describeSchema(topic='all'){
  const fields:Record<string,number[]>={road:[1],building:[2,3,4],structure:[5],prefab:[5],edit:[6]}
- const types=Object.keys(fields)
  const all=topic==='all'
- return {operations:schema.operations.filter((_v,i)=>all||types[i]===topic),
+ return {operations:schema.operations.filter(op=>all||op.type.split('.')[0]===topic),
   rules:schema.rules.filter((_v,i)=>all||i===0||fields[topic].includes(i)),limits:schema.limits}
 }
 type Prepared={objects:Project['objects'],report:ReturnType<typeof reviewPlan>,ids:string[],planId:string,
@@ -153,16 +154,20 @@ export async function createSession(opts:Options){
    report.warnings.push('联动建筑需保存为 mc-map-studio-2，旧客户端无法打开。建议另存为新的 .mcs。')
   return {objects:plan.objects,report,ids,groups,planId:randomUUID()}
  }
- function designCall(a:Args,apply:boolean){
+ async function designCall(a:Args,apply:boolean,signal:AbortSignal){
   if(a.planId&&(a.template||a.variant!==undefined||a.origin||a.operations||a.area))throw Error('planId must be used alone with revision')
   const batch=a.planId?plans.get(a.planId):prepare(a)
   if(!batch)throw Error('Plan expired. Validate again or supply operations directly.')
   const {report,ids,groups,planId,objects}=batch
   if(!report.valid)return {applied:false,...report}
   if(!apply){
+   const candidate={...project,objects}
+   const districtAudit=await entryReview(sampling({project:candidate,world,signal}),project.objects,signal)
+   signal.throwIfAborted()
+   if(a.revision!==revision())throw Error('Stale revision. Validate again.')
    if(plans.size>=3)plans.delete(plans.keys().next().value!)
    plans.set(planId,batch)
-   return {planId,ids,groups,...report}
+   return {planId,ids,groups,...report,changed:report.changed.map((o,i)=>({...o,id:ids[i]})),districtAudit}
   }
   commit({...project,objects})
   return {applied:true,ids,groups,writes:report.generatedWrites,warnings:report.warnings,...(!a.planId?{changed:report.changed}:{})}
@@ -276,7 +281,17 @@ export async function createSession(opts:Options){
    }
    case 'manage_design':return manage(a)
    case 'delete_chunks':return chunks(a,true,signal)
-   case 'validate_design':case 'apply_design':return designCall(a,name==='apply_design')
+   case 'inspect_district':{
+    const {revision:expected,planId,...args}=a
+    const plan=planId===undefined?undefined:plans.get(planId)
+    if(planId!==undefined&&!plan)throw Error('Plan expired. Validate again before inspecting.')
+    const scene=plan?{...project,objects:plan.objects}:project
+    const report=await auditDistrict(sampling({...ctx,project:scene}),args,signal)
+    signal.throwIfAborted()
+    if(revision()!==expected||plan&&plans.get(planId)!==plan)throw Error('Stale district inspection. Retry with the current revision.')
+    return {scope:plan?'candidate':'draft',...report}
+   }
+   case 'validate_design':case 'apply_design':return designCall(a,name==='apply_design',signal)
    case 'import_asset':{
     const {project:next,result}=await importAsset(ctx,a)
     signal.throwIfAborted()

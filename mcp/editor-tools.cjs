@@ -6,6 +6,7 @@ const object=(properties,required=[])=>({type:'object',properties,required,addit
 const x=integer(-29999983,29999983,'X，正值向东')
 const y=integer(-4096,4096,'Y，正值向上')
 const z=integer(-29999983,29999983,'Z，正值向南')
+const districtBox={minX:x,minY:y,minZ:z,maxX:x,maxY:y,maxZ:z}
 const revision=text(160,'从 studio_status 或 read_map 获取的当前工程版本。提交前必须核对。')
 const variant=text(64,'仅用于 exercise。从 variants 选择模板编号，省略时使用默认模板。')
 const points={type:'array',minItems:1,maxItems:512,items:{type:'array',minItems:3,maxItems:3,items:{type:'integer'}},description:'最多 512 个世界坐标 [x,y,z]，最多跨 64 个区块。'}
@@ -32,6 +33,10 @@ const tools=[
  tool('inspect_building','巡检建筑与楼层','Audit a visible parametric building. Omit level for counts on every floor. Supply a zero-based level for that floor only, with its local ASCII plan, door and stair positions, and editable furniture boxes. No world data.',{
   id:text(128,'可见参数化建筑编号，先用 list_objects 查找'),level:integer(0,47,'从 0 起的楼层编号，省略时只返回巡检概览')
  },['id']),
+ tool('inspect_district','巡检街区通行','Check current visible entrances and routes to designed sidewalks in the combined scene. Supply ids OR area. The editor reviews candidate routes separately.',{
+  revision,ids:{type:'array',minItems:1,maxItems:32,items:text(128,'可见对象编号')},
+  area:object(districtBox,Object.keys(districtBox)),radius:integer(4,64,'搜索半径，默认 16 格'),includePath:{type:'boolean'}
+ },['revision']),
  tool('list_skills','列出设计技能','List only skills explicitly shared via MCP in 技能与教程. None are shared by default. Category and mod filters use author labels, independent of installed mods.',{
   category:text(32,'作者分类，如 building、floor、road 或对应中文名称。all 表示全部，=all 精确匹配作者标签 all'),
   mod:text(64,'按作者标注筛选，如 yuushya。all、vanilla、modded、unmarked 是范围，=all、=modded、=unmarked 精确匹配同名作者标签'),

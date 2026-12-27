@@ -1,5 +1,5 @@
 import type {Viewport} from './viewport'
-import {bounds,limit,type Bounds,type Item,type Project,type View} from './model'
+import {bounds,limit,type Bounds,type Item,type Point,type Project,type View} from './model'
 import {changedItems,groupBounds,itemsBounds} from './assembly'
 import {escapeHtml as esc,$} from './api'
 import {icon,modal} from './ui'
@@ -11,7 +11,7 @@ export const savedView=(vp:Viewport)=>documentView??vp.view
 
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;cut?:number}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{building?:boolean;cut?:number;locate?:Point}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
  const changes=changed.filter(o=>o.kind!=='prefab'||!o.binding)
@@ -36,7 +36,17 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  const view=vp.view={...initial.view,angle:.42,pitch:.71,cut:null as number|null}
  let prior=false
  vp.original=false
- vp.overlay=()=>{}
+ const point=options.locate
+ vp.overlay=g=>{
+  if(!point)return
+  const {x,y,z}=point
+  const at=vp.screen(x+.5,y+1,z+.5)
+  g.save()
+  g.beginPath();g.arc(at.x,at.y,Math.max(10,view.zoom*.7),0,2*Math.PI)
+  g.strokeStyle='#10161b';g.lineWidth=5;g.stroke()
+  g.strokeStyle='#ffbd5d';g.lineWidth=2.5;g.stroke()
+  g.restore()
+ }
  vp.onProgress=()=>{
   initial.progress()
   const n=vp.queue.length+vp.pending.size
@@ -82,7 +92,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
  function compare(){
   control('before').innerHTML=icon(prior?'EyeOff':'Eye')+(prior?(options.building?'返回草稿':'返回提案'):'查看原设计')
   control('before').classList.toggle('on',prior)
-  $('previewState').textContent=prior?'原设计':'预览中 · 未应用'
+  $('previewState').textContent=(prior?'原设计':'预览中 · 未应用')+(point?'　定位 '+[point.x,point.y,point.z].join(', '):'')
   vp.update(prior?p:draft)
  }
  function restore(){
@@ -116,6 +126,11 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{bu
   vp.resize()
   vp.update(draft,initial.original||initial.view.cut!==null)
   focus();compare()
+  if(point){
+   const {x,y,z}=point
+   fit({minX:x-9,minY:y-5,minZ:z-9,maxX:x+9,maxY:y+5,maxZ:z+9})
+   mode('map');slice.value=String(y);setCut(y)
+  }
   target.onchange=focus
   control('fit').onclick=focus
   control('return').onclick=restore

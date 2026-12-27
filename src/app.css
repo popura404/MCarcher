@@ -268,6 +268,19 @@ dialog:has(#aiReview){width:660px}
 #aiReview label{display:flex;align-items:flex-start;gap:12px;line-height:1.65;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #aiReview input{flex-shrink:0;margin-top:3px}
 #aiReview label:has(input:not(:checked)) span{color:var(--dim)}
+dialog:has(#districtPanel){width:660px}
+#districtPanel{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#districtPanel>.row{flex-wrap:wrap}
+#districtPanel select{width:auto;margin-left:auto}
+.districtReport{margin-top:10px;line-height:1.6;overflow-wrap:anywhere}
+.districtReport>p{margin:4px 0}
+.districtReport>.scrollbox{max-height:38vh}
+#aiReview~#districtPanel .scrollbox{max-height:21vh}
+.districtResult{padding:7px 0;border-top:1px solid var(--line)}
+.districtResult[data-status=fail] b,.districtResult[data-status=unknown] b{color:var(--warn)}
+.districtIssue{background:var(--bg);padding:5px 10px;border-radius:4px}
+.districtReport [data-place]{color:var(--a);height:27px;font-size:12px;gap:3px}
+.districtReport [data-place] svg{width:14px;height:14px}
 
 #slotSearch{margin-top:13px}
 #slotRows .slotName{flex:1;text-align:left;justify-content:flex-start;overflow:hidden;text-overflow:ellipsis;display:block}

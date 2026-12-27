@@ -7,7 +7,7 @@
   },
   "include": ["mcp/*.ts", "src/**/*.ts", "engine/index.ts"],
   "exclude": [
-    "src/agent.ts", "src/api.ts", "src/app.ts", "src/architecture-parts.ts",
+    "src/agent.ts", "src/api.ts", "src/app.ts", "src/architecture-parts.ts", "src/district-ui.ts",
     "src/architecture-ui.ts", "src/blocks-ui.ts", "src/building-canvas.ts", "src/building-worker.ts",
     "src/conflict-ui.ts", "src/decorations.ts", "src/detour-ui.ts", "src/detour-worker.ts",
     "src/export-review.ts", "src/file-worker.ts", "src/files.ts", "src/floor-ui.ts",
