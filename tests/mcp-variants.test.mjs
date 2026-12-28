@@ -123,14 +123,23 @@ test('MCP validates a named template, reuses its exact plan and can apply a diff
  assert.equal(next.changed[0].name,hall[0].name)
 })
 
-test('desktop MCP uses the chosen shared exercise for preview and submission',()=>{
+test('desktop MCP uses the chosen shared template and still accepts the old argument',()=>{
  const docs=[createSkills(process.cwd(),[name]).get(name)]
- const args={exercise:name,origin,variant:'landmark',revision:'current'}
+ const args={template:name,origin,variant:'landmark',revision:'current'}
+ const {template,...rest}=args,legacy={...rest,exercise:template}
+ assert.equal(planText(args,docs),planText(legacy,docs))
+ validate(editor,'validate_design',legacy)
+ validate(editor,'submit_design',{...legacy,title:'地标'})
+ assert.throws(()=>planText({...args,exercise:name},docs),/不可同时/)
  validate(editor,'validate_design',args)
  validate(editor,'submit_design',{...args,title:'地标'})
- const query={name,part:'exercise',variant:args.variant}
+ const query={name,part:'template',variant:args.variant}
  validate(editor,'read_skill',query)
  const page=skillInfo('read_skill',query,docs,()=>true)
+ assert.equal(page.template,true)
+ const oldQuery={...query,part:'exercise'}
+ validate(editor,'read_skill',oldQuery)
+ assert.equal(skillInfo('read_skill',oldQuery,docs,()=>true).markdown,page.markdown)
  const [local]=JSON.parse(page.markdown).operations
  const [placed]=JSON.parse(planText(args,docs)).operations
  assert.deepEqual(placed,{...local,x:local.x+origin.x,y:local.y+origin.y,z:local.z+origin.z})

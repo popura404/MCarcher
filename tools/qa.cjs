@@ -22,12 +22,12 @@ async function main(){
   assert(fs.existsSync(path.join(process.env.STUDIO_STRESS,'level.dat')),'STUDIO_STRESS must point to a generated sparse test world')
  }
  const errors=[]
- const adapterTest=process.argv.includes('--adapters')?require('./adapter-qa.cjs').prepare(output):undefined
+ const packTest=process.argv.includes('--packs')?require('./pack-qa.cjs').prepare(output):undefined
  const a=await _electron.launch({
   executablePath:electronPath,
   args:[...(packaged?[]:[desktop]),'--user-data-dir='+path.join(output,'profile'),'--no-first-run','--disable-background-timer-throttling',
    ...(packaged&&mode?[path.join(packageDir,'示例','v0.6-eastbank.mcs')]:[])],
-  env:{...process.env,STUDIO_TEST_HOME:path.join(output,'profile'),STUDIO_EXAMPLES:examples,...adapterTest?.env},
+  env:{...process.env,STUDIO_TEST_HOME:path.join(output,'profile'),MCARCHER_PACK_HOME:path.join(output,'profile'),STUDIO_EXAMPLES:examples},
   timeout:30000
  })
  try{
@@ -71,7 +71,7 @@ async function main(){
   await shot('first')
   await settle();await shot('home')
   console.log('renderer',await loc('footer').innerText())
-  if(adapterTest)return await adapterTest.run({page,loc,action,choose,shot,force,errors,settle})
+  if(packTest)return await packTest.run({page,loc,action,choose,shot,force,errors,settle})
   if(mode){
    if(packaged)assert.equal(await loc('#name').textContent(),'东港一厂 · 河畔生活区')
    assert.deepEqual(errors,[]);return
@@ -481,10 +481,10 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
   const snapshot=await page.locator('.skList h4,.skList [data-doc]').evaluateAll(els=>els.map(el=>[el.dataset.doc,el.innerText]))
   assert.equal(snapshot.filter(([id])=>id).length,16)
   for(const name of ['facade-depth','china-millennium','china-districts'])
-   assert.match(snapshot.find(([id])=>id===name)[1],/通用[\s\S]*未启用/)
+   assert.match(snapshot.find(([id])=>id===name)[1],/通用[\s\S]*未分享/)
   assert.match(snapshot.find(([id])=>id==='building-design')[1],/通用[\s\S]*MCP/)
-  assert.match(snapshot.find(([id])=>id==='yuushya-roads')[1],/方块小镇[\s\S]*未启用/)
-  assert.match(snapshot.find(([id])=>id==='doomsday-interiors')[1],/末日装饰[\s\S]*未启用/)
+  assert.match(snapshot.find(([id])=>id==='yuushya-roads')[1],/方块小镇[\s\S]*未分享/)
+  assert.match(snapshot.find(([id])=>id==='doomsday-interiors')[1],/末日装饰[\s\S]*未分享/)
   await action('close');await loc('dialog').waitFor({state:'hidden'})
   return snapshot
  }
@@ -576,13 +576,11 @@ async function street({page,loc,shot,settle,choose,action,set,errors,force}){
  const example=process.argv.includes('--example')
  const f=example?path.join(examples,'方块小镇与末日装饰.mcs'):path.join(output,'街区试装.mcs')
  assert(fs.existsSync(f))
- if(example){await action('file');await loc('#menu [data-do^="scene:"]').click()}
- else{await choose(f);await action('file');await loc('#menu [data-do=project]').click()}
+ await choose(f);await action('file');await loc('#menu [data-do=project]').click()
  await page.waitForFunction(()=>document.title.includes('方块小镇'))
  await settle()
  const count=async()=>{
-  if(example)await page.waitForFunction(()=>document.querySelector('[data-do=decorations]').classList.contains('on'))
-  else if(!await loc('[data-do=decorations]').evaluate(el=>el.classList.contains('on')))await action('decorations')
+  if(!await loc('[data-do=decorations]').evaluate(el=>el.classList.contains('on')))await action('decorations')
   await page.waitForFunction(()=>/· [1-9][0-9]+$/.test(document.querySelector('[data-do=decorations]').textContent),undefined,{timeout:22000})
   await settle()
   console.log('street',await loc('[data-do=decorations]').getAttribute('title'),await loc('footer').innerText())
@@ -724,19 +722,8 @@ async function details({nav,page,action,loc,click,drag,choose,type,shot,get,set,
 }
 
 async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
- const expand=async()=>{if(await page.locator('.skMore:not([open])').count())await loc('.skMore>summary').click()}
- const sk=async name=>{
-  if(['practice','audit','preview'].includes(name))await expand()
-  return loc('[data-skill="'+name+'"]').click()
- }
+ const sk=name=>loc('[data-skill="'+name+'"]').click()
  const done=()=>loc('dialog').waitFor({state:'hidden'})
- const check=async()=>{
-  await action('skills');await sk('audit')
-  const text=await loc('#skillAudit').innerText()
-  console.log('Checked',text.slice(0,170))
-  assert.match(text,/5 \/ 5/)
-  await shot('skills-check');await action('close');await done()
- }
  await action('skills');await loc('#skillArticle').waitFor()
  if(await page.locator('[data-doc=qa-corner-shop]').count()){
   await loc('[data-doc=qa-corner-shop]').click();await sk('remove');await action('accept')
@@ -750,7 +737,8 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
  await sk('back')
  await loc('[data-field=skillFilter]').selectOption('preset')
  assert.equal(await page.locator('[data-doc]').count(),16)
- assert.equal(await loc('.skMore').evaluate(el=>el.open),false)
+ assert.equal(await page.locator('[data-pack]').count(),5)
+ assert.doesNotMatch(await loc('#skillShelf').innerText(),/教程|练习场|评分/)
  assert.ok(await loc('.skAccess').isVisible())
  for(const name of ['facade-depth','china-millennium']){
   await loc('[data-doc='+name+']').click()
@@ -758,17 +746,13 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
   const picker=page.locator('[data-field=skillVariant]')
   if(name==='facade-depth')assert.equal(await picker.count(),0)
   else{
-   await expand()
    assert.equal(await picker.inputValue(),'')
    const options=await picker.locator('option').evaluateAll(rows=>rows.map(row=>row.value))
    assert.equal(options.length,17)
    for(const id of [...options.slice(1),'']){
     await picker.selectOption(id)
-    const json=page.locator('#skillArticle article details pre')
-    assert.equal(await json.count(),1)
-    const first=JSON.parse(await json.textContent()).operations[0]
-    assert.ok((await picker.locator('option:checked').innerText()).startsWith(first.name))
-    if(id)assert.ok((await page.locator('#skillArticle article details summary').innerText()).endsWith(id))
+    assert.equal(await picker.inputValue(),id)
+    assert.ok((await picker.locator('option:checked').innerText()).includes(id||'默认'))
    }
   }
  }
@@ -790,29 +774,9 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
  await page.waitForFunction(()=>document.querySelector('#dialogError').textContent.includes('已导出'))
  assert(fs.readFileSync(exported,'utf8').includes('road_fence'))
  await loc('[data-field=skillActive]').check()
- if(hasStreet){
-  await sk('practice')
-  await loc('#aiReview').waitFor()
-  assert.match(await loc('dialog h2').innerText(),/复核练习/)
-  await shot('skills-review');await action('accept');await done();await settle()
-  await page.waitForFunction(()=>document.querySelector('[data-do=decorations]').classList.contains('on'))
-  await page.waitForTimeout(5900);await shot('lesson-street')
-  await check()
-  await action('undo');await action('skills');await sk('audit')
-  assert.match(await loc('#skillAudit').innerText(),/0 \/ 1/)
-  await action('close');await action('redo');await settle();await check()
-  await action('save');await page.waitForFunction(()=>!document.title.startsWith('*'))
-  const fixture=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(output,'方块小镇道路练习.mcs'))))
-  assert.equal(fixture.objects.length,3);assert(!fixture.world)
-  assert.equal(fixture.catalog.blocks.length,7917)
-  await action('skills')
- }
- // Switching the project explicitly clears assistant selections.
- if(hasStreet)assert.equal(await loc('[data-field=skillActive]').isChecked(),false)
- await loc('[data-field=skillActive]').check()
  const f=path.join(output,'qa-corner-shop')
  fs.mkdirSync(f,{recursive:true})
- fs.writeFileSync(path.join(f,'SKILL.md'),fs.readFileSync(path.join(root,'skills','corner-shop','SKILL.md'),'utf8').replace('name: corner-shop','name: qa-corner-shop'))
+ fs.writeFileSync(path.join(f,'SKILL.md'),fs.readFileSync(path.join(root,'packs','architecture','corner-shop.md'),'utf8').replace('name: corner-shop','name: qa-corner-shop'))
  await choose(f);await sk('folder');await loc('#skillEditor').waitFor()
  assert.match(await loc('#skillCheck').innerText(),/corner-shop/)
  await loc('[data-field=authorCategory]').fill('街角建筑')
@@ -843,5 +807,5 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
  assert.equal(await page.locator('[data-doc=corner-shop]').count(),1)
  await action('close')
  assert.deepEqual(errors,[])
- console.log('Skill library, lesson, local import, editing, export, review, AI references and removal OK')
+ console.log('Pack library, templates, local import, editing, export, review, AI references and removal OK')
 }

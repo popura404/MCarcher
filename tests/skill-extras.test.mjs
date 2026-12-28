@@ -6,6 +6,7 @@ import {readFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {readSkill} from '../mcp/skill-files.cjs'
 import {bundle} from './bundle.mjs'
+import {packDocument} from './pack-document.mjs'
 
 const {fresh,bounds,baseBlocks,loadCatalog,parseSkill,exercise,proposal,compile}=bundle(`
  export {fresh,bounds} from './src/model'
@@ -36,7 +37,7 @@ const fixture={format:'mc-map-catalog-1',dataVersion:3465,blocks:[
 ]}
 
 async function lesson(name){
- const path=fileURLToPath(new URL('../skills/'+name+'/',import.meta.url))
+ const path=fileURLToPath(packDocument(name))
  const {text}=await readSkill(path)
  assert.ok(Buffer.byteLength(text)<25000)
  const doc=parseSkill(text)

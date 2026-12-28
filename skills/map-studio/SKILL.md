@@ -12,7 +12,7 @@ description: 使用方域 MCarcher MCP 读取 Minecraft Java 地图、管理区�
 ## 桌面协作
 
 1. `read_map` 取版本和操作定义。按需查地表、方块、对象、楼层和已分享技能。仅在获准且需要图像时调用 `capture_view`。
-2. `validate_design` 试算通过后，`submit_design` 沿用相同的 revision 和 operations，附简短 title。模板用 exercise 和 origin 代替 operations，两次 variant 保持一致。桌面 `inspect_district` 只读当前草稿。待审方案由用户按实际勾选项在复核面板中 **检查到人行道**。
+2. `validate_design` 试算通过后，`submit_design` 沿用相同的 revision 和 operations，附简短 title。模板用 template 和 origin 代替 operations，两次 variant 保持一致。桌面 `inspect_district` 只读当前草稿。待审方案由用户按实际勾选项在复核面板中 **检查到人行道**。
 3. `proposal_status` 按 proposalId 查结果。待审时提示在编辑器复核，不重复提交。全部或部分接受后重读版本和受影响对象。工程由编辑器保存。
 
 ## 独立服务 · 定位

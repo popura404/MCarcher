@@ -1,12 +1,14 @@
-import {adapterSummary} from '../world/adapters.cjs'
+import {adapterSummary,refreshPacks} from '../world/adapters.cjs'
+import {packSummary} from '../world/packs.cjs'
 import {randomUUID} from 'node:crypto'
+import {join as joinPath} from 'node:path'
 import {openWorld,type World} from '../world/index.cjs'
 import {fresh,uid,touches,dims,projectFormat,type Project,type Bounds} from '../src/model'
 import {changedItems,detachGroup,removeGroup} from '../src/assembly'
 import {baseBlocks} from '../src/registry'
 import {proposal,schema,cleanName} from '../src/planner'
 import {reviewPlan,objectPage,objectInfo,buildingInfo,findMaterials,type Args} from '../src/agent-plan'
-import {exercise} from '../src/skills'
+import {exercise,parseSkill} from '../src/skills'
 import {editSelection} from '../src/selection'
 import {requiresNewFile} from '../src/assembly-data'
 import {workspace,type SavedFile} from './workspace'
@@ -22,6 +24,19 @@ import {NetworkReviews} from './network'
 import {proposedItems,savedCities} from '../src/city/revisit'
 import {DistrictReviews} from './district'
 import {changePreset,stylePage,StyleReviews} from './styles'
+
+// One immutable host snapshot per process. Record IDs during validation so
+// discovery does not need to expand all district templates a second time.
+const documentNames=new Map<string,string>()
+// Match the normal Windows Electron profile. Only pack data is read here.
+// Independent clients still choose their own explicit document allowlist.
+const packHome=process.env.MCARCHER_PACK_HOME||(process.platform==='win32'&&process.env.APPDATA
+ ?joinPath(process.env.APPDATA,'MCarcher'):undefined)
+refreshPacks(text=>{
+ const {name}=parseSkill(text)
+ documentNames.set(text,name)
+ return {name}
+},packHome)
 
 type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
 const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
@@ -41,7 +56,7 @@ type Prepared={objects:Project['objects'],report:ReturnType<typeof reviewPlan>,i
  groups:{rootId:string,childIds:string[]}[]}
 
 export async function createSession(opts:Options){
- const disk=workspace(opts.root),skills=createSkills(opts.root,opts.enabled)
+ const disk=workspace(opts.root),skills=createSkills(opts.root,opts.enabled,documentNames)
  const prefix=randomUUID().slice(0,12)
  let counter=0
  const revision=()=>prefix+'-'+counter
@@ -149,7 +164,7 @@ export async function createSession(opts:Options){
   if(a.area)checkBox(a.area)
   const text=a.template?exercise(skills.get(a.template),a.origin,a.variant):JSON.stringify({operations:a.operations})
   const plan=proposal(text,project,a.area,labels())
-  const report=reviewPlan(plan,project,false,box=>sceneIndex(project).query(box))
+  const report=reviewPlan(plan,project,box=>sceneIndex(project).query(box))
   const lo=world?.info.minY??-64,hi=world?.info.maxY??319
   if(report.changed.some(o=>o.bounds.minY<lo||o.bounds.maxY>hi)){
    report.valid=false;report.issues.push('Design exceeds world height '+lo+'..'+hi)
@@ -252,7 +267,7 @@ export async function createSession(opts:Options){
  async function dispatch(name:string,a:Args,signal:AbortSignal):Promise<object>{
   const ctx={project,world,signal,input:disk.input,output:disk.output}
   switch(name){
-   case 'studio_status':return {...status(),adapters:adapterSummary()}
+   case 'studio_status':return {...status(),adapters:adapterSummary(),packs:packSummary()}
    case 'list_styles':return stylePage(project,a)
    case 'read_map':return nearby(a)
    case 'edit_selection':{

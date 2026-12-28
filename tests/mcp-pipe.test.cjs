@@ -109,7 +109,8 @@ test('editor stdio offers review tools offline without exposing the independent 
   assert.equal(hello.result.serverInfo.version,require('../desktop/package.json').version);
   assert.match(hello.result.instructions,/submit_design/);
   assert.doesNotMatch(hello.result.instructions,/apply_design/);
-  assert.equal(list.result.tools.length,22);
+  assert.equal(list.result.tools.length,21);
+  assert(!list.result.tools.some(t=>t.name==='check_road_lesson'));
   const district=list.result.tools.find(t=>t.name==='inspect_district');
   assert.ok(district.annotations.readOnlyHint&&!district.annotations.destructiveHint);
   assert.equal(district.inputSchema.properties.planId,undefined);

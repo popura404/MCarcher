@@ -17,27 +17,35 @@ function profile(data){
  return {versions,disabled}
 }
 
-function readAdapters(base,extra,validate){
+function readAdapters(base,extra,validate,bundled=[],extraPacks,legacyEnabled=()=>true){
  const warnings=[],roots=[path.resolve(base,'../adapters')]
  if(extra){
   if(!path.isAbsolute(extra))warnings.push('MCARCHER_ADAPTER_DIR 需要绝对路径')
   else if(path.relative(roots[0],extra))roots.push(path.resolve(extra))
  }
  let total=0
- const profiles=[],adapters=[],candidates=[],versions=new Map(),disabled=new Set()
+ const profiles=[],adapters=[],candidates=[...bundled],versions=new Map(),disabled=new Set()
  function at(file,error){
   warnings.push(path.basename(file)+' · '+error)
  }
  for(const [priority,dir] of roots.entries()){
   let files
   try{files=fs.readdirSync(dir,{withFileTypes:true})}
-  catch(e){at(dir,'无法读取适配包目录 '+e.code);continue}
+  catch(e){if(priority||e.code!=='ENOENT')at(dir,'无法读取旧版材料目录 '+e.code);continue}
   const config=files.find(f=>f.name==='profile.json')
   if(config)profiles.push({file:path.join(dir,config.name),f:config,priority})
   for(const f of files.filter(f=>f.name.endsWith('.adapter.json')).sort((a,b)=>a.name<b.name?-1:1)){
-   if(adapters.length>=maxFiles){at(dir,'已超过 '+maxFiles+' 份适配包');break}
+   if(adapters.length>=maxFiles){at(dir,'已超过 '+maxFiles+' 份旧版材料文件');break}
    adapters.push({file:path.join(dir,f.name),f,priority})
   }
+ }
+ for(const dir of [path.resolve(base,'../packs'),extraPacks]){
+  if(!dir||!path.isAbsolute(dir))continue
+  const file=path.join(dir,'profile.json')
+  try{
+   const f=fs.lstatSync(file,{throwIfNoEntry:false})
+   if(f)profiles.push({file,f:{name:'profile.json',isFile:()=>f.isFile()}})
+  }catch(e){at(file,e.code)}
  }
  // A full adapter directory must not prevent opt-outs in either profile.
  for(const {file,f,priority} of [...profiles,...adapters]){
@@ -45,7 +53,7 @@ function readAdapters(base,extra,validate){
   let data
   try{
    const size=fs.statSync(file).size
-   if(size>LIMIT||size+total>TOTAL){at(file,'适配包超出读取上限');continue}
+   if(size>LIMIT||size+total>TOTAL){at(file,'旧版材料文件超出读取上限');continue}
    total+=size
    data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(file)))
   }catch{at(file,'无法读取 UTF-8 JSON');continue}
@@ -54,23 +62,26 @@ function readAdapters(base,extra,validate){
     const selection=profile(data)
     for(const [k,v] of Object.entries(selection.versions))versions.set(k,v)
     for(const k of selection.disabled)disabled.add(k)
-   }else candidates.push({file,priority,pack:validate(data)})
+   }else{
+    // Legacy files may have obsolete training metadata. Never interpret it.
+    if(data?.format==='mcarcher-adapter-1'){delete data.lessons;delete data.roadLessons}
+    candidates.push({file,priority,pack:validate(data)})
+   }
   }catch(e){at(file,e.message)}
  }
  // A version-specific pack wins over the general rule. Within a tier
  // prefer the explicit directory, then lexicographic filename order.
  candidates.sort((a,b)=>Number(!!b.pack.versions)-Number(!!a.pack.versions)||b.priority-a.priority)
- const selected=new Map(),lessons=new Set()
+ const selected=new Map()
  for(const {file,pack} of candidates){
   const ns=pack.namespace
   if(disabled.has(ns)||pack.versions&&!pack.versions.includes(versions.get(ns)))continue
+  if(!bundled.some(b=>b.pack===pack)&&!legacyEnabled(pack))continue
   if(selected.has(ns)){
    if(!!selected.get(ns).versions===!!pack.versions)at(file,'重复命名空间，已采用优先级较高的 '+ns)
    continue
   }
-  const names=[...pack.lessons??[],...pack.roadLessons??[]].map(r=>r.name)
-  if(names.some(n=>lessons.has(n))){at(file,'其他适配包已使用此练习编号');continue}
-  for(const n of names)lessons.add(n)
+  if(selected.size>=maxFiles){at(file,'已超过 128 份模组规则');break}
   selected.set(ns,pack)
  }
  return {packs:[...selected.values()],warnings}

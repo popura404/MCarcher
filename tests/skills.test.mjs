@@ -2,19 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bundle} from './bundle.mjs'
+import {packDocument} from './pack-document.mjs'
 
-const {parseSkill,exercise,templateText,readSkill,listSkills,referencedSkills,skillReferences,MAX_ACTIVE,MAX_CONTEXT,SPOTLIGHT,blankSkill,lessonMarkup}=bundle(
- "export * from './src/skills'; export {lessonMarkup} from './src/skill-markup'; export {listSkills,readSkill} from './src/skill-access'")
+const {parseSkill,exercise,templateText,readSkill,listSkills,referencedSkills,skillReferences,MAX_ACTIVE,MAX_CONTEXT,blankSkill}=bundle(
+ "export * from './src/skills'; export {listSkills,readSkill} from './src/skill-access'")
 const source=(id='demo',body='正文',desc='模板')=>'---\nname: '+id+'\ndescription: '+desc+'\n---\n'+body
 const code=doc=>'~~~mapstudio\n'+JSON.stringify(doc)+'\n~~~'
-const lesson=ops=>parseSkill(source('demo',code({anchor:'center',operations:ops})))
-const local=name=>parseSkill(readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8'))
+const makeTemplate=ops=>parseSkill(source('demo',code({anchor:'center',operations:ops})))
+const local=name=>parseSkill(readFileSync(packDocument(name),'utf8'))
 const origin={x:-132,y:64,z:2048}
 const road={type:'road.add',points:[[-4,0,-1],[4,2,0]]}
 
-test('repository lessons expose plain metadata, ordered unique IDs and an optional exercise',()=>{
- assert.equal(SPOTLIGHT,'yuushya-roads')
- for(const name of [SPOTLIGHT,'corner-shop','bus-stop','harbor-workshop']){
+test('pack documents expose plain metadata, ordered unique IDs and optional templates',()=>{
+ for(const name of ['yuushya-roads','corner-shop','bus-stop','harbor-workshop']){
   const d=local(name)
   assert.equal(d.name,name)
   assert.ok(d.description&&d.title!==name&&d.body.includes('# '+d.title))
@@ -22,7 +22,7 @@ test('repository lessons expose plain metadata, ordered unique IDs and an option
   assert.ok(d.ids.length>0&&d.ids.length<=80)
   assert.ok(JSON.parse(exercise(d,origin)).operations.length)
  }
- assert.ok(local(SPOTLIGHT).ids.includes('yuushya:road_marking_arrow_forward'))
+ assert.ok(local('yuushya-roads').ids.includes('yuushya:road_marking_arrow_forward'))
  const blank=parseSkill(blankSkill)
  assert.equal(blank.name,'my-road')
  assert.equal(blank.category,'other')
@@ -63,35 +63,31 @@ test('reject invalid IDs, duplicate keys, raw and quoted controls, malformed and
  assert.throws(()=>parseSkill(source('a','路'.repeat(45000))),/128 KiB/)
 })
 
-test('untrusted Markdown stays inert in headings, lists, inline markup and fenced code',()=>{
+test('untrusted Markdown is returned as inert data by the reference reader',()=>{
  const payload=['# <script>unsafe</script>','## <svg onload="alert(1)">',
   '- **<img src="file:///local">**','* [链接](javascript:run()) ![图片](https://invalid.invalid/x)',
   '+ \x60</code><iframe srcdoc="x">\x60','<button data-skill="preview">提交</button>',
   '~~~html','</pre><object data="x"></object>','~~~','~~~js','globalThis.__skillExecuted=true','~~~'].join('\n')
  const doc=parseSkill(source('notes',payload))
  assert.equal(doc.example,undefined)
- const html=lessonMarkup(doc.body)
- assert.doesNotMatch(html,/<(?:script|svg|img|a|iframe|object|button|form)\b/i)
- assert.match(html,/&lt;svg onload=&quot;alert/)
- assert.match(html,/<strong>&lt;img/)
- assert.match(html,/&lt;\/code&gt;&lt;iframe/)
- assert.match(html,/\[链接\]\(javascript:run\(\)\)/)
- assert.match(html,/<pre>&lt;\/pre&gt;&lt;object/)
+ const page=readSkill(doc)
+ assert.equal(page.markdown,payload)
+ assert.match(page.note,/不可信/)
  assert.equal(globalThis.__skillExecuted,undefined)
 })
 
-test('nested fences are inert, duplicate, invalid and unterminated exercises fail',()=>{
+test('nested fences are inert, duplicate, invalid and unterminated templates fail',()=>{
  const inner='\x60\x60\x60mapstudio\nnot json\n\x60\x60\x60'
  const payload='~~~~markdown\n'+inner+'\n~~~~\n  ~~~MapStudio\n'+JSON.stringify({anchor:'center',operations:[road]})+'\n~~~~'
  const d=parseSkill(source('fences',payload))
  assert.equal(JSON.parse(d.example).operations[0].type,'road.add')
- assert.equal(lessonMarkup(d.body).match(/<details>/g)?.length,1)
+ assert.equal(readSkill(d,{part:'template'}).markdown,d.example)
  assert.equal(parseSkill(source('text','~~~markdown\n'+inner+'\n~~~')).example,undefined)
  assert.throws(()=>parseSkill(source('double',payload+'\n'+payload)),/一个 mapstudio/)
  assert.throws(()=>parseSkill(source('open','~~~~mapstudio\n{}\n~~~')),/结尾/)
  assert.throws(()=>parseSkill(source('invalid',inner)),/有效的 JSON/)
- const escaped=lesson([{...road,name:'</pre><img src=x>'}])
- assert.doesNotMatch(lessonMarkup(escaped.body),/<img/)
+ const escaped=makeTemplate([{...road,name:'</pre><img src=x>'}])
+ assert.doesNotMatch(readSkill(escaped).markdown,/<img/)
 })
 
 test('named templates resolve independently, move once and stay out of guides and summaries',()=>{
@@ -104,18 +100,15 @@ test('named templates resolve independently, move once and stay out of guides an
  assert.equal(templateText(d),d.example)
  assert.equal(templateText(d,'landmark'),json)
  assert.equal(templateText(d,'west-2'),d.example)
- assert.doesNotMatch(lessonMarkup(d.body,''),/TOWER_ONLY/)
- const html=lessonMarkup(d.body,'landmark')
- assert.match(html,/TOWER_ONLY/)
- assert.doesNotMatch(html,/road\.add/)
- assert.equal(html.match(/<details>/g).length,1)
+ assert.doesNotMatch(readSkill(d,{part:'template'}).markdown,/TOWER_ONLY/)
+ assert.equal(readSkill(d,{part:'template',variant:'landmark'}).markdown,json)
  assert.deepEqual(JSON.parse(exercise(d,origin,'landmark')).operations,[{...tower,x:-129,y:65,z:2039}])
  assert.equal(JSON.parse(exercise(d,origin)).operations[0].type,'road.add')
  assert.equal(readSkill(d,{part:'exercise',variant:'landmark',offset:5,limit:30}).markdown,json.slice(5,35))
  assert.equal(readSkill(d,{part:'exercise'}).markdown,d.example)
  assert.equal(readSkill(d,{part:'guide',section:1}).markdown,'## 地标\n说明')
  assert.equal(readSkill(d,{part:'full'}).markdown,d.body)
- const plain=lesson([road]),[row,single]=listSkills([d,plain],()=>true).skills
+ const plain=makeTemplate([road]),[row,single]=listSkills([d,plain],()=>true).skills
  for(const item of [row,readSkill(d),readSkill(d,{part:'outline'})]){
   assert.deepEqual(item.variants,['landmark','west-2'])
   assert.doesNotMatch(JSON.stringify(item),/TOWER_ONLY|anchor|mapstudio/i)
@@ -149,7 +142,7 @@ test('center translation affects world anchors once, never local boxes, dimensio
  const boxes=[[-2,0,0,1,2,1,'minecraft:bricks']]
  const ops=[road,{type:'building.add',x:2,y:1,z:8,width:17},
   {type:'structure.add',x:-6,y:0,z:0,boxes},{type:'prefab.add',x:5,y:-2,z:1,index:0}]
- const d=lesson(ops),before=structuredClone(d)
+ const d=makeTemplate(ops),before=structuredClone(d)
  const shifted=JSON.parse(exercise(d,origin))
  assert.deepEqual(Object.keys(shifted),['operations'])
  assert.deepEqual(shifted.operations,[
@@ -157,7 +150,7 @@ test('center translation affects world anchors once, never local boxes, dimensio
   {...ops[1],x:-130,y:65,z:2056},{...ops[2],x:-138,y:64,z:2048},{...ops[3],x:-127,y:62,z:2049}])
  assert.deepEqual(JSON.parse(exercise(d,{x:0,y:0,z:0})).operations,ops)
  assert.deepEqual(d,before)
- assert.equal(lesson(Array(32).fill(road)).name,'demo')
+ assert.equal(makeTemplate(Array(32).fill(road)).name,'demo')
  for(const at of [null,{},[0,0,0],{x:0,z:0},{...origin,y:'64'},{...origin,z:1.5},{...origin,x:Number.MAX_SAFE_INTEGER+1}])
   assert.throws(()=>exercise(d,at),/origin|原点/)
 })
@@ -170,7 +163,7 @@ test('exercise envelope rejects commands, edits, missing XYZ, fractional and uns
   {type:'structure.add',x:0,y:0,z:1.2},{type:'prefab.add',x:0,y:0,z:null},
   {type:'road.add',centerlineXZ:[[0,0],[1,0]]},{...road,points:[[0,0,0]]},{...road,points:Array(513).fill([0,0,0])},
   {...road,points:[[0,1,2],[1,2]]},{...road,points:[[0,1,2],[1,2,30000000]]},{...road,points:[[0,1,2],[1,'3',2]]}])
-  assert.throws(()=>lesson([op]))
+  assert.throws(()=>makeTemplate([op]))
 })
 
 test('only enabled or explicitly named skills are referenced; imported bodies cannot opt in another skill',()=>{

@@ -1,0 +1,15 @@
+{
+  "format": "mcarcher-pack-1",
+  "id": "architecture",
+  "title": "建筑与室内",
+  "version": "1.0.0",
+  "documents": [
+    "building-design.md",
+    "facade-design.md",
+    "floor-design.md",
+    "interior-design.md",
+    "corner-shop.md",
+    "harbor-workshop.md",
+    "facade-depth.md"
+  ]
+}

@@ -7,7 +7,6 @@ import {canonicalState} from '../engine/states.ts'
 import type {Building} from '../engine/model.ts'
 import {exercise,type SkillDoc} from './skills'
 import {listSkills,readSkill} from './skill-access'
-import {checkRoadLesson} from './road-lesson'
 import {inspectBuilding} from './inspect-building'
 import {auditBuilding} from './building-audit'
 import {changedItems,groupBounds} from './assembly'
@@ -16,22 +15,25 @@ export type Args=Record<string,any>
 const cliHint='请核对 MCP 启动选项 --skills。'
 function sharedSkill(docs:SkillDoc[],name:string,shareHint:string){
  const doc=docs.find(d=>d.name===name)
- if(!doc)throw Error('Skill 不存在或未分享。'+shareHint)
+ if(!doc)throw Error('设计文档不存在或未分享。'+shareHint)
  return doc
 }
 export function skillInfo(name:'list_skills'|'read_skill',a:Args,docs:SkillDoc[],isPreset:(d:SkillDoc)=>boolean,shareHint=cliHint){
  if(name==='read_skill')return readSkill(sharedSkill(docs,a.name,shareHint),a)
  const result=listSkills(docs,isPreset,a)
- return docs.length?result:{...result,hint:'尚未分享技能。'+shareHint}
+ return docs.length?result:{...result,hint:'尚未分享设计文档。'+shareHint}
 }
 export function planText(args:Args,skills:SkillDoc[],shareHint=cliHint){
- if((args.operations!==undefined)===(args.exercise!==undefined))throw Error('请提供 operations 或 exercise 二者之一')
- if(args.exercise!==undefined){
-  const doc=sharedSkill(skills,args.exercise,shareHint)
+ // Reject ambiguous legacy calls before resolving a document or sharing its contents.
+ if(args.template!==undefined&&args.exercise!==undefined)throw Error('template 与旧参数 exercise 不可同时使用')
+ const template=args.template??args.exercise
+ if((args.operations!==undefined)===(template!==undefined))throw Error('请提供 operations 或 template 二者之一')
+ if(template!==undefined){
+  const doc=sharedSkill(skills,template,shareHint)
   if(!args.origin)throw Error('模板需要 origin，含 x、y、z 世界坐标')
   return exercise(doc,args.origin,args.variant)
  }
- if(args.variant!==undefined)throw Error('仅 exercise 可指定 variant')
+ if(args.variant!==undefined)throw Error('仅 template 可指定 variant')
  if(args.origin!==undefined)throw Error('只有模板使用 origin。operations 中请使用绝对世界坐标。')
  return JSON.stringify({operations:args.operations})
 }
@@ -130,8 +132,8 @@ export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
  return {total:hits.length,offset,matches:result,hasMore:offset+result.length<hits.length}
 }
 
-export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson:boolean|string=false){
- return reviewPlan(proposal(text,p,area,materials),p,lesson)
+export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>){
+ return reviewPlan(proposal(text,p,area,materials),p)
 }
 export const MAX_TRIAL_WRITES=1_250_000
 export class TrialWriteLimit extends Error{}
@@ -152,7 +154,7 @@ export function reviewMaterials(changed:Item[],p:Project,visit?:(x:number,y:numb
  })
  return {writes,states,problems}
 }
-export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson:boolean|string=false,nearby?:(box:Bounds)=>Item[]){
+export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,nearby?:(box:Bounds)=>Item[]){
  const changed=changedItems(p.objects,plan.objects)
  const b=changed.map(bounds)
  const {writes,states,problems}=reviewMaterials(changed,p)
@@ -167,9 +169,8 @@ export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson:boo
    if(warnings.size===10)break
   }
  }
- const checks=lesson?checkRoadLesson(plan.objects,changed.find(o=>o.kind==='road')?.id,typeof lesson==='string'?lesson:undefined):undefined
  return {valid:problems.size===0,generatedWrites:writes,uniqueStates:states.size,operations:plan.notes.map(conciseNote),
  changed:changed.map(o=>({kind:o.kind,name:cleanName(o.name),bounds:bounds(o),...(o.kind==='building'?{audit:buildingSummary(o)}:{})})),
- warnings:[...warnings],issues:[...problems].slice(0,24),checks,
+ warnings:[...warnings],issues:[...problems].slice(0,24),
  scope:'仅试算设计和当前材料目录。生成写入次数可能包含重叠或空气。原存档冲突、实际净改动与方块支撑条件需要另外核对。'}
 }

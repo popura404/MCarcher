@@ -17,10 +17,10 @@ function operations(text:string):unknown[]{
  return Array.isArray(data?.operations)&&data.operations.length<=32?data.operations:[]
 }
 
-function dependencies(text:string,available:Record<string,string>,lesson:boolean){
+function dependencies(text:string,available:Record<string,string>){
  const edits=new Set<string>(),connections=new Set<string>(),assets=new Set<number>()
  const materials:Record<string,string>=Object.create(null)
- const probes:{x:number,z:number}[]=[],clips:Bounds[]=[]
+ const probes:{x:number,z:number}[]=[]
  const material=(value:unknown)=>{
   if(typeof value!=='string')return
   const id=value.split('[',1)[0].trim()
@@ -50,41 +50,26 @@ function dependencies(text:string,available:Record<string,string>,lesson:boolean
     for(const pair of fields.centerlineXZ)if(Array.isArray(pair)&&pair.length===2&&pair.every(Number.isSafeInteger))
      probes.push({x:pair[0],z:pair[1]})
   }
-  // The built-in exercise is already translated to absolute coordinates.
-  // Include both end neighbours and the entire fence/arrow inspection band.
-  if(lesson&&type==='road.add'&&Array.isArray(op.points)&&op.points.length<=512){
-   const points=op.points
-   if(!points.every(q=>Array.isArray(q)&&q.length===3&&q.every(Number.isSafeInteger)))continue
-   const axis=(i:number)=>points.map(q=>q[i] as number)
-   clips.push({minX:Math.min(...axis(0))-1,maxX:Math.max(...axis(0))+1,
-    minY:Math.min(...axis(1)),maxY:Math.max(...axis(1))+2,
-    minZ:Math.min(...axis(2))-6,maxZ:Math.max(...axis(2))+6})
-  }
  }
- return {edits,connections,assets,materials,probes,clips}
+ return {edits,connections,assets,materials,probes}
 }
 
 // Only immutable, unedited heightmaps can be cropped. Re-sample them at
 // block resolution for the required rectangle. Integer levels in the allowed
 // 4096-layer Y range round-trip exactly through a 16-bit sample.
-function terrainSlice(o:Terrain,probes:{x:number,z:number}[],clips:Bounds[]){
+function terrainSlice(o:Terrain,probes:{x:number,z:number}[]){
  const b=boxOf(o)
  if(o.nature){
   // Keep only the authored cells the proposal can sample. A cached height
   // or an isolated top material cannot represent a sparse air override.
   const wanted=new Set(probes.map(p=>(p.z>>4)*4194304+(p.x>>4)))
-  const chunks=o.nature.chunks.filter(t=>t.columns.length>257&&
-    (wanted.has(t.cz*4194304+t.cx)||clips.some(c=>touches(c,{...b,minX:t.cx*16,minZ:t.cz*16,maxX:t.cx*16+15,maxZ:t.cz*16+15}))))
+  const chunks=o.nature.chunks.filter(t=>t.columns.length>257&&wanted.has(t.cz*4194304+t.cx))
    .map(({cx,cz,columns,palette,rules})=>({cx,cz,columns,palette,rules,biomes:new Int32Array(),biomePalette:[]}))
   if(!chunks.length)return
   const {kind,recipe}=o.nature.parameters
   return {...o,nature:{...o.nature,chunks,parameters:{kind,recipe}}}
  }
  let x=Infinity,z=Infinity,x1=-Infinity,z1=-Infinity
- for(const c of clips)if(touches(b,c)){
-  x=Math.min(x,Math.max(b.minX,c.minX));z=Math.min(z,Math.max(b.minZ,c.minZ))
-  x1=Math.max(x1,Math.min(b.maxX,c.maxX));z1=Math.max(z1,Math.min(b.maxZ,c.maxZ))
- }
  for(const q of probes)if(q.x>=b.minX&&q.x<=b.maxX&&q.z>=b.minZ&&q.z<=b.maxZ){
   x=Math.min(x,q.x);z=Math.min(z,q.z);x1=Math.max(x1,q.x);z1=Math.max(z1,q.z)
  }
@@ -101,9 +86,9 @@ function terrainSlice(o:Terrain,probes:{x:number,z:number}[],clips:Bounds[]){
 
 // Keep referenced geometry in project order. In particular, an earlier
 // terrain edit can change the default elevation of a subsequent building.
-export async function designSnapshot(text:string,p:Project,available:Record<string,string>,lesson:boolean,signal:AbortSignal){
+export async function designSnapshot(text:string,p:Project,available:Record<string,string>,signal:AbortSignal){
  signal.throwIfAborted()
- const {edits,connections,assets,materials,probes,clips}=dependencies(text,available,lesson)
+ const {edits,connections,assets,materials,probes}=dependencies(text,available)
  const project=fresh()
  project.ground=p.ground
  project.zones=p.zones
@@ -111,7 +96,7 @@ export async function designSnapshot(text:string,p:Project,available:Record<stri
  project.library=new Array<Template>(p.library.length)
  for(const i of assets)if(i>=0&&i<p.library.length)project.library[i]=p.library[i]
  let slice=performance.now()
- if(edits.size||connections.size||probes.length||clips.length){
+ if(edits.size||connections.size||probes.length){
   for(let i=0;i<p.objects.length;i++){
    const o=p.objects[i]
    if((o.kind==='terrain'||!(i%128))&&performance.now()-slice>5){
@@ -125,10 +110,10 @@ export async function designSnapshot(text:string,p:Project,available:Record<stri
    if(o.kind==='prefab'&&o.binding&&edits.has(o.binding.parentId))edits.add(o.id)
    if(edits.has(o.id)||(o.kind==='road'&&connections.has(o.id))){
     project.objects.push(o)
-   }else if(o.kind==='terrain'&&(probes.length||clips.length)){
-    const layer=terrainSlice(o,probes,clips)
+   }else if(o.kind==='terrain'&&probes.length){
+    const layer=terrainSlice(o,probes)
     if(layer)project.objects.push(layer)
-   }else if(clips.length&&clips.some(c=>touches(boxOf(o),c)))project.objects.push(o)
+   }
   }
  }
  // The checker already transfers and caches the exact block registry. Only

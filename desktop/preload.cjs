@@ -1,5 +1,19 @@
-const {contextBridge,ipcRenderer}=require('electron')
+const {contextBridge,ipcRenderer,webUtils}=require('electron')
+let onPack
+document.addEventListener('dragover',event=>{
+ if(document.getElementById('skillShelf')&&event.dataTransfer.types.includes('Files'))event.preventDefault()
+})
+document.addEventListener('drop',async event=>{
+ if(!event.isTrusted||!document.getElementById('skillShelf'))return
+ event.preventDefault()
+ const files=event.dataTransfer.files
+ if(files.length!==1)return onPack?.(null,'请一次拖入一个扩展包')
+ const source=webUtils.getPathForFile(files[0])
+ if(source)try{onPack?.(await ipcRenderer.invoke('dropped-pack',source))}
+ catch(e){onPack?.(null,e.message)}
+})
 contextBridge.exposeInMainWorld('studio',{
+ listenPack:handler=>{onPack=handler},
  call:(name,args)=>ipcRenderer.invoke('studio',name,args),
  listenAgent:(handler,cancel)=>{
   ipcRenderer.on('agent:cancel',(_e,{id})=>cancel(id))

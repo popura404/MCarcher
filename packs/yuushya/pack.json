@@ -1,7 +1,14 @@
 {
-  "format": "mcarcher-adapter-1",
-  "namespace": "yuushya",
+  "format": "mcarcher-pack-1",
+  "id": "yuushya",
   "title": "方块小镇",
+  "version": "1.0.0",
+  "documents": [
+    "yuushya-facades.md",
+    "yuushya-roads.md",
+    "bus-stop.md"
+  ],
+  "namespace": "yuushya",
   "aliases": [
     "像素小镇"
   ],
@@ -61,50 +68,6 @@
           }
         }
       }
-    }
-  ],
-  "lessons": [
-    {
-      "name": "yuushya-roads",
-      "example": "方块小镇与末日装饰.mcs",
-      "requires": [
-        "yuushya:asphalt"
-      ],
-      "title": "方块小镇道路练习"
-    },
-    {
-      "name": "yuushya-facades",
-      "example": "方块小镇与末日装饰.mcs",
-      "requires": [
-        "yuushya:red_bricks"
-      ],
-      "architecture": true
-    },
-    {
-      "name": "bus-stop",
-      "example": "方块小镇与末日装饰.mcs",
-      "requires": [
-        "yuushya:asphalt",
-        "doomsday_decoration:cement"
-      ]
-    }
-  ],
-  "roadLessons": [
-    {
-      "name": "yuushya-roads",
-      "default": true,
-      "surfaceLabel": "沥青",
-      "asphalt": "yuushya:asphalt",
-      "stripe": "yuushya:white_concrete_top",
-      "arrow": "yuushya:road_marking_arrow_forward",
-      "fence": "yuushya:road_fence",
-      "center": "minecraft:yellow_concrete",
-      "sidewalk": [
-        "minecraft:smooth_stone",
-        "doomsday_decoration:cement"
-      ],
-      "position": "pos",
-      "facing": "facing"
     }
   ]
 }

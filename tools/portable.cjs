@@ -25,7 +25,7 @@ function guide(withForge){
   '解压后双击 MCarcher.exe 启动，移动时保留整个目录。无需安装 Minecraft 即可编辑工程。',
   '按 Ctrl+Shift+O 打开“示例”中的 .mcs 工程，按 Ctrl+Shift+S 另存副本后编辑。',
   '“截图”收录编辑器实际运行画面，可对照设计前后、地表水深与住宅间距。',
-  '模组适配包使用 *.adapter.json，放入 resources/app/adapters 后重启编辑器与独立 MCP。','',
+  '打开「扩展包」，拖入 ZIP 或含 pack.json 的文件夹。按需分享设计文档，独立 MCP 需另行启用。','',
   '一　南汀机厂 · 从空地规划滨河城区',
   'v0.9-city.mcs 是自动方案。v0.9-city-sparse.mcs 保留西侧与仓库，东侧住宅由 10 栋减为 7 栋。',
   '从头试算时打开 v0.9-city-site.mcs，进入“规划街区”。',
@@ -96,12 +96,16 @@ async function distribution(requireForge=false){
  }
  const info={name:pkg.name,productName:pkg.productName,version:pkg.version,main:'desktop/main.cjs',private:true}
  add('resources/app/package.json',Buffer.from(JSON.stringify(info,null,2)+'\n'))
- await group('desktop',/^(agent|main|preload|project-file|io-worker)\.cjs$/)
+ await group('desktop',/^(agent|main|preload|project-file|io-worker|pack-manager)\.cjs$/)
  await group('mcp',/^[a-z-]+\.cjs$/)
  await group('world',/^(?!benchmark)[a-z-]+\.cjs$|^SessionLock\.java$/)
- await group('adapters',/\.adapter\.json$|^(suggestions|profile)\.json$/)
+ for(const e of await fs.readdir(path.join(root,'packs'),{withFileTypes:true})){
+  if(e.isDirectory())await group('packs/'+e.name,/^pack\.json$|\.md$/i)
+ }
+ await group('packs',/^profile\.json$|\.zip$/i)
+ if(await fs.stat(path.join(root,'adapters')).catch(()=>null))await group('adapters',/\.adapter\.json$|^profile\.json$/)
  await group('data',/^(blocks|biomes)-1\.20\.1\.json$/)
- await group('dist',/^(index\.html|session\.cjs|app\.js|[a-z-]+-worker\.js|[a-z-]+\.css)$/)
+ await group('dist',/^(index\.html|session\.cjs|pack-parser\.cjs|app\.js|[a-z-]+-worker\.js|[a-z-]+\.css)$/)
  await group('dist/terrain-ui',/^recipe\.css$/)
  await group('dist/planning',/^worker\.js$/)
  await group('dist/districts',/^[a-z]+(-near|-street)?\.jpg$/)
@@ -120,7 +124,7 @@ async function distribution(requireForge=false){
   console.warn(message+'本次仅组装编辑器。')
  }
  add('使用说明.txt',Buffer.from(guide(withForge)))
- for(const file of ['desktop/main.cjs','dist/session.cjs','dist/index.html','dist/planning/worker.js','dist/terrain-ui/recipe.css',
+ for(const file of ['desktop/main.cjs','dist/pack-parser.cjs','dist/session.cjs','dist/index.html','dist/planning/worker.js','dist/terrain-ui/recipe.css',
   ...['render','compile','building','file','agent-check','detour'].map(n=>'dist/'+n+'-worker.js')]){
   assert(files.has('resources/app/'+file),'请先构建 '+file)
  }

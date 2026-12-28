@@ -1,14 +1,12 @@
 import type {Point} from './model'
 import {districtTemplate} from './districts'
-import {getAdapter,roadLesson} from '../world/adapters.cjs'
+import {getAdapter} from '../world/adapters.cjs'
 
 export const categories={building:'整栋建筑',facade:'外墙与屋顶',floor:'楼层设计',interior:'室内陈设',road:'道路规划',street:'街道设施',terrain:'地形与选址',projection:'投影复用',other:'未分类'}
 export const categoryLabel=(c:string)=>Object.hasOwn(categories,c)?categories[c as keyof typeof categories]:c
-export type SkillDoc={name:string,title:string,description:string,text:string,body:string,guide:string,example?:string,variants?:Record<string,string>,ids:string[],category:string,mods:string[],scope:'unmarked'|'general'|'modded'}
+export type SkillDoc={packId?:string,name:string,title:string,description:string,text:string,body:string,guide:string,example?:string,variants?:Record<string,string>,ids:string[],category:string,mods:string[],scope:'unmarked'|'general'|'modded'}
 export const modTitle=(id:string)=>getAdapter(id)?.title??id
 export const modLabel=(d:SkillDoc)=>d.scope==='unmarked'?'未标注':d.mods.length?d.mods.map(modTitle).join(' + '):'通用'
-// Legacy callers may read the default at startup. UI checks use the live registry.
-export const SPOTLIGHT=roadLesson()?.name??''
 export const MAX_ACTIVE=4,MAX_CONTEXT=32768
 const idFormat=/^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const metadataStart=/^metadata:(?:[ \t]+(?:#.*)?)?$/s
@@ -224,7 +222,7 @@ function offset(n:unknown,base:number){
  if(typeof n!=='number'||!Number.isSafeInteger(n)||Math.abs(n)>29999983)throw Error('模板偏移坐标须为有效整数')
  return base+n
 }
-// Exercises only insert objects around an explicit local origin. The normal
+// Templates only insert objects around an explicit local origin. The normal
 // planner validates every remaining field, budget, protection and material.
 export function exercise(doc:SkillDoc,at:Point,variant?:string){
  if(!at||![at.x,at.y,at.z].every(Number.isSafeInteger))throw Error('模板原点 origin 的 x、y、z 必须为整数')

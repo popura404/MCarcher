@@ -1,5 +1,8 @@
 {
-  "format": "mcarcher-adapter-1",
+  "format": "mcarcher-pack-1",
+  "id": "civic",
+  "version": "1.0.0",
+  "documents": ["signals.md"],
   "namespace": "civic",
   "title": "市政设施",
   "aliases": [

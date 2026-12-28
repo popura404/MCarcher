@@ -2,7 +2,7 @@
 const {app,BrowserWindow,ipcMain,dialog,Menu}=require('electron')
 const {Worker}=require('node:worker_threads')
 const {randomUUID}=require('node:crypto')
-const {readSkill,loadSkills,saveSkills}=require('../mcp/skill-files.cjs')
+const {loadSkills,saveSkills}=require('../mcp/skill-files.cjs')
 const fs=require('node:fs/promises'), path=require('node:path'), z=require('node:zlib')
 const {promisify}=require('node:util')
 const inflate=promisify(z.gunzip)
@@ -11,28 +11,19 @@ const workers=new Map(), worlds=new Set(), maxSize=256*1024*1024
 if(process.env.STUDIO_TEST_HOME&&(!app.isPackaged||app.commandLine.getSwitchValue('user-data-dir')===path.resolve(process.env.STUDIO_TEST_HOME)))app.setPath('userData',path.resolve(process.env.STUDIO_TEST_HOME))
 app.commandLine.appendSwitch('disk-cache-size','16777216')
 app.commandLine.appendSwitch('media-cache-size','1048576')
-const syncFs=require('node:fs')
 const recovery=path.join(app.getPath('userData'),'recovery.mcs')
-const examples=path.resolve(process.env.STUDIO_EXAMPLES||path.join(__dirname,'..','workspace','示例'))
-const {adapterList,adapterWarnings}=require('../world/adapters.cjs')
-const adapters=adapterList()
-const scenes=new Map()
-for(const pack of adapters)for(const lesson of pack.lessons??[]){
- const file=path.join(examples,lesson.example)
- // Only allow configured, single-component names and real files in the example directory.
- if(syncFs.lstatSync(file,{throwIfNoEntry:false})?.isFile())scenes.set(lesson.name,file)
-}
-const sampleNames=[...scenes.keys()]
-const districtFile=path.join(examples,'建筑设计练习.mcs')
+const packs=require('./pack-manager.cjs').packManager(app.getPath('userData'),async adapters=>{
+ if(workers.has('assets'))await rpc('adapters',adapters)
+})
 const initial=process.argv.slice(app.isPackaged?1:2).find(f=>!f.startsWith('-')&&/\.mcs$/i.test(f))
 let launchFile=initial?path.resolve(process.env.INIT_CWD||process.cwd(),initial):undefined
 // Model lookup may inflate many JAR entries. Give it a separate, lazy worker
 // so panning a linked world never waits for model decoding or archive scans.
 function rpc(op,input){
- const group=['sources','model','modelIndex','scan','height'].includes(op)?'assets':'world'
+ const group=['adapters','sources','model','modelIndex','scan','height'].includes(op)?'assets':'world'
  let lane=workers.get(group)
  if(!lane){
-  const io=new Worker(path.join(__dirname,'io-worker.cjs'),{workerData:{adapters}})
+  const io=new Worker(path.join(__dirname,'io-worker.cjs'),{workerData:{adapters:packs.get().adapters}})
   const calls=new Map()
   workers.set(group,lane={io,calls})
   io.on('message',({id,error,data})=>{
@@ -56,7 +47,7 @@ function rpc(op,input){
 const filter={
  project:['方域工程','mcs'],patch:['MCarcher 施工包','json'],schem:['Sponge 建筑投影','schem'],
  template:['建筑投影','schem','nbt','litematic'],plan:['设计提案','json'],recipe:['地层配方','json'],catalog:['Forge 方块目录','json'],
- skill:['Skill 教程','md','skill','zip'],skillDoc:['Skill 教程','md'],
+ skill:['扩展包或设计文档','zip','json','md','skill'],skillDoc:['设计文档','md'],
  height:['灰度高度图','png'],jar:['Minecraft 客户端或模组 JAR','jar'],summary:['AI 工程摘要','json']
 }
 function filters(mode){const [name,...extensions]=filter[mode];return [{name,extensions}]}
@@ -71,7 +62,7 @@ async function pick(mode,folder=false){
   const client=path.join(version,path.basename(version)+'.jar')
   defaultPath=(await fs.stat(client).catch(()=>null))?.isFile()?client:version
  }
- const result=await dialog.showOpenDialog(win,{title:folder?(mode==='world'?'选择包含 level.dat 的世界目录':mode==='skill'?'选择包含 SKILL.md 的目录':'选择模组目录'):filter[mode][0],defaultPath,properties:[folder?'openDirectory':'openFile'],filters:folder?undefined:filters(mode)})
+ const result=await dialog.showOpenDialog(win,{title:folder?(mode==='world'?'选择包含 level.dat 的世界目录':mode==='skill'?'选择包含 pack.json 或 SKILL.md 的文件夹':'选择模组目录'):filter[mode][0],defaultPath,properties:[folder?'openDirectory':'openFile'],filters:folder?undefined:filters(mode)})
  return !result.canceled&&result.filePaths[0]||null
 }
 async function saveTarget(mode,name){
@@ -163,8 +154,9 @@ const api={
  },
  async importSkill({folder}={}){
   const file=await pick('skill',!!folder)
-  return file?readSkill(file):null
+  return packs.prepare(file)
  },
+ async changePack(args){return packs.change(args)},
  async saveSkills({items}){
   const run=skillWrites.then(()=>saveSkills(app.getPath('userData'),items))
   skillWrites=run.catch(()=>{})
@@ -176,7 +168,7 @@ const api={
   if(file)return write(file,Buffer.from(text))
  },
  async features(){
-  return {adapters,adapterWarnings:adapterWarnings(),sampleNames,district:syncFs.existsSync(districtFile),startup:!!launchFile}
+  return {...packs.get(),startup:!!launchFile}
  },
  async modelIndex(){return rpc('modelIndex')},
  async blockModel({state,compact}){
@@ -212,7 +204,7 @@ const api={
   const result=await rpc('open',{path:folder,dimension,expected})
   worlds.add(folder);activeWorld=folder;return result
  },
- async load({kind,scene}){
+ async load({kind}){
   const auto=kind==='recover'
   if(kind==='jar'||kind==='mods'){
    const file=await pick(kind,kind==='mods')
@@ -221,17 +213,15 @@ const api={
    sources.add(file)
    return data
   }
-  const launch=kind==='startup',demo=kind==='scene'?scenes.get(scene):kind==='district'?districtFile:null
-  if(kind==='scene'&&(!demo||!syncFs.lstatSync(demo,{throwIfNoEntry:false})?.isFile()))throw Error('找不到适配包的示例工程')
-  if(demo&&!syncFs.existsSync(demo))throw Error('请从示例目录打开工程')
-  const file=launch?launchFile:demo||(auto?recovery:await pick(kind))
+  const launch=kind==='startup'
+  const file=launch?launchFile:auto?recovery:await pick(kind)
   if(launch)launchFile=undefined
   if(!file)return null
   const buf=await readLimited(file)
   if(kind==='height')return {name:path.basename(file),...await rpc('height',new Uint8Array(buf))}
-  if(kind==='project'||auto||launch||demo){
+  if(kind==='project'||auto||launch){
    const text=(buf[0]===31?await inflate(buf,{maxOutputLength:maxSize}):buf).toString('utf8')
-   pickedFile=auto||demo||!file.toLowerCase().endsWith('.mcs')?null:projectRef(file,buf)
+   pickedFile=auto||!file.toLowerCase().endsWith('.mcs')?null:projectRef(file,buf)
    return {text,file:pickedFile?.file??null}
   }
   return {name:path.basename(file),bytes:new Uint8Array(buf)}
@@ -314,6 +304,10 @@ const api={
  }
 }
 let pickedFile
+ipcMain.handle('dropped-pack',(e,source)=>{
+ if(e.sender!==win.webContents)throw Error('窗口已关闭')
+ return packs.prepare(source)
+})
 ipcMain.handle('studio',async (e,op,p)=>{
  if(e.sender!==win.webContents)throw Error('窗口已关闭')
  if(op==='world'||op==='setProject'||op==='manageChunks'&&p?.action==='delete')patchTarget=undefined

@@ -2,11 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bundle} from './bundle.mjs'
+import {packDocument} from './pack-document.mjs'
 
 const {planText,objectPage,objectInfo,findMaterials,trial,parseSkill,fresh,baseBlocks,makeRoad,makePrefab,pt,bounds}=bundle(
  "export * from './src/agent-plan';export {parseSkill} from './src/skills';export {fresh,pt,bounds} from './src/model';"+
  "export {baseBlocks} from './src/registry';export {makeRoad,makePrefab} from './engine/index.ts'")
-const readDoc=name=>parseSkill(readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8'))
+const readDoc=name=>parseSkill(readFileSync(packDocument(name),'utf8'))
 const roads=readDoc('yuushya-roads'),shops=readDoc('corner-shop')
 const origin={x:-525,y:73,z:47}
 const road=(id='road',options={})=>makeRoad(id,[pt(0,64,0),pt(20,64,0)],{name:'First Road',...options})
@@ -20,8 +21,8 @@ const names={[asphalt]:'沥青',[arrow]:'导向箭头',[fence]:'道路护栏',[s
 const entry=(id,properties={})=>({id,properties,blockEntity:false,
  defaultState:id+(Object.keys(properties).length?'['+Object.entries(properties).map(([k,v])=>k+'='+v[0]).join(',')+']':'')})
 const facing=['north','south','east','west'],waterlogged=['false','true']
-// Small standalone registry matching the four IDs used by the repository road exercise.
-function practice(){
+// Small standalone registry matching the four IDs used by the repository road template.
+function withModCatalog(){
  const blocks=[...baseBlocks,entry(asphalt),entry(arrow,{facing,waterlogged}),entry(stripe),
   entry(fence,{facing,pos:['none','left','middle','right'],waterlogged})]
  return {...fresh(),catalog:{blocks,names,hints:{[other]:other+'[wet=false]'},terms:{[asphalt]:['柏油','路面']}}}
@@ -31,10 +32,12 @@ function rejection(fn){
  assert.fail('Expected rejection')
 }
 
-test('exercise disclosure is opt-in; anchored and absolute calls are exclusive',()=>{
- const args={exercise:shops.name,origin}
- assert.equal(rejection(()=>planText(args,[roads])),rejection(()=>planText({...args,exercise:'not-there'},[roads])))
+test('template access is opt-in and anchored calls exclude absolute operations',()=>{
+ const args={template:shops.name,origin}
+ assert.equal(rejection(()=>planText(args,[roads])),rejection(()=>planText({...args,template:'not-there'},[roads])))
  assert.throws(()=>planText(args,[]),/分享|不存在/)
+ assert.throws(()=>planText({...args,exercise:shops.name},[shops]),/不可同时/)
+ assert.equal(planText(args,[shops]),planText({exercise:shops.name,origin},[shops]))
  assert.throws(()=>planText({exercise:shops.name},[shops]),/origin/)
  for(const invalid of [{},{x:1,y:64},{x:0,z:0},{...origin,x:'20'},{...origin,y:0.1},{...origin,z:NaN}])
   assert.throws(()=>planText({...args,origin:invalid},[shops]),/原点|origin/)
@@ -64,33 +67,32 @@ test('translated vanilla shop trial returns building and canopy without mutating
  assert.deepEqual(p,fresh());assert.deepEqual(shops,before)
 })
 
-test('registered road exercise passes all geometry checks and reveals missing names, unregistered states and broken joins',()=>{
- const p=practice()
- const input=planText({exercise:roads.name,origin},[roads])
- assert.throws(()=>trial(input,p,undefined,{},true),/未导入模组方块/)
- const missing=trial(input,fresh(),undefined,names,true)
+test('road templates check names, registered states and legal properties without issuing a score',()=>{
+ const p=withModCatalog()
+ const input=planText({template:roads.name,origin},[roads])
+ assert.throws(()=>trial(input,p,undefined,{}),/未导入模组方块/)
+ const missing=trial(input,fresh(),undefined,names)
  assert.equal(missing.valid,false)
  for(const id of [asphalt,arrow,fence,stripe])assert.ok(missing.issues.some(s=>s.includes(id)))
- const report=trial(input,p,undefined,names,true)
+ const report=trial(input,p,undefined,names)
  assert.equal(report.valid,true);assert.deepEqual(report.issues,[])
  assert.equal(report.changed.length,3)
  assert.equal(report.generatedWrites,3750+14+12)
- assert.equal(report.checks.length,5)
- assert.ok(report.checks.every(c=>c.pass))
+ assert.ok(!Object.hasOwn(report,'checks'))
  assert.deepEqual(report.changed[0].bounds,{minX:-554,minY:72,minZ:42,maxX:-496,maxY:77,maxZ:52})
  const op=JSON.parse(input)
  const rails=op.operations[2].boxes
  rails[0][6]=fence+'[facing=south,pos=none]'
- const check=trial(JSON.stringify(op),p,undefined,names,true)
+ const check=trial(JSON.stringify(op),p,undefined,names)
  assert.equal(check.valid,true)
- assert.ok(check.checks.some(s=>!s.pass&&s.detail.includes('pos=right')))
+ assert.ok(!Object.hasOwn(check,'checks'))
  rails[0][6]=fence+'[facing=down]'
  assert.throws(()=>trial(JSON.stringify(op),p,undefined,names),/属性|取值/)
  assert.equal(p.objects.length,0)
 })
 
 test('search separates JAR hints from registered blocks, ranks exact names and returns usable state metadata',()=>{
- const p=practice()
+ const p=withModCatalog()
  const labels={[other]:'沥青候选',...names,'minecraft:chest':'箱子','doomsday_decoration:cement':'水泥'}
  const exact=findMaterials(p,labels,{query:'沥青',limit:1})
  assert.equal(exact.total,2);assert.equal(exact.hasMore,true)
@@ -229,7 +231,7 @@ test('overlap warnings are bounded, ignore hidden objects and never publish the 
 })
 
 test('matching and exact-name ranking use redacted object names, material labels and aliases',()=>{
- const p=practice(),secret='E:/private/PROJECT-X.mcs'
+ const p=withModCatalog(),secret='E:/private/PROJECT-X.mcs'
  p.objects=[road('target',{name:secret})]
  const labels={[asphalt]:secret,[fence]:'栏杆'}
  p.catalog.terms={[fence]:[secret,'公路']}
@@ -243,7 +245,7 @@ test('matching and exact-name ranking use redacted object names, material labels
 })
 
 test('an unregistered catalog hint must be a legal state of exactly the requested block',()=>{
- const p=practice(),lookup=()=>findMaterials(p,names,{query:other}).matches[0]
+ const p=withModCatalog(),lookup=()=>findMaterials(p,names,{query:other}).matches[0]
  for(const hint of ['E:/private/SECRET.mcs','minecraft:stone',fence+'[facing=north]',other+'-other',
   other+'[wet=]',other+'[wet=true,wet=false]',other+'[wet=true] extra']){
   p.catalog.hints[other]=hint
@@ -259,28 +261,27 @@ test('an unregistered catalog hint must be a legal state of exactly the requeste
  assert.equal(findMaterials(p,names,{query:asphalt}).matches[0].defaultState,asphalt)
 })
 
-test('an existing crossing road lowers the practice score and emits an overlap warning; hidden roads do neither',()=>{
- const p=practice()
- const input=planText({exercise:roads.name,origin},[roads])
- const score=r=>r.checks.filter(s=>s.pass).length
- const initial=trial(input,p,undefined,names,true)
- assert.equal(score(initial),5)
+test('an existing crossing emits an overlap warning while hidden roads do not',()=>{
+ const p=withModCatalog()
+ const input=planText({template:roads.name,origin},[roads])
+ const initial=trial(input,p,undefined,names)
+ assert.deepEqual(initial.warnings,[])
  const cross=makeRoad('crossing',[pt(origin.x,origin.y,origin.z-20),pt(origin.x,origin.y,origin.z+20)],
   {name:'交叉路',width:7,sidewalk:2,material:asphalt})
  p.objects=[cross]
- const overlap=trial(input,p,undefined,names,true)
+ const overlap=trial(input,p,undefined,names)
  assert.ok(overlap.warnings.some(s=>s.includes('crossing')),JSON.stringify(overlap.warnings))
- assert.ok(score(overlap)<score(initial),JSON.stringify(overlap.checks))
+ assert.ok(!Object.hasOwn(overlap,'checks'))
  assert.equal(overlap.generatedWrites,initial.generatedWrites)
  assert.equal(overlap.changed.length,3)
  assert.equal(p.objects[0],cross)
  p.objects=[{...cross,hidden:true}]
- const hidden=trial(input,p,undefined,names,true)
+ const hidden=trial(input,p,undefined,names)
  assert.deepEqual(hidden.warnings,[])
- assert.deepEqual(hidden.checks,initial.checks)
+ assert.deepEqual(hidden,initial)
 })
 
-test('shared exercises still pass through world, selection, material, field and voxel budgets',()=>{
+test('shared templates still pass through world, selection, material, field and voxel budgets',()=>{
  const validate=(op,at=origin)=>{
   const doc=parseSkill('---\nname: test\ndescription: test\n---\n~~~mapstudio\n'+
    JSON.stringify({anchor:'center',operations:[op]})+'\n~~~')

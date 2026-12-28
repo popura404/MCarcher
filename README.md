@@ -44,7 +44,7 @@
 | [风格管理](docs/桌面编辑器.md#风格管理) | 提取建筑与道路配色，管理工程预设。在地图上对照单体或整片选区的变化，确认后一次撤销 |
 | [地图选区](docs/MCP.md#地图选区) | 预览并执行复制、移动、填充、替换和清空，支持撤销、重做与区域保护 |
 | 投影与模组 | 导入 `.schem`、`.nbt`、`.litematic` 投影，扫描 JAR、ZIP 和资源目录，读取方块名称、模型与贴图 |
-| [模组适配包](docs/模组适配包.md) | 用 JSON 配置模组别名、选材提示、预览状态与属性名称。桌面端和独立 MCP 启动时加载 |
+| [扩展包](docs/扩展包.md) | 一个文件夹或 ZIP 管理材料、AI 设计知识与可放置模板。可单独启停，文档按需分享 |
 | [区块管理](docs/区块管理.md) | 查询区块索引、预览删除范围、估算磁盘占用，支持生成存档副本或备份后原地删除 |
 
 ## MCP 接口
@@ -52,7 +52,7 @@
 | 项目 | 独立服务 | 桌面协作 |
 | --- | --- | --- |
 | 入口 | [`mcp/stdio.cjs`](mcp/stdio.cjs) | [`mcp/editor.cjs`](mcp/editor.cjs) |
-| 工具 | [42 个](mcp/tools.cjs) | [22 个](mcp/editor-tools.cjs) |
+| 工具 | [42 个](mcp/tools.cjs) | [21 个](mcp/editor-tools.cjs) |
 | 工程状态 | 每个进程独立维护一份工程 | 连接桌面编辑器当前打开的工程 |
 | 方案提交 | `apply_design` 校验并写入草稿，`apply_district` 确认整片街区 | `submit_design` 和 `submit_district` 提交待审提案，由作者在桌面复核确认 |
 | 地图预览 | 根据方块数据生成俯视图或指定高度的切片 | 开启画面共享后读取当前视图 |
@@ -101,7 +101,7 @@ npm run desktop
 
 后续启动命令为 `npm run desktop`。桌面协作配置位于 **MCP 连接 → 开启当前工程**，当前地图画面共享默认关闭。[桌面协作协议](docs/桌面编辑器.md#与-agent-协作)列出连接配置与提案复核流程。
 
-在 Windows 上用 `npm run desktop:portable` 可生成含编辑器、MCP、示例与截图的独立运行目录。保留整个目录，双击 `MCarcher.exe`，按 Ctrl+Shift+O 打开“示例”下的 `v0.9-city.mcs`，按[联合规划教程](docs/联合规划.md)重勘与调整。如需同时打包两个模组，请先[完成离线构建](docs/开发与构建.md#联合规划复现)。再次构建前请将旧运行目录和自行编辑的文件妥善另存，构建命令不会覆盖同名目录。
+在 Windows 上用 `npm run desktop:portable` 可生成含编辑器、MCP、示例与截图的独立运行目录。保留整个目录，双击 `MCarcher.exe`，按 Ctrl+Shift+O 打开“示例”下的 `v0.9-city.mcs`，按[联合规划说明](docs/联合规划.md)重勘与调整。如需同时打包两个模组，请先[完成离线构建](docs/开发与构建.md#联合规划复现)。再次构建前请将旧运行目录和自行编辑的文件妥善另存，构建命令不会覆盖同名目录。
 
 ## 独立服务的设计流程
 
@@ -122,19 +122,19 @@ npm run desktop
 
 [完整工具契约](docs/MCP.md) · [Agent 指令](skills/map-studio/SKILL.md) · [方块引擎](engine/README.md) · [存档读写](world/README.md)
 
-## 设计技能与建筑模板
+## 扩展包与设计模板
 
-**AI 技能** 面板优先展示 MCP 分享、助手引用和当前工程的方块核对结果。指南和练习可按需展开。新增模组规则可从[示例适配包](docs/examples/civic.adapter.json)开始，放入 `adapters/` 或 `MCARCHER_ADAPTER_DIR` 指定的目录，重启即可。注册状态以目标 Forge 目录为准。
+在左侧 **扩展包** 中拖入 ZIP 或包含 `pack.json` 的文件夹。选中设计文档并勾选 **启用 MCP 分享** 后，AI 可按需读取知识并提交设计。人在地图上核对材料和变更范围，按需微调后确认。[说明与格式](docs/扩展包.md) · [市政设施示例](docs/examples/civic/)
 
-[技能库](skills/)包含 16 份内置技能，其中 14 份提供可按坐标放置的模板。技能按类别和模组标签筛选，导入模组不会自动启用技能。`list_skills` 仅返回已启用技能的元数据，`read_skill` 支持按章节或模板编号读取。
+[5 个内置扩展包](packs/)包含 16 份设计文档，14 份提供共 37 个模板。可按类别和模组筛选。安装时不会自动分享新文档。`list_skills` 返回获准读取的文档，`read_skill` 可按章节或模板编号读取。
 
-[外墙凹凸](skills/facade-depth/SKILL.md)、[中国大陆千禧年建筑](skills/china-millennium/SKILL.md)和[大陆街区](skills/china-districts/SKILL.md)默认关闭。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
+[外墙凹凸](packs/architecture/facade-depth.md)、[中国大陆千禧年建筑](packs/china-city/china-millennium.md)和[大陆街区](packs/china-city/china-districts.md)默认不向独立服务分享。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
 
 ### 大陆街区 · 九十年代到千禧年
 
 [八区图册与调研出处](docs/大陆街区图册.md) · [Java 1.20.1 原版存档](docs/examples/MCarcher-Districts-1.20.1.zip)
 
-在桌面端打开 **AI 技能 → 大陆街区 → 八区全景**。两条东西向大道连接 105 栋楼和 4 间锯齿顶车间。用左侧 8 个书签跳转到各区地标，或按年代打开半幅城区。图册中的模板菜单可以单独放置一片。运行 `npm run districts -- ./district-samples` 可在新目录中生成全部 11 份可编辑工程。
+在桌面端打开 **扩展包 → 大陆街区 → 八区全景**。两条东西向大道连接 105 栋楼和 4 间锯齿顶车间。用左侧 8 个书签跳转到各区地标，或按年代打开半幅城区。图册中的模板菜单可以单独放置一片。运行 `npm run districts -- ./district-samples` 可在新目录中生成全部 11 份可编辑工程。
 
 [![北排从棉纺厂经过会展城、电子街到工业园，南排为新村、中学、大学和花园小区](docs/images/districts/all-city.jpg)](docs/大陆街区图册.md)
 

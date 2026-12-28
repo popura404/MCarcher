@@ -1,8 +1,8 @@
 # MCarcher MCP 工具契约
 
-[项目首页](../README.md) · [联合规划教程](联合规划.md) · [v0.9 验收](verification/v0.9.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
+[项目首页](../README.md) · [联合规划说明](联合规划.md) · [v0.9 验收](verification/v0.9.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-**MCarcher v0.9.0**　[独立服务的 42 个工具](../mcp/tools.cjs)读写本进程的工程草稿。[桌面协作的 22 个工具](../mcp/editor-tools.cjs)连接作者当前分享的工程，设计变更须经作者复核。两端都支持[自然地貌与城市联合规划](#自然地貌与城市联合规划)。使用前先核对 `studio_status`，两个进程的版本号、候选和提案编号不能互用。
+**MCarcher v0.9.0**　[独立服务的 42 个工具](../mcp/tools.cjs)读写本进程的工程草稿。[桌面协作的 21 个工具](../mcp/editor-tools.cjs)连接作者当前分享的工程，设计变更须经作者复核。两端都支持[自然地貌与城市联合规划](#自然地貌与城市联合规划)。使用前先核对 `studio_status`，两个进程的版本号、候选和提案编号不能互用。
 
 ## 连接与状态
 
@@ -466,15 +466,15 @@
 
 ## 技能与材料
 
-独立 MCP 与桌面协作端都在 `studio_status` 返回 `adapters.namespaces` 和 `adapters.warnings`。前者列出已加载规则的命名空间，后者为提示数量。安装[模组适配包](模组适配包.md)后重启服务即可使用中文别名搜索。先用 `search_blocks` 查找候选，再用 `registeredOnly: true` 核对目标实例。已加载规则的命名空间可能尚无任何注册方块。适配包不会自动分享技能，也不会增加写入权限。
+独立 MCP 与桌面协作端均在 `studio_status.packs` 返回已启用的扩展包编号、版本和可选命名空间。旧字段 `adapters.namespaces` 和 `adapters.warnings` 继续提供当前材料规则和加载提示数。通过 `list_skills` 查询已分享的设计文档，`packId` 表示来源。安装[扩展包](扩展包.md)后独立服务需重启，新文档必须通过 `--skills` 明确授权。`search_blocks` 可按中文别名查找候选，使用 `registeredOnly: true` 核对注册状态。
 
 独立服务内置 16 份技能，默认启用 13 份。下列三份建筑预设默认关闭。`--skills facade-depth,china-millennium,china-districts` 仅启用这三份预设。该选项替换默认列表，同时启用的其他技能需在同一列表中指定。
 
 | 预设 | 分类 | 适用场景 |
 |---|---|---|
-| [facade-depth](../skills/facade-depth/SKILL.md) | 外墙与屋顶 | 针对平直墙面设计退窗、跨层边框、入口雨棚和转角折檐，附三层阅览室 |
-| [china-millennium](../skills/china-millennium/SKILL.md) | 整栋建筑 | [17 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
-| [china-districts](../skills/china-districts/SKILL.md) | 整栋建筑 | [8 套连片街区](大陆街区图册.md)，含大厦与商业街、住宅小区、厂区和校园，每类各有两个年代的样例 |
+| [facade-depth](../packs/architecture/facade-depth.md) | 外墙与屋顶 | 针对平直墙面设计退窗、跨层边框、入口雨棚和转角折檐，附三层阅览室 |
+| [china-millennium](../packs/china-city/china-millennium.md) | 整栋建筑 | [17 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
+| [china-districts](../packs/china-city/china-districts.md) | 整栋建筑 | [8 套连片街区](大陆街区图册.md)，含大厦与商业街、住宅小区、厂区和校园，每类各有两个年代的样例 |
 
 三份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块。仅新建的千禧年默认家属楼具有上述联动关系，其他模板的独立外挑件仍需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
 
@@ -518,11 +518,11 @@
 
 原点位于南侧大道中心线，建筑向北展开。相邻地块向东加 224 格、向北减 192 格。街道端部会重叠，相接时由路网合并。地块边界、楼高、连片工程和分批导出范围见[街区图册](大陆街区图册.md#拼接与分批施工)。
 
-读取 `{"name":"china-districts","part":"template","variant":"mill"}` 时按响应的 `nextOffset` 继续请求，将各页 `markdown` 依次拼接后解析 JSON。桌面 MCP 用 `part: "exercise"`，试算及提案用 `exercise: "china-districts"`。只需放置时可直接使用模板名和编号，省去分页读取。
+读取 `{"name":"china-districts","part":"template","variant":"mill"}` 时按响应的 `nextOffset` 继续请求，将各页 `markdown` 依次拼接后解析 JSON。桌面端和独立服务均使用 `part: "template"`，试算及提案用 `template: "china-districts"`。旧版桌面参数 `exercise` 可兼容读取及提交，请勿与 `template` 混用。只需放置时可直接使用模板名和编号，省去分页读取。
 
 ### 自定义技能
 
-自定义技能位于工作区的 `skills/<name>/SKILL.md`，需在启动列表中显式启用。`name` 必须与目录名一致，仅含小写英文字母、数字和短横线。格式示例见[方块小镇道路规范](../skills/yuushya-roads/SKILL.md)。
+推荐在[扩展包](扩展包.md)的 `documents` 中声明设计文档。旧版自定义技能仍可位于工作区的 `skills/<name>/SKILL.md`，需在启动列表中显式启用。`name` 必须与目录名一致，仅含小写英文字母、数字和短横线。格式示例见[方块小镇道路规范](../packs/yuushya/yuushya-roads.md)。
 
 - **模板定义**　`mapstudio` 代码块定义默认模板，附加模板的代码块标签为 `mapstudio <编号>`，如 `mapstudio landmark`。编号遵循技能名格式，不得重复或使用 `default`。
 - **读取范围**　每个展开后的模板独立包含 `anchor` 和 `operations`。指南不包含模板代码块。

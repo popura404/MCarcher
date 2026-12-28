@@ -2,7 +2,7 @@ import type {Bounds,Point,Project,Item} from './model'
 import type {BlockInfo} from './registry'
 import {adapterList} from '../world/adapters.cjs'
 import {materialKeywords} from './material-search'
-import suggestions from '../adapters/suggestions.json'
+import suggestions from '../packs/suggestions.json'
 
 const safeId=(s:string)=>s.length<=128&&/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(s)
 const builtins='air stone stone_bricks bricks smooth_stone smooth_sandstone smooth_quartz polished_andesite white_concrete light_gray_concrete gray_concrete black_concrete yellow_concrete orange_concrete cyan_concrete oak_planks oak_log glass light_blue_stained_glass iron_bars sea_lantern lantern dirt grass_block water'.split(' ').map(v=>'minecraft:'+v)

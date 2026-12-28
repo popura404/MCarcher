@@ -29,7 +29,8 @@ function client(program,profile){
   assert.equal(result.protocolVersion,'2025-11-25')
   proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
   const {tools}=await rpc('tools/list',{})
-  assert.equal(tools.length,22)
+  assert.equal(tools.length,21)
+  assert(!tools.some(t=>t.name==='check_road_lesson'))
   assert(tools.some(t=>t.name==='inspect_terrain'&&t.annotations.readOnlyHint))
   assert(tools.some(t=>t.name==='inspect_district'&&t.annotations.readOnlyHint))
   assert(tools.some(t=>t.name==='inspect_building'&&t.annotations.readOnlyHint))
@@ -50,7 +51,7 @@ function client(program,profile){
  return {init,call,async close(){proc.stdin.end();assert.equal(await closed,0)}}
 }
 // Keep all editor MCP checks runnable after a clean checkout. The optional
-// example exercises live model loading, while this fixture uses only local test data.
+// example covers live model loading, while this fixture uses only local test data.
 async function makeFixture(output){
  const {bundle}=await import('../tests/bundle.mjs')
  const {sample,serialize,initialView,baseBlocks}=bundle("export {sample} from './src/sample';export {serialize,initialView} from './src/model';export {baseBlocks} from './src/registry'")
@@ -100,14 +101,15 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
  }
  const offline=async()=>call('studio_status',{},/未连接|连接已关闭|未开启/)
  const sk=key=>loc('dialog [data-skill="'+key+'"]').click()
- const lessonName='yuushya-roads'
+ const documentName='yuushya-roads'
  const share=()=>loc('[data-field=skillMCP]')
  try{
   const tools=await cli.init()
   await offline()
   if(process.argv.includes('--example')){
    assert(hasStreet,'Set STUDIO_EXAMPLES to a folder containing 方块小镇与末日装饰.mcs')
-   await action('file');await loc('#menu [data-do^="scene:"]').click()
+   await choose(path.join(process.env.STUDIO_EXAMPLES||path.join(root,'workspace','示例'),'方块小镇与末日装饰.mcs'))
+   await action('file');await loc('#menu [data-do=project]').click()
   }
   else{
    await choose(await makeFixture(output))
@@ -157,6 +159,7 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   await action('close');await closed()
   const start=await snapshot(),rev=start.revision
   assert(start.linked&&start.images)
+  assert(start.packs.some(p=>p.namespace==='yuushya')&&start.adapters.namespaces.includes('yuushya'))
   const [map,objects,skills]=await Promise.all([
    call('read_map',{x:-15,z:3,hint:'沥青'}),
    call('list_objects',{kind:'road',limit:1}),call('list_skills')
@@ -169,6 +172,7 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   await call('inspect_building',{id:road.id},/参数化建筑/)
   assert.deepEqual(skills.skills.map(s=>s.name),['yuushya-roads'])
   assert.equal(skills.skills[0].builtIn,true)
+  assert.equal(skills.skills[0].packId,'yuushya')
   assert(!('description' in skills.skills[0]))
   const filtered=await call('list_skills',{category:'road',mod:'yuushya',query:'沥青',verbose:true,offset:0,limit:1})
   assert.equal(filtered.total,1)
@@ -176,31 +180,32 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   // Cement occurs in the guide and both mods are installed. Only the author
   // label, not detected materials or local mod presence, drives this filter.
   assert.equal((await call('list_skills',{mod:'doomsday_decoration'})).total,0)
-  const skill=await call('read_skill',{name:lessonName})
-  assert.equal(skill.exercise,true)
+  const skill=await call('read_skill',{name:documentName})
+  assert.equal(skill.template,true)
+  assert.equal(skill.exercise,skill.template)
   assert.ok(skill.markdown.includes('yuushya:road_fence'))
   assert(!skill.markdown.includes('mapstudio\n{'))
-  const outline=await call('read_skill',{name:lessonName,part:'outline'})
+  const outline=await call('read_skill',{name:documentName,part:'outline'})
   const section=outline.sections.find(s=>s.title.includes('材料校验')).index
-  const first=await call('read_skill',{name:lessonName,part:'guide',section,limit:24})
+  const first=await call('read_skill',{name:documentName,part:'guide',section,limit:24})
   assert.equal(first.nextOffset,24)
-  const rest=await call('read_skill',{name:lessonName,part:'guide',section,offset:first.nextOffset})
+  const rest=await call('read_skill',{name:documentName,part:'guide',section,offset:first.nextOffset})
   assert((first.markdown+rest.markdown).includes('yuushya:asphalt'))
   assert(!(first.markdown+rest.markdown).includes('道路断面'))
-  const sourcePlan=await call('read_skill',{name:lessonName,part:'exercise',limit:12000})
+  const sourcePlan=await call('read_skill',{name:documentName,part:'template',limit:12000})
   assert.equal(JSON.parse(sourcePlan.markdown).operations.length,3)
-  await call('read_skill',{name:'corner-shop'},/未分享.*AI 技能.*MCP/)
+  await call('read_skill',{name:'corner-shop'},/未分享.*扩展包.*MCP/)
   // The per-session assistant selection never grants MCP access implicitly.
   const imported=path.join(output,'qa-shop.md')
-  const source=fs.readFileSync(path.join(root,'skills','corner-shop','SKILL.md'),'utf8')
+  const source=fs.readFileSync(path.join(root,'packs','architecture','corner-shop.md'),'utf8')
   fs.writeFileSync(imported,source.replace('name: corner-shop','name: qa-shop').replace('metadata:','metadata:\n  private: do-not-transmit'))
   await action('skills')
   await loc('[data-doc=yuushya-roads]').click()
   await share().uncheck()
   const disabled=await call('list_skills')
   assert.deepEqual(disabled.skills,[])
-  assert.match(disabled.hint,/AI 技能.*MCP/)
-  await call('validate_design',{revision:rev,exercise:lessonName,origin:{x:1,y:64,z:2}},/未分享/)
+  assert.match(disabled.hint,/扩展包.*MCP/)
+  await call('validate_design',{revision:rev,exercise:documentName,origin:{x:1,y:64,z:2}},/未分享/)
   await share().check()
   if(await page.locator('[data-doc="qa-shop"]').count()){
    await loc('[data-doc="qa-shop"]').click();await sk('remove');await action('accept')
@@ -212,7 +217,7 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   await call('read_skill',{name:'qa-shop'},/未分享/)
   await loc('[data-field=skillMCP]').check()
   const shared=await call('read_skill',{name:'qa-shop',part:'full'})
-  assert(shared.exercise)
+  assert(shared.template)
   assert(!JSON.stringify(shared).includes('do-not-transmit'))
   const shopList=await call('list_skills',{mod:'vanilla',category:'building'})
   assert.deepEqual(shopList.skills.map(s=>[s.name,s.builtIn]),[['qa-shop',false]])
@@ -246,18 +251,19 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   assert(view.width<=1280&&view.height<=960)
   fs.writeFileSync(path.join(output,'mcp-canvas.png'),png)
   console.log('capture_view',view.width,view.height,png.length)
-  const exercise={revision:rev,exercise:'yuushya-roads',origin:{x:-65,y:64,z:85}}
-  await call('validate_design',{...exercise,revision:'old'},/变化|重新/)
+  const design={revision:rev,template:documentName,origin:{x:-65,y:64,z:85}}
+  await call('validate_design',{...design,revision:'old'},/变化|重新/)
   await call('validate_design',{revision:rev,operations:[{type:'road.add',points:[[1,64,0],[10,64,0]],material:'minecraft:command_block'}]},/控制方块/)
-  const high=await call('validate_design',{...exercise,origin:{x:0,y:319,z:0}})
+  const high=await call('validate_design',{...design,origin:{x:0,y:319,z:0}})
   assert(!high.valid&&high.issues.some(s=>s.includes('高度')))
-  const overlap=await call('validate_design',{...exercise,origin:{x:0,y:64,z:85}})
-  assert(overlap.warnings.length&&overlap.checks.some(c=>!c.pass))
-  const trial=await call('validate_design',exercise)
+  const overlap=await call('validate_design',{...design,origin:{x:0,y:64,z:85}})
+  assert(overlap.warnings.length)
+  assert(!Object.hasOwn(overlap,'checks'))
+  const trial=await call('validate_design',design)
   assert(trial.valid)
-  assert.equal(trial.checks.length,5)
-  assert(trial.checks.every(c=>c.pass))
-  const title='滨河大道南段 · 双向标线练习'
+  assert(!Object.hasOwn(trial,'checks'))
+  assert.equal(trial.changed.length,3)
+  const title='滨河大道南段 · 双向标线'
   const multi=map.objects.find(o=>o.kind==='building'&&o.floors>=2&&!o.locked)
   assert(multi,'Need one editable multi-level example')
   const before=await call('inspect_building',{id:multi.id,level:1})
@@ -274,9 +280,9 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   assert.equal(fitout.changed[0].audit.reachableFloors,multi.floors)
   assert.deepEqual((await call('inspect_building',{id:multi.id,level:1})).plan,before.plan)
   console.log('Read second floor, dry-ran level range + facade and roof, draft unchanged',multi.name)
-  const offer=await call('submit_design',{...exercise,title})
+  const offer=await call('submit_design',{...design,title})
   assert.equal(offer.status,'pending')
-  assert.equal(offer.proposalId,(await call('submit_design',{...exercise,title})).proposalId)
+  assert.equal(offer.proposalId,(await call('submit_design',{...design,title})).proposalId)
   assert.equal((await snapshot()).visibleObjects,start.visibleObjects)
   await action('agent')
   await shot('mcp-queue')
@@ -326,12 +332,12 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   const after=await snapshot()
   assert.notEqual(after.revision,rev)
   assert.equal(after.visibleObjects,start.visibleObjects+3)
-  const audit=await call('check_road_lesson',{id:accepted.acceptedIds[0]})
-  assert.equal(audit.checks.filter(x=>x.pass).length,5,JSON.stringify(audit.checks))
-  await call('submit_design',{...exercise,title},/变化|重新/)
+  const placedRoad=await call('read_object',{id:accepted.acceptedIds[0]})
+  assert.equal(placedRoad.material,'yuushya:asphalt')
+  await call('submit_design',{...design,title},/变化|重新/)
   await action('undo')
   assert.equal((await snapshot()).visibleObjects,start.visibleObjects)
-  console.log('Human review, dedup, revision, 5/5 lesson checks, and undo OK')
+  console.log('Human review, dedup, revision, placed template materials, and undo OK')
   const chk=(await snapshot()).revision
   const ops=[
    {type:'building.add',style:'shop',name:'转角书店',x:51,y:64,z:18,floors:2,width:17,depth:15,

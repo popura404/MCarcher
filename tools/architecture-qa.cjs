@@ -4,10 +4,6 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  const press=async k=>loc('dialog [data-arch="'+k+'"]').click()
  const field=k=>loc('dialog [data-field="'+k+'"]')
  const pick=async(k,v)=>field(k).selectOption(v)
- const skill=async k=>{
-  if(await page.locator('.skMore:not([open])').count())await loc('.skMore>summary').click()
-  await loc('[data-skill="'+k+'"]').click()
- }
  const close=async()=>loc('dialog').waitFor({state:'hidden'})
  const ready=async()=>{
   await loc('#archStudio[aria-busy=false]').waitFor()
@@ -18,12 +14,19 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
   const items=await page.evaluate(()=>[...document.querySelectorAll('#archStudio,#drawingArea,.archCenter,.archLevel,.archHint,.archAccess,#archFields,.archPage:not([hidden]),#editTabs,.skList,.skMain,.skBar,.skAccess,.skTools,.archStrip')].filter(el=>el.scrollWidth-el.clientWidth>2).map(el=>[el.className||el.id,el.clientWidth,el.scrollWidth]))
   assert.deepEqual(items,[])
  }
- const lesson=async(name)=>{
+ const blank=async name=>{
+  const dirty=await page.evaluate(()=>document.title.startsWith('*'))
+  await action('file');await loc('#menu [data-do=new]').click()
+  if(dirty)await action('discard')
+  await page.waitForFunction(()=>document.querySelector('#name').textContent==='未命名工程')
+  await action('rename');await field('name').fill(name);await action('accept');await close()
+  await settle()
+ }
+ const place=async name=>{
   await action('skills')
   await loc('[data-doc="'+name+'"]').click()
   await expectNoOverflow()
-  await skill('practice')
-  if(await loc('dialog h2').innerText()==='保留当前工程？')await action('discard')
+  await loc('[data-skill=preview]').click()
   await loc('#aiReview').waitFor()
   await action('accept');await close();await settle()
  }
@@ -41,16 +44,7 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
   return {data:JSON.parse(zlib.gunzipSync(fs.readFileSync(file))),file}
  }
  if(!process.argv.includes('--fitout')){
- if(fs.existsSync(path.join(examples,'建筑设计练习.mcs'))){
-  await action('file');await loc('#menu [data-do=district]').click()
-  await page.waitForFunction(()=>document.title.includes('建筑设计练习'))
-  await settle();await page.waitForTimeout(2500)
-  assert.equal(await loc('#inspector [data-field=floors]').inputValue(),'8')
-  await shot('architecture-district')
-  await open();assert.match(await loc('#archResult').innerText(),/8 \/ 8/)
-  await action('close');await close()
-  console.log('District example menu and active tower passed')
- }
+ await blank('建筑参数')
  await action('building')
  const canvas=await loc('#layer').boundingBox()
  await page.mouse.click(canvas.x+canvas.width/2,canvas.y+canvas.height/2)
@@ -65,11 +59,9 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  await open();assert.match(await loc('#archResult').innerText(),/6 \/ 6/)
  await action('close');await close()
  console.log('New building defaults preserve manual overrides')
- await lesson('building-design');await shot('tower-3d')
- await action('skills');await skill('audit')
- assert.match(await loc('#skillAudit').innerText(),/6 \/ 6/)
- await shot('tower-lesson-checked')
- await action('close')
+ await blank('滨河商务楼')
+ await place('building-design');await shot('tower-3d')
+ assert.equal(await loc('#inspector [data-field=floors]').inputValue(),'8')
  await open()
  await expectNoOverflow()
  await shot('tower-sheet')
@@ -105,7 +97,8 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  await action('close');await close()
  console.log('Whole building, facade, roof, level range, preview isolation, undo/redo passed')
 
- await lesson('china-millennium')
+ await blank('千禧年家属楼')
+ await place('china-millennium')
  const name=await loc('#name').innerText()
  const group=await save(name)
  const [root,front,east]=group.data.objects,ids=group.data.objects.map(o=>o.id)
@@ -157,7 +150,8 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  assert.deepEqual([t.width,t.height,t.depth],[16,18,26])
  console.log('Linked residence, child selection, drag, floors, whole-group undo, rotation, reopen, flags, copy, detach and capture passed')
  }
- await lesson('interior-design')
+ await blank('临河工作室')
+ await place('interior-design')
  await open();await press('floor:1');await ready()
  await press('pane:details');await press('view:plan')
  await press('piece:2')
@@ -239,7 +233,7 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  assert.equal(await field('facade').inputValue(),'')
  await action('close');await close()
  await action('redo');await settle()
- const {data,file}=await save('临河工作室练习')
+ const {data,file}=await save('临河工作室')
  const boxes=data.objects[0].floorPlans[1].details
  assert.deepEqual(boxes.at(-1),[5,1,15,8,1,15,'minecraft:bookshelf'])
  assert.equal(data.objects[0].floorPlans[1].facade,'frame')
@@ -252,7 +246,18 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  await action('close');await close()
  console.log('Attached details draw, conflicts, rotate, delete, undo, save and reopen passed')
  if(hasStreet){
-  await lesson('doomsday-interiors')
+  // Transfer only the material catalog into an isolated, empty project.
+  // Never open the original project's world or copy its construction history.
+  const bytes=fs.readFileSync(path.join(examples,'方块小镇与末日装饰.mcs'))
+  const {catalog}=JSON.parse(bytes[0]===31?zlib.gunzipSync(bytes):bytes)
+  assert(catalog?.names&&catalog.sources?.length,'Missing model catalog for the mod template')
+  const name='维修铺材料',copy=path.join(fs.mkdtempSync(path.join(output,'fitout-')),name+'.mcs')
+  const view={x:0,y:64,z:0,zoom:14,angle:.25,pitch:.76,mode:'3d',cut:null,models:true}
+  const project={format:'mc-map-studio-1',name,ground:64,objects:[],zones:[],library:[],marks:[],patches:[],catalog,view}
+  fs.writeFileSync(copy,zlib.gzipSync(JSON.stringify(project)),{flag:'wx'})
+  await choose(copy);await page.keyboard.press('Control+Shift+O')
+  await page.waitForFunction(n=>document.querySelector('#name').textContent===n,name)
+  await settle();await place('doomsday-interiors')
   await page.waitForFunction(()=>document.querySelector('[data-do=decorations]').classList.contains('on'))
   await page.waitForTimeout(3500)
   await open();await press('floor:0');await ready()

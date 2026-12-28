@@ -9,7 +9,7 @@ const {outputFiles}=buildSync({platform:'node',format:'esm',target:'node22',bund
  loader:{'.md':'text'},stdin:{resolveDir:root,loader:'ts',
  contents:"export * from './src/skills';export * from './src/skill-access';export * from './src/skill-presets'"}})
 const {parseSkill,tagSkill,categoryLabel,modLabel,exercise,referencedSkills,skillReferences,MAX_CONTEXT,
- presets,presetNames,isPreset,sampleScene,architectureLesson,parseEnabled,labelFilter,matchesSkill,listSkills,refSize,readSkill}=
+ presets,presetNames,isPreset,parseEnabled,labelFilter,matchesSkill,listSkills,refSize,readSkill}=
  await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
 
 const yu='yuushya',dd='doomsday_decoration'
@@ -35,14 +35,13 @@ test('packaged shelf contains 16 distinct authored presets, excluding the Codex 
   assert.deepEqual(doc.mods,mods,doc.name)
   assert.equal(doc.scope,mods.length?'modded':'general')
   assert.ok(isPreset(doc))
-  const practice=!['terrain-site','projection-reuse'].includes(doc.name)
-  assert.equal(doc.example!==undefined,practice,doc.name)
-  if(practice)assert.ok(JSON.parse(exercise(doc,{x:0,y:64,z:0})).operations.length)
+  const hasTemplate=!['terrain-site','projection-reuse'].includes(doc.name)
+  assert.equal(doc.example!==undefined,hasTemplate,doc.name)
+  if(hasTemplate)assert.ok(JSON.parse(exercise(doc,{x:0,y:64,z:0})).operations.length)
   const copy=parseSkill(doc.text)
   assert.deepEqual(copy,doc)
-  assert.ok(!isPreset(copy)&&!sampleScene(copy)&&!architectureLesson(copy))
+  assert.ok(!isPreset(copy))
  }
- assert.ok(sampleScene(byName('bus-stop'))&&architectureLesson(byName('interior-design')))
 })
 
 test('only metadata supplies tags, even with mentioned IDs, unrelated metadata or misleading names',()=>{
@@ -152,7 +151,8 @@ test('list filters run before pagination, include either declared mod and expose
  assert.equal(listSkills(docs,isPreset).skills.length,16)
  for(const verbose of [true,false]){
   const page=listSkills([one],isPreset,{verbose})
-  assert.equal(page.skills[0].exercise,true)
+  assert.equal(page.skills[0].template,true)
+  assert.equal(page.skills[0].exercise,page.skills[0].template)
   assert.equal(page.skills[0].description,verbose?one.description:undefined)
   assert.doesNotMatch(JSON.stringify(page),/EXERCISE_ONLY|SECRET_GUIDE|"anchor"|mapstudio/)
  }

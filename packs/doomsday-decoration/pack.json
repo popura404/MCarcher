@@ -1,0 +1,22 @@
+{
+  "format": "mcarcher-pack-1",
+  "id": "doomsday-decoration",
+  "title": "末日装饰",
+  "version": "1.0.0",
+  "documents": [
+    "doomsday-interiors.md"
+  ],
+  "namespace": "doomsday_decoration",
+  "keywords": {
+    "exit": [
+      "出口标志"
+    ],
+    "stop": [
+      "停车标志",
+      "停止"
+    ],
+    "apecube": [
+      "方块"
+    ]
+  }
+}

@@ -10,6 +10,11 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
   ['middle','城南一中',8,6],['university','江湾理工',13,6]
  ]
  for(const [variant,name,buildings,roads] of expected){
+  await action('file');await loc('#menu [data-do=new]').click()
+  await page.waitForFunction(()=>document.querySelector('#name').textContent==='未命名工程')
+  await action('rename');await loc('dialog [data-field=name]').fill(name);await action('accept')
+  await loc('dialog').waitFor({state:'hidden'})
+  await settle()
   await action('skills')
   await loc('[data-doc=china-districts]').click()
   for(const key of ['skillMCP','skillActive'])assert.equal(await loc('[data-field='+key+']').isChecked(),false)
@@ -37,17 +42,16 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
     await shot('district-shelf-'+w)
    }
   }
-  await loc('[data-skill=practice]').click()
-  if(await loc('dialog h2').innerText()==='保留当前工程？')await action('discard')
+  await loc('[data-skill=preview]').click()
   await loc('#aiReview').waitFor()
   await action('accept')
   await loc('dialog').waitFor({state:'hidden'})
   await settle()
   await action('save')
   await page.waitForFunction(()=>!document.title.startsWith('*'))
-  const file=path.join(output,name+'练习.mcs')
+  const file=path.join(output,name+'.mcs')
   const project=JSON.parse(gunzipSync(fs.readFileSync(file)))
-  assert.equal(project.name,name+'练习')
+  assert.equal(project.name,name)
   assert.equal(project.world,undefined)
   assert.equal(project.objects.filter(o=>o.kind==='building').length,buildings)
   assert.equal(project.objects.filter(o=>o.kind==='road').length,roads)
@@ -55,7 +59,7 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
   await shot('district-'+id)
   console.log(name,project.objects.length,'objects saved')
  }
- // Cancelling an unsaved switch keeps the original practice project.
+ // Cancelling an unsaved switch keeps the current template project.
  await action('undo')
  const open=async key=>{
   await action('skills')
@@ -65,7 +69,7 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
  await open('all')
  assert.equal(await loc('dialog h2').innerText(),'保留当前工程？')
  await action('close')
- assert.equal(await loc('#name').textContent(),'江湾理工练习')
+ assert.equal(await loc('#name').textContent(),'江湾理工')
  for(const [key,title,count,n] of [['all','大陆街区全景',228,8],['nineties','九十年代街区',109,4],['millennium','千禧年街区',119,4]]){
   await open(key)
   if(key==='all')await action('discard')

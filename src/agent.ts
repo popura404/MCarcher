@@ -1,4 +1,5 @@
 import {adapterSummary} from '../world/adapters.cjs'
+import {packSummary} from '../world/packs.cjs'
 import {invoke,escapeHtml as esc,$} from './api'
 import {modal,materials,dialog,btn,check,get,icon,select,toast,fail} from './ui'
 import {bounds,pt,center,type Project,type Bounds} from './model'
@@ -7,7 +8,7 @@ import {cleanName,proposal} from './planner'
 import {auditDistrict} from './district-audit'
 import {entryReview} from './district-plan'
 import {districtCandidate} from './district-candidate'
-import {isPreset,roadExercise} from './skill-presets'
+import {isPreset} from './skill-presets'
 import {availableSkills,resetSharedSkills,sharingCounts} from './skill-ui'
 import {reviewProposal} from './proposal-ui'
 import {showNature} from './terrain-ui/panel'
@@ -24,7 +25,6 @@ import {savedCities} from './city/revisit'
 import {districtSpec} from './urban/spec'
 import type {DistrictSpec} from './urban/types'
 import {isPreviewing} from './proposal-preview'
-import {checkRoadLesson} from './road-lesson'
 import {readAgentBlocks,readAgentSurface} from './agent-sample'
 import {planText,mapInfo,objectInfo,objectPage,buildingInfo,skillInfo,findMaterials,type Args} from './agent-plan'
 import {checkDesign,resetDesignCheck,type Report} from './agent-check'
@@ -43,7 +43,7 @@ const hints:Settings={
  config:'合并到 Codex 的 .codex/config.toml，再新开会话。',
  json:'合并到客户端的 MCP 配置，然后重新连接。'
 }
-const shareHint='请在「AI 技能」中为所需技能勾选「启用 MCP 分享」。'
+const shareHint='请在「扩展包」中为所需文档勾选「启用 MCP 分享」。'
 const stale='工程或选区已变化，请重新调用 read_map 后再试'
 const button=(id:string,title:string,cls='',sym='')=>'<button type="button" data-bridge="'+esc(id)+'" class="'+cls+'">'+(sym?icon(sym):'')+esc(title)+'</button>'
 export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:string,label:string)=>void){
@@ -99,7 +99,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   const checkCurrent=()=>{signal.throwIfAborted();if(sid!==session||rev!==revision())throw Error(stale)}
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
-  if(name==='studio_status')return {adapters:adapterSummary(),connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
+  if(name==='studio_status')return {packs:packSummary(),adapters:adapterSummary(),connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
    cityPlans:savedCities(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
    ground:p.ground,minY:world?.minY??-64,maxY:world?.maxY??319,center:q,view:v,selected:p.objects.some(o=>o.id===selected&&!o.hidden)?selected:null,area:area??null,visibleObjects:p.objects.reduce((n,o)=>n+Number(!o.hidden),0),librarySize:p.library.length,
    pending:current().map(receipt),instructions:'Use read_map for schema, check terrain and materials, validate_design then submit_design. The editor requires human review. No tools write saves.'}
@@ -126,7 +126,6 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   }
   if(name==='list_objects')return objectPage(p,a)
   if(name==='search_blocks')return findMaterials(p,materials,a)
-  if(name==='check_road_lesson')return {checks:checkRoadLesson(p.objects.filter(o=>!o.hidden),a.id??selected,a.lesson)}
   if(name==='read_surface'||name==='read_blocks'){
    if(p.world&&!world&&!(name==='read_blocks'&&a.layer==='design'))throw Error('当前工程未加载关联世界')
    const data=name==='read_surface'?await readAgentSurface(vp,a,signal):await readAgentBlocks(vp,a,signal)
@@ -231,7 +230,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(p.world&&!world)throw Error('当前工程未加载关联世界，请在编辑器中重新关联')
    submitting=true
    try{
-    const docs=a.exercise?await availableSkills():[]
+    const template=a.template??a.exercise
+    const docs=template?await availableSkills():[]
     const text=planText(a,docs,shareHint)
     checkCurrent()
     const title=cleanName((a.title||'地图设计').trim())
@@ -242,9 +242,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
      if(prev?.type==='design')return {...receipt(prev),report:prev.report}
      if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
     }
-    const source=docs.find(d=>d.name===a.exercise)
-    const lesson=source&&roadExercise(source)?source.name:false
-    const checked=inWorld(await checkDesign(text,p,area,materials,lesson,signal))
+    const source=docs.find(d=>d.name===template)
+    const checked=inWorld(await checkDesign(text,p,area,materials,signal))
     checkCurrent()
     if(vp.project!==p||vp.original||isPreviewing())throw Error(stale)
     // The estimate worker sees a cropped scene. Replay on the full project
@@ -256,12 +255,12 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     const report={...checked,districtAudit,changed:checked.changed.map((o,i)=>({...o,id:changes?.[i]?.id}))}
     checkCurrent()
     if(vp.project!==p||vp.original||isPreviewing())throw Error(stale)
-    // A user may revoke or replace a shared exercise during a long trial.
+    // A user may revoke or replace a shared template during a long trial.
     // Do not return its contents or queue a review if access has changed.
     if(source){
      const stillShared=(await availableSkills()).includes(source)
      checkCurrent()
-     if(!stillShared)throw Error('这份技能已更改或未分享。请在「AI 技能」核对 MCP 设置后重试。')
+     if(!stillShared)throw Error('这份文档已更改或未分享。请在「扩展包」核对 MCP 设置后重试。')
     }
     if(name==='validate_design')return report
     if(!report.valid)throw Error(report.issues.join('，'))
@@ -333,7 +332,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(!current().includes(ticket)||state().p!==p)throw Error(stale)
    if(input!==ticket.text){
     const panel=$('aiReview')
-    const report=inWorld(await checkDesign(input,p,area,materials,false))
+    const report=inWorld(await checkDesign(input,p,area,materials))
     if(!panel.isConnected||!modal.open)return
     if(!current().includes(ticket)||state().p!==p)throw Error(stale)
     if(!report.valid)throw Error(report.issues.join('，'))
@@ -363,9 +362,9 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    '<div class="agentBar"><label>'+check('agentImages',false)+'同时允许获取当前地图画面</label>'+button('start','开启当前工程','primary','Blocks')+'</div>'
   dialog('连接外部 Agent',
    '<section id="agentPanel"><h3>本机 MCP　·　'+esc(state().p.name)+'</h3>'+
-   '<p>开启后，本机客户端可读取当前工程的地图、方块、可见设计、投影目录和已分享技能。客户端可能将数据发给模型，请仅连接可信客户端。</p>'+
+   '<p>开启后，本机客户端可读取当前工程的地图、方块、可见设计、投影目录和已分享的扩展包文档。客户端可能将数据发给模型，请仅连接可信客户端。</p>'+
    status+
-   '<div class="agentBar"><span id="agentSkills">MCP 可读范围　预设 '+share.presets+' 份 · 个人 '+share.personal+' 份</span>'+btn('agentSkills','BookOpen','管理技能','选择要分享的技能','bordered')+'</div>'+
+   '<div class="agentBar"><span id="agentSkills">MCP 可读范围　预设 '+share.presets+' 份 · 个人 '+share.personal+' 份</span>'+btn('agentSkills','BookOpen','管理扩展包','选择要分享的设计文档','bordered')+'</div>'+
    '<p>复核后，勾选的设计才会加入可撤销的草稿。此连接无法直接写入存档。切换工程或关闭连接会清空待审列表。</p>'+
    '<div class="agentConfig"><div class="agentBar"><h3>桌面连接设置 · map-studio</h3>'+select('agentFormat',channel,formats).replace('<select ','<select aria-label="客户端设置格式" ')+'</div>'+
    '<pre id="agentSnippet" tabindex="0"></pre><div class="agentBar"><small id="agentHint"></small>'+button('copy','复制设置','bordered','Copy')+'</div></div></section>')

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
 
 const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPlan,parseSkill,exercise,
- createSkills,readSkill,SceneIndex,auditDistrict,auditBuilding,itemsBounds,architectureLesson,districtCard,presets,districtProject,keys}=bundle(`
+ createSkills,readSkill,SceneIndex,auditDistrict,auditBuilding,itemsBounds,districtCard,presets,districtProject,keys}=bundle(`
  export * from './src/model'
  export {proposal} from './src/planner'
  export {reviewPlan} from './src/agent-plan'
@@ -14,7 +14,7 @@ const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPla
  export {auditDistrict} from './src/district-audit'
  export {auditBuilding} from './src/building-audit'
  export {itemsBounds} from './src/assembly'
- export {architectureLesson,districtCard,presets} from './src/skill-presets'
+ export {districtCard,presets} from './src/skill-presets'
  export {districtProject,keys} from './src/districts/projects'
 `)
 const name='china-districts',doc=presets.find(d=>d.name===name)
@@ -45,7 +45,7 @@ function walk(objects,targets){
 }
 
 test('the opt-in district shelf serves ordinary, paged operations with no implicit file or code loading',()=>{
- assert.ok(architectureLesson(doc))
+ assert.equal(doc.category,'building')
  assert.throws(()=>createSkills(process.cwd()).get(name),/未启用/)
  const shelf=createSkills(process.cwd(),[name])
  const [info]=shelf.list().skills

@@ -11,6 +11,11 @@ function addSource(file){
  if(!signatures.has(file)){pendingResources.push(file);signatures.add(file)}
 }
 async function handle(op,input) {
+ if(op==='adapters'){
+   require('../world/adapters.cjs').installAdapters(input)
+   models=undefined;pendingResources=[...signatures]
+   return
+ }
  if(changingChunks&&['open','close','refresh','manageChunks'].includes(op))throw Error('区块操作进行中，请稍后重试')
  if(op==='sources'){
    models=undefined;signatures.clear();pendingResources=[]
@@ -123,7 +128,7 @@ let resourceQueue=Promise.resolve()
 parentPort.on('message',msg=>{
  // Preserve the order of JAR indexes, source changes and model lookups.
  // Multiple world reads remain concurrent under the world's read budget.
- if(['sources','model','modelIndex','scan'].includes(msg.op)){
+ if(['sources','model','modelIndex','scan','adapters'].includes(msg.op)){
   resourceQueue=resourceQueue.then(()=>reply(msg),()=>reply(msg))
  }else void reply(msg)
 })

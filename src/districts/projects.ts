@@ -31,7 +31,7 @@ const variant=(id:District)=>id==='convention'?undefined:id
 const label=(id:District)=>districtCard(doc,variant(id))!.title
 
 /** Only opens a new, unlinked local sample. Each site passes through the
- * same planner as the single practice lesson, including operation budgets. */
+ * same planner as the individual district template, including operation budgets. */
 export function districtProject(key:City|District,width=920,height=750){
  const city=key==='all'||key==='nineties'||key==='millennium'
  const [name,grid]=city?layouts[key]:[label(key),[[key]]] as const

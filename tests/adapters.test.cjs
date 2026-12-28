@@ -8,7 +8,7 @@ const {once}=require('node:events')
 const {archive,temporary}=require('../world/test/fixtures.cjs')
 const {validateAdapter,adapterList,installAdapters,previewHint,variantDefaults}=require('../world/adapters.cjs')
 const {readAdapters}=require('../world/adapter-files.cjs')
-const sample=require('../docs/examples/civic.adapter.json')
+const sample=require('../world/packs.cjs').adapterOf(require('../docs/examples/civic/pack.json'))
 
 async function setup(t){
  const {dir,cleanup}=await temporary()
@@ -62,7 +62,7 @@ test('bad packs never partially replace a working snapshot or take over game reg
   {variants:[{prefix:'a',repairHints:{'x=2':'xyz=0,x=y,x=z'}}]},
   {variants:[{prefix:'a',defaults:{axis:'x'}},{prefix:'a',defaults:{axis:'y'}}]}
  ]){
-  assert.throws(()=>installAdapters([{...sample,...bad}]),/适配包字段/)
+  assert.throws(()=>installAdapters([{...sample,...bad}]),/扩展包材料字段/)
   assert.equal(adapterList(),before)
  }
  assert.throws(()=>installAdapters([sample,sample]),/namespace/)
@@ -85,12 +85,13 @@ test('unrelated malformed, oversized and conflicting packs cannot stop a healthy
  const {read,write}=await setup(t)
  const lesson={name:'civic-road',example:'道路.mcs',requires:['civic:signal']}
  await write('1.adapter.json',{...sample,lessons:[lesson]})
- await write('2.adapter.json',{...sample,namespace:'harbor',lessons:[lesson]})
+ await write('2.adapter.json',{...sample,title:'重复规则',lessons:[lesson]})
  await write('3.adapter.json',' '.repeat(512*1024+1))
  await write('4.adapter.json',{...sample,namespace:'other',aliases:'not an array'})
  const {packs,warnings}=read()
  assert.equal(warnings.length,3)
  assert.deepEqual(packs.map(p=>p.namespace),['civic'])
+ assert.equal(packs[0].lessons,undefined)
 })
 
 // Both tests exercise shipped entry points. Nothing is rebuilt between runs.

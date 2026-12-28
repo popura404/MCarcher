@@ -30,18 +30,18 @@ const terrain=(id='gray')=>({kind:'terrain',name:'高度图',id,x:-120,y:20,z:-1
  sourceWidth:220,sourceDepth:200,flipX:true,flipZ:true,sampling:'linear',invert:true,water:false,sea:50,
  material:'minecraft:grass_block',heights:Uint16Array.from({length:44000},(_,i)=>i*4557&65535)})
 
-async function compare(input,p,lesson=false){
- const snapshot=await designSnapshot(input,p,labels,lesson,signal)
+async function compare(input,p){
+ const snapshot=await designSnapshot(input,p,labels,signal)
  const {project,materials}=structuredClone(snapshot)
- const report=trial(input,project,undefined,materials,lesson)
+ const report=trial(input,project,undefined,materials)
  const actual=await withOverlapWarnings(report,p.objects,snapshot.edits,signal)
- const expected=trial(input,p,undefined,labels,lesson)
+ const expected=trial(input,p,undefined,labels)
  assert.deepEqual(actual,expected)
  return {...snapshot,report:actual}
 }
 
 test('an edit snapshot keeps linked geometry and excludes its own children from overlap checks',async()=>{
- const md=readFileSync(new URL('../skills/china-millennium/SKILL.md',import.meta.url),'utf8')
+ const md=readFileSync(new URL('../packs/china-city/china-millennium.md',import.meta.url),'utf8')
  const p=fresh()
  const [root,front,east]=proposal(exercise(parseSkill(md),pt(0,64,0)),p).objects
  p.objects=[makePrefab('unrelated',500,64,500,template),front,root,east]
@@ -71,7 +71,7 @@ test('a 20,000-object project sends no unrelated templates, graymaps or history 
  assert.equal(report.warnings.length,10)
  assert.match(report.warnings[0],/near2/)
  const t0=performance.now()
- const warm=await designSnapshot(input,p,labels,false,signal)
+ const warm=await designSnapshot(input,p,labels,signal)
  await withOverlapWarnings(report,p.objects,warm.edits,signal)
  t.diagnostic('20k draft, projected project '+Buffer.byteLength(json)+' bytes; warm projection + overlaps '+(performance.now()-t0).toFixed(2)+' ms')
 })
@@ -94,7 +94,7 @@ test('proposals preserve referenced template indices, road connections, edits, c
  assert.equal(project.library[1],template)
  assert.deepEqual(Object.keys(materials).sort(),['yuushya:asphalt','yuushya:road_fence'])
  p.zones=[{id:'protected',name:'保护区',minX:0,maxX:1,minZ:0,maxZ:1,minY:65,maxY:68}]
- const snap=await designSnapshot(input,p,labels,false,signal)
+ const snap=await designSnapshot(input,p,labels,signal)
  assert.throws(()=>trial(input,snap.project,undefined,snap.materials),/保护区/)
 })
 
@@ -115,17 +115,17 @@ test('implicit elevations use local samples with matching flipped, inverted and 
  assert.equal(snap.project.objects.at(-1),edited)
 })
 
-test('lesson snapshot keeps original crossing objects and excludes distant and hidden drafts',async()=>{
- const md=readFileSync(new URL('../skills/yuushya-roads/SKILL.md',import.meta.url),'utf8')
+test('a road template omits extra worker geometry while preserving real crossing warnings',async()=>{
+ const md=readFileSync(new URL('../packs/yuushya/yuushya-roads.md',import.meta.url),'utf8')
  const input=exercise(parseSkill(md),pt(-10003,65,20481))
  const p=fresh(),cross=makeRoad('cross',[pt(-10003,65,20450),pt(-10003,65,20510)])
  p.objects=[makePrefab('far',0,65,0,template),{...cross,id:'hidden',hidden:true},cross]
- const {project,report}=await compare(input,p,true)
- assert.deepEqual(project.objects,[cross])
- assert.ok(report.checks.some(c=>!c.pass))
+ const {project,report}=await compare(input,p)
+ assert.deepEqual(project.objects,[])
+ assert.ok(!Object.hasOwn(report,'checks'))
  assert.equal(report.warnings.length,1)
  p.objects.pop()
- assert.ok((await compare(input,p,true)).report.checks.every(c=>c.pass))
+ assert.deepEqual((await compare(input,p)).report.warnings,[])
 })
 
 // Run the actual bundled worker entry behind a structured-clone boundary.
@@ -179,7 +179,7 @@ test('validate then submit reuse the same worker and registry, clearing on catal
  const block={id,properties:{},blockEntity:false,defaultState:id}
  p.catalog={blocks:[block],names:labels,sources:['PRIVATE']}
  const input=text({type:'structure.add',x:0,y:0,z:0,boxes:[[0,0,0,1,0,0,id]]})
- const check=()=>checkDesign(input,p,undefined,labels,false)
+ const check=()=>checkDesign(input,p,undefined,labels)
  assert.equal((await check()).valid,true)
  assert.equal((await check()).valid,true)
  assert.equal(workers.length,1)
@@ -209,7 +209,7 @@ test('自然地层提案按需传区块、复用精确模组状态，关联存�
  const candidate=await previewNature(sampling({project:source,signal}),{area,spec:{kind:'heightmap',field,recipe,baseY:60}})
  const project=natureProject(source,candidate)
  const input=text({type:'road.add',centerlineXZ:[[2,4],[12,4]]})
- const check=()=>checkDesign(input,project,undefined,{},false)
+ const check=()=>checkDesign(input,project,undefined,{})
  const expected=trial(input,project,undefined,{})
  assert.deepEqual(await check(),expected)
  assert.deepEqual(await check(),expected)
@@ -226,7 +226,7 @@ test('自然地层提案按需传区块、复用精确模组状态，关联存�
 test('abort and reset immediately release the outstanding check and ignore late replies',async t=>{
  const {workers,messages,delay}=workerHarness(t)
  const p=fresh(),input=text(shop)
- const check=signal=>checkDesign(input,p,undefined,{},false,signal)
+ const check=signal=>checkDesign(input,p,undefined,{},signal)
  await assert.rejects(check(AbortSignal.abort()),{name:'AbortError'})
  assert.equal(messages.length,0)
  for(const reset of [false,true]){

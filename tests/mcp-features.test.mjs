@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bundle} from './bundle.mjs'
+import {packDocument} from './pack-document.mjs'
 import {tools} from '../mcp/tools.cjs'
 import {check} from '../mcp/protocol.cjs'
 
@@ -13,14 +14,14 @@ const {buildingInfo,skillInfo,planText,trial,parseSkill,fresh,makeBuilding,makeR
   "export {makeBuilding,makeRoad,makePrefab} from './engine/index.ts'",
   "export {proposal,summary} from './src/planner.ts'"
 ].join('\n'))
-const doc=name=>readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8')
+const doc=name=>readFileSync(packDocument(name),'utf8')
 const roads=parseSkill(doc('yuushya-roads'))
 const stores=parseSkill(doc('corner-shop').replace('name: corner-shop','name: qa-shop')
   .replace('metadata:','metadata:\n  private: do-not-transmit'))
 const shared=[roads,stores]
 const request=(name,args)=>check(args,tools.find(t=>t.name===name).inputSchema)
 const skill=(name,args,docs=shared)=>{
-  request(name,args.part==='exercise'?{...args,part:'template'}:args)
+  request(name,args)
   return skillInfo(name,args,docs,d=>d===roads)
 }
 const read=(args,docs)=>skill('read_skill',{name:roads.name,...args},docs)
@@ -41,7 +42,7 @@ test('the public MCP schema exposes direct project tools and rejects malformed f
     assert.throws(()=>request('read_skill',{name:'qa',...args}))
 })
 
-test('empty or revoked shares reveal no preset list, private metadata, exercise or hint of an unshared name',()=>{
+test('empty or revoked shares reveal no preset list, private metadata, template or hint of an unshared name',()=>{
   const a=list({},[])
   assert.equal(a.total,0)
   assert.deepEqual(a.skills,[])
@@ -82,7 +83,7 @@ test('reserved scope words can also be literal author labels, without implying a
   assert.equal(list({category:'=all'},shared).total,0)
 })
 
-test('chapter, exercise and full reads are independently bounded and preserve section text',()=>{
+test('chapter, template and full reads are independently bounded and preserve section text',()=>{
   const outline=read({part:'outline',offset:1,limit:1})
   assert(outline.hasMore)
   assert.deepEqual(outline.sections.map(s=>s.index),[1])
@@ -93,9 +94,9 @@ test('chapter, exercise and full reads are independently bounded and preserve se
   assert.match(b.markdown,/yuushya:asphalt/)
   assert.doesNotMatch(b.markdown,/画出路面/)
   assert.equal(read({}).markdown,roads.guide)
-  assert.deepEqual(JSON.parse(read({part:'exercise',limit:12000}).markdown),JSON.parse(roads.example))
+  assert.deepEqual(JSON.parse(read({part:'template',limit:12000}).markdown),JSON.parse(roads.example))
   assert.equal(read({part:'full',limit:12000}).markdown,roads.body)
-  assert.throws(()=>read({part:'exercise',section:1}),/仅指南/)
+  assert.throws(()=>read({part:'template',section:1}),/仅指南/)
   assert.throws(()=>read({section:1024}),/outline/)
 })
 

@@ -1,0 +1,10 @@
+{
+  "format": "mcarcher-pack-1",
+  "id": "china-city",
+  "title": "大陆建筑与街区",
+  "version": "1.0.0",
+  "documents": [
+    "china-millennium.md",
+    "china-districts.md"
+  ]
+}

@@ -25,6 +25,9 @@ if(!fs.existsSync(path.join(modules,'three'))||!fs.existsSync(path.join(modules,
  process.exit(1)
 }
 const wasm=native?fs.readFileSync(out).toString('base64'):''
+// Use the same Markdown/template parser before installation.
+buildSync({entryPoints:['src/skills.ts'],bundle:true,platform:'node',format:'cjs',target:'node22',
+ define:{MCARCHER_RENDERER:'true'},outfile:'dist/pack-parser.cjs'})
 buildSync({
  nodePaths:[modules],
  entryPoints:[

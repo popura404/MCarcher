@@ -51,7 +51,7 @@ export function stageDistrict(ctx:SamplingContext,spec:DistrictSpec,raw:Item[],i
    draft.objects.push(o)
   }
  }
- const result=reviewPlan({objects:draft.objects,notes:items.map(o=>o.name),id:items[0].id},project,false,b=>ctx.index.query(b))
+ const result=reviewPlan({objects:draft.objects,notes:items.map(o=>o.name),id:items[0].id},project,b=>ctx.index.query(b))
  for(const message of result.issues)issues.push({level:'error',code:'MATERIAL',message})
  for(const [i,{audit}] of result.changed.entries())if(audit){
   if(!('floors' in audit)||!audit.complete||audit.reachableFloors!==audit.floors)

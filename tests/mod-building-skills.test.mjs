@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {bundle} from './bundle.mjs'
+import {packDocument} from './pack-document.mjs'
 
 const {parseSkill,exercise,fresh,proposal,baseBlocks,loadCatalog,trial,compile,auditBuilding,validateFitout}=bundle(
  "export {parseSkill,exercise} from './src/skills';export {fresh} from './src/model';export {proposal} from './src/planner';"+
@@ -141,7 +142,7 @@ function checkWorkshop({b,at,facing,cells}){
 
 for(const lesson of lessons){
  const {name,category,mod,size,ids}=lesson
- const source=readFileSync(new URL('../skills/'+name+'/SKILL.md',import.meta.url),'utf8').replaceAll('\r\n','\n')
+ const source=readFileSync(packDocument(name),'utf8').replaceAll('\r\n','\n')
  const doc=parseSkill(source),ctx=fixture(lesson),input=exercise(doc,center)
  const {operations:[raw]}=JSON.parse(input)
  test(name+' is explicitly categorized and only translates the building origin',()=>{

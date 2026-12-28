@@ -32,7 +32,7 @@ async function client(t){
 }
 
 test('both tools are read-only, only a standalone session accepts planId',()=>{
- for(const [list,count] of [[tools,42],[editor,22]]){
+ for(const [list,count] of [[tools,42],[editor,21]]){
   assert.equal(list.length,count)
   const {annotations,inputSchema}=list.find(t=>t.name==='inspect_district')
   assert.ok(annotations.readOnlyHint&&!annotations.destructiveHint)

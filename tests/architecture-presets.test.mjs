@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
 
-const {fresh,proposal,exercise,presets,architectureLesson,sampleScene,baseBlocks,trial,compile,auditBuilding}=bundle(`
+const {fresh,proposal,exercise,presets,baseBlocks,trial,compile,auditBuilding}=bundle(`
  export {fresh} from './src/model'
  export {exercise} from './src/skills'
- export {presets,architectureLesson,sampleScene} from './src/skill-presets'
+ export {presets} from './src/skill-presets'
  export {baseBlocks} from './src/registry'
  export {proposal} from './src/planner'
  export {trial} from './src/agent-plan'
@@ -15,7 +15,7 @@ const {fresh,proposal,exercise,presets,architectureLesson,sampleScene,baseBlocks
 
 async function compileScene(name,variant,extra){
  const doc=presets.find(d=>d.name===name)
- assert.ok(architectureLesson(doc)&&!sampleScene(doc))
+ assert.ok(doc.example&&doc.scope==='general')
  const origin={x:-137,y:71,z:219},project=fresh()
  let text=exercise(doc,origin,variant)
  if(extra){
