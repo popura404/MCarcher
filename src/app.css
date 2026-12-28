@@ -333,7 +333,17 @@ dialog:has(#skillShelf) .error:not(:empty){padding:7px 18px 12px;margin:0}
 .skAccess{display:flex;align-items:center;flex-wrap:wrap;padding:13px 23px;gap:12px 24px;border-top:1px solid var(--line);background:#1a1e24}
 .skAccess label{display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:4px;cursor:pointer}
 .skAccess label:has(input:checked){color:var(--accent)}
-.skCount{display:grid;justify-items:end;margin-left:auto;gap:4px}
+.skDescription{line-height:1.75;color:var(--text);margin:15px 0 18px}
+.skAccess>button{margin-left:auto}
+.skCount{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 24px;border-top:1px solid var(--line)}
+.skInspect{padding:0 0 18px;border-bottom:1px solid var(--line)}
+.skInspect p,.skInspect small{line-height:1.65;color:var(--dim)}
+.skInspect details>div{display:flex;align-items:start;justify-content:space-between;gap:12px;margin-top:8px}
+.skInspect details>div span{color:var(--dim);white-space:nowrap;font-size:12px}
+#skillArticle .skMore>summary{padding:8px 0}
+#skillArticle .skMore .skBar{padding:6px 0 14px;border-top:none}
+.skTitle>.row{flex-shrink:0}
+.skTitle>div:first-child{min-width:0}
 .skCount strong{font:12px var(--nums);color:#d7dde6}
 .skCount button{padding:0;height:21px;font-size:12px;color:var(--accent)}
 .skBar button:first-child{margin-right:auto}

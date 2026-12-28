@@ -124,8 +124,8 @@ export async function importAsset(ctx:Context,a:Args){
     seen.add(b.id)
     if(++scanned>100_000)throw Error('单次扫描最多 100000 个方块')
     names[b.id]=b.name||names[b.id]||b.id.split(':')[1]
-    if(b.aliases?.length)terms[b.id]=b.aliases
-    if(b.defaultState)hints[b.id]=b.defaultState
+    if(b.aliases?.length)terms[b.id]=b.aliases;else delete terms[b.id]
+    if(b.defaultState)hints[b.id]=b.defaultState;else delete hints[b.id]
     if(b.inferred)aliases.add(b.id);else aliases.delete(b.id)
    }
   }

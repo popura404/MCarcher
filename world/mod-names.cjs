@@ -1,13 +1,19 @@
 'use strict';
 
-// Some Yuushya blockstates have no per-block language entry. The mod defines
-// shapes as template items and combines them with named material resources.
-// Read only the two small declaration files needed to interpret existing IDs.
-// Never generate a Cartesian product of possible or unregistered blocks.
-const TEMPLATE='data/yuushya/register/template.json';
-const VANILLA='data/yuushya/register/texture_remain.json';
-const selectNameResource=(name,standard)=>Boolean(standard)||name===TEMPLATE||name===VANILLA;
+const {adapterList,getAdapter}=require('./adapters.cjs');
 const HAN=/[\u3400-\u9fff]/u;
+
+// Match exact archive keys only. Keep selection constant-time per entry,
+// including when many installed adapters are unrelated to the current JAR.
+function nameResourceFilter(){
+  const paths=new Set();
+  for(const {naming} of adapterList()){
+    if(!naming)continue;
+    paths.add(naming.templates);
+    if(naming.materials)paths.add(naming.materials);
+  }
+  return (name,standard)=>Boolean(standard)||paths.has(name);
+}
 
 function text(lang,key){
   if(!Object.hasOwn(lang,key)||typeof lang[key]!=='string')return;
@@ -46,40 +52,30 @@ function materialAlias(name){
     return (wood[1]?'去皮':'')+species[wood[2]]+(wood[3]==='planks'?'板':wood[3]==='stem'?'菌柄':'');
 }
 
-// Keep short original labels such as EXIT and PS4 intact. Additional Chinese
-// keywords are explicitly separate from the source label and never official.
-const keywords=new Map([
-  ['yuushya:jellie',['猫摆件']],
-  ['yuushya:ps4',['游戏机','主机']],
-  ['yuushya:switch',['游戏机','掌机']],
-  ['doomsday_decoration:exit',['出口标志']],
-  ['doomsday_decoration:stop',['停车标志','停止']],
-  ['doomsday_decoration:apecube',['方块']]
-]);
-function extraKeywords(block){
-  if(block.name&&!HAN.test(block.name)&&keywords.has(block.id))block.aliases=keywords.get(block.id).slice();
+function* definitions(data,kind,{listField='entries',kindField='type',idField='id'}){
+  if(!data||!Object.hasOwn(data,listField)||!Array.isArray(data[listField]))return;
+  for(const row of data[listField]){
+    if(!row||!Object.hasOwn(row,kindField)||row[kindField]!==kind||!Object.hasOwn(row,idField))continue;
+    const name=row[idField];
+    if(typeof name==='string'&&name.length<=128)yield name;
+  }
 }
 
-function definitions(data,kind){
-  if(!Array.isArray(data?.block))return [];
-  return data.block.filter(row=>row?.class_type===kind&&typeof row.name==='string'&&row.name.length<=128);
-}
-
-async function inferYuushya(group,zh,selected,read){
-  if(!group||!zh)return;
-  const templateFile=selected.find(e=>e.name===TEMPLATE);
+async function inferNames(namespace,group,zh,naming,declarations,read){
+  const templateFile=declarations.get(naming.templates);
   if(!templateFile)return;
   const templates=new Map();
-  for(const {name} of definitions(await read(templateFile),'template')){
+  for(const name of definitions(await read(templateFile),naming.templateKind,naming)){
     if(!/^[a-z0-9_]+$/.test(name))continue;
-    const label=text(zh,'item.yuushya.'+name)?.replace(/\s*模板$/u,'').trim();
+    let label=text(zh,(naming.labelType??'item')+'.'+namespace+'.'+name);
+    if(naming.trim&&label?.endsWith(naming.trim))label=label.slice(0,-naming.trim.length).trimEnd();
     if(label&&HAN.test(label))templates.set(name,label);
   }
   if(!templates.size)return;
   const vanilla=new Map(),direct=new Map();
-  const nativeFile=selected.find(e=>e.name===VANILLA);
+  const nativeFile=declarations.get(naming.materials);
   if(nativeFile){
-    for(const {name} of definitions(await read(nativeFile),'remain')){
+    for(const name of definitions(await read(nativeFile),naming.materialKind,naming)){
       if(!/^minecraft:[a-z0-9_]+$/.test(name))continue;
       const suffix=name.slice('minecraft:'.length),label=materialAlias(suffix);
       if(label)vanilla.set(suffix,label);
@@ -88,13 +84,13 @@ async function inferYuushya(group,zh,selected,read){
   // Snapshot genuine block keys from this archive before deriving anything.
   // This avoids chaining guesses or mixing translations from different JARs.
   for(const b of group){
-    const key=b.id.slice('yuushya:'.length);
-    if(b.source==='zh_cn'&&HAN.test(b.name)&&Object.hasOwn(zh,'block.yuushya.'+key))
+    const key=b.id.slice(namespace.length+1);
+    if(b.source==='zh_cn'&&HAN.test(b.name)&&Object.hasOwn(zh,'block.'+namespace+'.'+key))
       direct.set(key,b.name);
   }
   for(const b of group){
     if(b.name&&HAN.test(b.name))continue;
-    const key=b.id.slice('yuushya:'.length);
+    const key=b.id.slice(namespace.length+1);
     if(key.length>192||!/^[a-z0-9_]+$/.test(key))continue;
     let name,source;
     // A template can itself contain underscores. Prefer the longest complete
@@ -107,13 +103,13 @@ async function inferYuushya(group,zh,selected,read){
       if(material){
         name=material+shape;
         source=direct.has(suffix)?'template':'template-vanilla';
-      }else if(suffix==='test'){
+      }else if(suffix===naming.testSuffix){
         name=shape+'（测试）';
         source='template-test';
       }
       if(name)break;
     }
-    if(!name){
+    if(!name&&naming.combinePairs){
       // Two independent named blocks can also form a small compound, such
       // as a food served on a plate. Only combine exact localized tokens.
       const parts=key.split('_');
@@ -129,4 +125,45 @@ async function inferYuushya(group,zh,selected,read){
   }
 }
 
-module.exports={selectNameResource,displayName,extraKeywords,inferYuushya};
+// Process each namespace independently. Never retain all language JSON at
+// once or borrow a shape, translation or material from another namespace/JAR.
+async function applyNames(blocks,selected,read){
+  const groups=new Map(),declarations=new Map();
+  for(const block of blocks.values()){
+    const ns=block.id.slice(0,block.id.indexOf(':'));
+    if(!groups.has(ns))groups.set(ns,{items:[],zh_cn:[],en_us:[]});
+    groups.get(ns).items.push(block);
+  }
+  for(const entry of selected){
+    if(entry.lang)groups.get(entry.name.split('/')[1])?.[entry.lang].push(entry);
+    else if(!entry.id&&!declarations.has(entry.name))declarations.set(entry.name,entry);
+  }
+  for(const [ns,group] of groups){
+    const {naming,keywords}=getAdapter(ns)??{};
+    let zh;
+    for(const locale of ['zh_cn','en_us']){
+      for(const entry of group[locale]){
+        if(group.items.every(b=>b.name))break;
+        const lang=await read(entry);
+        if(!lang)continue;
+        if(locale==='zh_cn'&&naming)zh??=lang;
+        for(const b of group.items){
+          const translated=!b.name&&displayName(lang,b.id);
+          if(translated){
+            b.name=translated;
+            b.source=locale;
+          }
+        }
+      }
+    }
+    if(zh)await inferNames(ns,group.items,zh,naming,declarations,read);
+    // Explicit keywords augment the labels of already discovered blockstates.
+    // They never register new IDs, grant permissions or replace translations.
+    if(keywords)for(const b of group.items){
+      const key=b.id.slice(ns.length+1);
+      if(Object.hasOwn(keywords,key))b.aliases=[...new Set([...(b.aliases||[]),...keywords[key]])];
+    }
+  }
+}
+
+module.exports={nameResourceFilter,applyNames};

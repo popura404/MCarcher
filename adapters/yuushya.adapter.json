@@ -1,0 +1,110 @@
+{
+  "format": "mcarcher-adapter-1",
+  "namespace": "yuushya",
+  "title": "方块小镇",
+  "aliases": [
+    "像素小镇"
+  ],
+  "keywords": {
+    "jellie": [
+      "猫摆件"
+    ],
+    "ps4": [
+      "游戏机",
+      "主机"
+    ],
+    "switch": [
+      "游戏机",
+      "掌机"
+    ]
+  },
+  "naming": {
+    "templates": "data/yuushya/register/template.json",
+    "materials": "data/yuushya/register/texture_remain.json",
+    "listField": "block",
+    "kindField": "class_type",
+    "idField": "name",
+    "labelType": "item",
+    "templateKind": "template",
+    "materialKind": "remain",
+    "trim": "模板",
+    "testSuffix": "test",
+    "combinePairs": true
+  },
+  "variants": [
+    {
+      "prefix": "half_slab_",
+      "defaults": {
+        "other": "none",
+        "type": "bottom"
+      },
+      "repairHints": {
+        "other=bottom,type=bottom": "other=none,type=bottom"
+      },
+      "properties": {
+        "type": {
+          "label": "外侧层",
+          "values": {
+            "none": "无",
+            "bottom": "第 1 层",
+            "top": "第 4 层",
+            "both": "第 1、4 层"
+          }
+        },
+        "other": {
+          "label": "内侧层",
+          "values": {
+            "none": "无",
+            "bottom": "第 2 层",
+            "top": "第 3 层",
+            "both": "第 2、3 层"
+          }
+        }
+      }
+    }
+  ],
+  "lessons": [
+    {
+      "name": "yuushya-roads",
+      "example": "方块小镇与末日装饰.mcs",
+      "requires": [
+        "yuushya:asphalt"
+      ],
+      "title": "方块小镇道路练习"
+    },
+    {
+      "name": "yuushya-facades",
+      "example": "方块小镇与末日装饰.mcs",
+      "requires": [
+        "yuushya:red_bricks"
+      ],
+      "architecture": true
+    },
+    {
+      "name": "bus-stop",
+      "example": "方块小镇与末日装饰.mcs",
+      "requires": [
+        "yuushya:asphalt",
+        "doomsday_decoration:cement"
+      ]
+    }
+  ],
+  "roadLessons": [
+    {
+      "name": "yuushya-roads",
+      "default": true,
+      "surfaceLabel": "沥青",
+      "asphalt": "yuushya:asphalt",
+      "stripe": "yuushya:white_concrete_top",
+      "arrow": "yuushya:road_marking_arrow_forward",
+      "fence": "yuushya:road_fence",
+      "center": "minecraft:yellow_concrete",
+      "sidewalk": [
+        "minecraft:smooth_stone",
+        "doomsday_decoration:cement"
+      ],
+      "position": "pos",
+      "facing": "facing"
+    }
+  ]
+}

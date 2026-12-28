@@ -1,3 +1,4 @@
+import {adapterSummary} from '../world/adapters.cjs'
 import {randomUUID} from 'node:crypto'
 import {openWorld,type World} from '../world/index.cjs'
 import {fresh,uid,touches,dims,projectFormat,type Project,type Bounds} from '../src/model'
@@ -251,7 +252,7 @@ export async function createSession(opts:Options){
  async function dispatch(name:string,a:Args,signal:AbortSignal):Promise<object>{
   const ctx={project,world,signal,input:disk.input,output:disk.output}
   switch(name){
-   case 'studio_status':return status()
+   case 'studio_status':return {...status(),adapters:adapterSummary()}
    case 'list_styles':return stylePage(project,a)
    case 'read_map':return nearby(a)
    case 'edit_selection':{

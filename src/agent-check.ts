@@ -1,4 +1,5 @@
 import type {Project,Bounds,CatalogData} from './model'
+import {adapterList} from '../world/adapters.cjs'
 import type {trial} from './agent-plan'
 import {clearDesignBounds,designSnapshot,withOverlapWarnings} from './agent-snapshot'
 
@@ -20,7 +21,7 @@ export function resetDesignCheck(){
  clearDesignBounds()
 }
 
-export async function checkDesign(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson:boolean,signal?:AbortSignal):Promise<Report>{
+export async function checkDesign(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson:boolean|string,signal?:AbortSignal):Promise<Report>{
  signal?.throwIfAborted()
  if(running)throw Error('另一个提案正在试算，请稍后重试')
  clearTimeout(idle)
@@ -43,7 +44,7 @@ export async function checkDesign(text:string,p:Project,area:Bounds|undefined,ma
   }
   task.signal.addEventListener('abort',()=>finish(task.signal.reason),{once:true})
   signal?.addEventListener('abort',cancel,{once:true})
-  designSnapshot(text,p,materials,lesson,task.signal).then(({project,materials:labels,edits})=>{
+  designSnapshot(text,p,materials,!!lesson,task.signal).then(({project,materials:labels,edits})=>{
    if(task.signal.aborted)return
    const io=worker??=new Worker('agent-check-worker.js')
    const blocks=p.catalog?.blocks
@@ -56,7 +57,7 @@ export async function checkDesign(text:string,p:Project,area:Bounds|undefined,ma
      .then(report=>finish(null,report),err=>finish(err))
    }
    io.onerror=()=>finish(Error('试算线程异常，请重新尝试'))
-   io.postMessage({text,project,area,materials:labels,lesson,reuse})
+   io.postMessage({text,project,area,materials:labels,lesson,reuse,adapters:lesson?adapterList():undefined})
    registry=blocks?new WeakRef(blocks):undefined
   }).catch(err=>finish(err))
  })

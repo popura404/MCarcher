@@ -2,6 +2,7 @@ import * as T from 'three'
 import {invoke} from './api'
 import {biomeColor} from './terrain/tint'
 import {colorForBlock} from '../world/colors.cjs'
+import {previewHint} from '../world/adapters.cjs'
 type Vector=[number,number,number]
 type Face={texture:string;uv?:[number,number,number,number];rotation?:number;tintindex?:number}
 type Part={x:number;y:number;uvlock:boolean;elements:{from:Vector;to:Vector;rotation?:{axis:'x'|'y'|'z',angle:number,origin:Vector,rescale?:boolean};faces:Record<string,Face>}[]}
@@ -77,15 +78,9 @@ export function batches(parts:Part[]){
  }
  return out
 }
-// Older JAR-only catalogs guessed an extra lower layer for a bare quarter
-// slab. Never override explicit properties or a resolved Forge state.
+// Only JAR preview hints are repairable. Keep explicit states intact.
 export function previewState(state:string,hints:Record<string,string>){
- if(state.includes('['))return state
- const hint=hints[state]
- if(state.startsWith('yuushya:half_slab_')&&hint===state+'[other=bottom,type=bottom]'){
-  return state+'[other=none,type=bottom]'
- }
- return hint||state
+ return state.includes('[')?state:previewHint(state,hints[state])
 }
 // Only the picker may retry an obsolete JAR hint. Never replace an explicit
 // or registered state, or the intentionally blank half of a placed object.

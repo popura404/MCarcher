@@ -1,5 +1,6 @@
 'use strict'
-const {parentPort} = require('node:worker_threads')
+const {parentPort,workerData} = require('node:worker_threads')
+if(workerData?.adapters)require('../world/adapters.cjs').installAdapters(workerData.adapters)
 const {openWorld} = require('../world/index.cjs')
 let current,currentPath,serial=0,changingChunks=false
 let activeCopy,inspection

@@ -1,9 +1,34 @@
 import type {Bounds,Point,Project,Item} from './model'
 import type {BlockInfo} from './registry'
+import {adapterList} from '../world/adapters.cjs'
+import {materialKeywords} from './material-search'
+import suggestions from '../adapters/suggestions.json'
 
 const safeId=(s:string)=>s.length<=128&&/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(s)
 const builtins='air stone stone_bricks bricks smooth_stone smooth_sandstone smooth_quartz polished_andesite white_concrete light_gray_concrete gray_concrete black_concrete yellow_concrete orange_concrete cyan_concrete oak_planks oak_log glass light_blue_stained_glass iron_bars sea_lantern lantern dirt grass_block water'.split(' ').map(v=>'minecraft:'+v)
-const roadOrBuilding=/(?:^|[:_])(?:asphalt|cement|pavement|road|trafficcone|bus_stop|streetlamp|lamp_post|brick|glass|planks|beam|pillar|roof|tile|concrete|bike|chair|bench|wall)(?:$|[_0-9])/
+const commonParts=suggestions.common.filter(s=>/^[a-z0-9_]+$/.test(s))
+const roadOrBuilding=new RegExp('(?:^|[:_])(?:'+commonParts.join('|')+')(?:$|[_0-9])')
+
+// Match only whole paths or underscore-delimited families. Prefix lookup
+// does not scan every adapter or evaluate user-supplied regular expressions
+// once per block in a large catalog.
+function requestedPaths(query:string){
+ const paths=new Set<string>()
+ function add(terms:Record<string,string[]>,scope:string){
+  for(const [word,parts] of Object.entries(terms)){
+   if(query.includes(word.toLowerCase()))for(const part of parts)paths.add(scope+part)
+  }
+ }
+ add(suggestions.terms,'')
+ for(const pack of adapterList())if(pack.suggestions)add(pack.suggestions,pack.namespace+':')
+ return (id:string,local:string)=>{
+  if(!paths.size)return false
+  for(let end=local.length;end>0;end=local.lastIndexOf('_',end-1)){
+   if(paths.has(local.slice(0,end))||paths.has(id.slice(0,id.length-local.length+end)))return true
+  }
+  return false
+ }
+}
 function selectedStates(o?:Item){
  if(!o)return []
  if(o.kind==='road')return [o.material,o.markingMaterial,o.sidewalkMaterial,o.lampMaterial,o.poleMaterial,o.plinthMaterial]
@@ -20,7 +45,7 @@ export function materialContext(p:Project,materials:Record<string,string>,select
  const includes=(s:string)=>s.length>=2&&query.includes(s.toLowerCase())
  const registry=new Map<string,BlockInfo>(p.catalog?.blocks.map(b=>[b.id,b]))
  const ranked:{id:string,score:number}[]=[]
- const requested=[['沥青','asphalt'],['锥桶','trafficcone'],['路锥','trafficcone'],['水泥','cement'],['护栏','road_fence'],['站牌','bus_stop'],['公交站','bus_stop'],['路灯','road_light'],['街灯','streetlamp'],['单车','bicycle'],['长椅','bench']].filter(([word])=>query.includes(word))
+ const requested=requestedPaths(query)
  for(const [id,name] of Object.entries(materials)){
   if(!safeId(id))continue
   const meta=registry.get(id)
@@ -28,8 +53,8 @@ export function materialContext(p:Project,materials:Record<string,string>,select
   if(meta?.blockEntity||registry.size&&!meta&&!vanilla)continue
   const local=id.slice(id.indexOf(':')+1)
   const literal=direct.has(id)
-  const match=includes(name)||includes(local)||p.catalog?.terms?.[id]?.some(includes)
-  const alias=requested.some(([,part])=>local===part||local.startsWith(part+'_'))
+  const match=includes(name)||includes(local)||p.catalog?.terms?.[id]?.some(includes)||materialKeywords(id).some(includes)
+  const alias=requested(id,local)
   const common=builtins.includes(id)
   const score=literal?100:match?85:alias?78:used.has(id)?76:common?70:!vanilla&&roadOrBuilding.test(id)?(local.length<14?35:24):0
   ranked.push({id,score})

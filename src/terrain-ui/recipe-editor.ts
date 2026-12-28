@@ -1,6 +1,7 @@
 import {escapeHtml as esc,errorText} from '../api'
 import type {Project} from '../model'
 import {inspectModel} from '../model-view'
+import {materialIndex,namespaceTitle,propertyOptions} from '../material-search'
 import {blockIndex} from '../registry'
 import {badge,check,field,icon,input,materials,select} from '../ui'
 import {materialResolver} from '../terrain/properties'
@@ -116,12 +117,14 @@ function directory(project:Project,sample?:string){
  const blocks=new Map(blockIndex())
  for(const [id,b] of blockIndex(project.catalog?.blocks))blocks.set(id,b)
  const names=new Set([...blocks.keys(),...Object.keys(project.catalog?.names??{})])
- const spaces:Record<string,string>={'':'全部来源'}
+ const index=materialIndex()
+ const spaces:Record<string,string>=Object.create(null)
+ spaces['']='全部来源'
  const list=[...names].map(id=>{
   const b=blocks.get(id),name=project.catalog?.names?.[id]??materials[id]??b?.name??nameOf(id)
   const space=id.split(':')[0]
-  spaces[space]=space==='minecraft'?'原版 1.20.1':space
-  const search=[id,name,space==='minecraft'?'原版':'模组',...(project.catalog?.terms?.[id]??[])].join(' ').toLowerCase()
+  spaces[space]=space==='minecraft'?'原版 1.20.1':namespaceTitle(space)
+  const search=index.text(id,name,project.catalog?.terms?.[id])+(space==='minecraft'?'':' 模组')
   return {id,name,search,space,state:b?.defaultState??id}
  })
  const html='<div class="reBrowser"><div class="reRow"><h3>方块目录</h3>'+
@@ -144,7 +147,7 @@ function directory(project:Project,sample?:string){
   function draw(reset=true){
    if(reset)page=0
    const space=get('namespace').value,keywords=get('search').value.toLowerCase().trim().split(/\s+/)
-   const found=list.filter(b=>(!space||space===b.space)&&keywords.every(k=>b.search.includes(k)))
+   const found=list.filter(b=>(!space||space===b.space)&&index.matches(b.space,b.search,keywords))
    const pages=Math.max(1,Math.ceil(found.length/perPage))
    page=Math.max(0,Math.min(page,pages-1))
    const shown=found.slice(page*perPage,(page+1)*perPage)
@@ -166,8 +169,10 @@ function directory(project:Project,sample?:string){
     const block=blocks.get(m.id),fields=m.state.split('[')[1]
     const values=Object.fromEntries(fields?fields.slice(0,-1).split(',').map(s=>s.split('=')):[])
     if(!typing)get('blockState').value=m.state
-    props.innerHTML=Object.entries(block?.properties??{}).map(([k,allowed])=>field(properties[k]??k,
-     select('prop.'+k,values[k],Object.fromEntries(allowed.map(v=>[v,terms[v]?terms[v]+' · '+v:v]))))).join('')
+    props.innerHTML=Object.entries(block?.properties??{}).map(([k,allowed])=>{
+     const {title,options}=propertyOptions(m.id,k,allowed,properties,terms)
+     return field(title,select('prop.'+k,values[k],options))
+    }).join('')
     const statuses:[string,boolean|undefined][]=[
      ['绘制',m.paintable],['承重',m.support],['可替换',m.replaceable],['可通行',m.walkThrough],
      ['重力',m.gravity],['流体',m.fluid],['依附',m.attached],['方块实体',m.blockEntity]]

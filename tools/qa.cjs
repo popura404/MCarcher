@@ -22,11 +22,12 @@ async function main(){
   assert(fs.existsSync(path.join(process.env.STUDIO_STRESS,'level.dat')),'STUDIO_STRESS must point to a generated sparse test world')
  }
  const errors=[]
+ const adapterTest=process.argv.includes('--adapters')?require('./adapter-qa.cjs').prepare(output):undefined
  const a=await _electron.launch({
   executablePath:electronPath,
   args:[...(packaged?[]:[desktop]),'--user-data-dir='+path.join(output,'profile'),'--no-first-run','--disable-background-timer-throttling',
    ...(packaged&&mode?[path.join(packageDir,'示例','v0.6-eastbank.mcs')]:[])],
-  env:{...process.env,STUDIO_TEST_HOME:path.join(output,'profile'),STUDIO_EXAMPLES:examples},
+  env:{...process.env,STUDIO_TEST_HOME:path.join(output,'profile'),STUDIO_EXAMPLES:examples,...adapterTest?.env},
   timeout:30000
  })
  try{
@@ -70,6 +71,7 @@ async function main(){
   await shot('first')
   await settle();await shot('home')
   console.log('renderer',await loc('footer').innerText())
+  if(adapterTest)return await adapterTest.run({page,loc,action,choose,shot,force,errors,settle})
   if(mode){
    if(packaged)assert.equal(await loc('#name').textContent(),'东港一厂 · 河畔生活区')
    assert.deepEqual(errors,[]);return
@@ -574,7 +576,7 @@ async function street({page,loc,shot,settle,choose,action,set,errors,force}){
  const example=process.argv.includes('--example')
  const f=example?path.join(examples,'方块小镇与末日装饰.mcs'):path.join(output,'街区试装.mcs')
  assert(fs.existsSync(f))
- if(example){await action('file');await loc('#menu [data-do=street]').click()}
+ if(example){await action('file');await loc('#menu [data-do^="scene:"]').click()}
  else{await choose(f);await action('file');await loc('#menu [data-do=project]').click()}
  await page.waitForFunction(()=>document.title.includes('方块小镇'))
  await settle()
@@ -722,7 +724,11 @@ async function details({nav,page,action,loc,click,drag,choose,type,shot,get,set,
 }
 
 async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
- const sk=name=>loc('[data-skill="'+name+'"]').click()
+ const expand=async()=>{if(await page.locator('.skMore:not([open])').count())await loc('.skMore>summary').click()}
+ const sk=async name=>{
+  if(['practice','audit','preview'].includes(name))await expand()
+  return loc('[data-skill="'+name+'"]').click()
+ }
  const done=()=>loc('dialog').waitFor({state:'hidden'})
  const check=async()=>{
   await action('skills');await sk('audit')
@@ -744,12 +750,15 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
  await sk('back')
  await loc('[data-field=skillFilter]').selectOption('preset')
  assert.equal(await page.locator('[data-doc]').count(),16)
+ assert.equal(await loc('.skMore').evaluate(el=>el.open),false)
+ assert.ok(await loc('.skAccess').isVisible())
  for(const name of ['facade-depth','china-millennium']){
   await loc('[data-doc='+name+']').click()
   for(const key of ['skillMCP','skillActive'])assert.equal(await loc('[data-field='+key+']').isChecked(),false)
   const picker=page.locator('[data-field=skillVariant]')
   if(name==='facade-depth')assert.equal(await picker.count(),0)
   else{
+   await expand()
    assert.equal(await picker.inputValue(),'')
    const options=await picker.locator('option').evaluateAll(rows=>rows.map(row=>row.value))
    assert.equal(options.length,17)

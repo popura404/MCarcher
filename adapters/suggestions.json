@@ -1,0 +1,20 @@
+{
+  "terms": {
+    "沥青": ["asphalt"],
+    "锥桶": ["trafficcone"],
+    "路锥": ["trafficcone"],
+    "水泥": ["cement"],
+    "护栏": ["road_fence"],
+    "站牌": ["bus_stop"],
+    "公交站": ["bus_stop"],
+    "路灯": ["road_light"],
+    "街灯": ["streetlamp"],
+    "单车": ["bicycle"],
+    "长椅": ["bench"]
+  },
+  "common": [
+    "asphalt", "cement", "pavement", "road", "trafficcone", "bus_stop",
+    "streetlamp", "lamp_post", "brick", "glass", "planks", "beam",
+    "pillar", "roof", "tile", "concrete", "bike", "chair", "bench", "wall"
+  ]
+}

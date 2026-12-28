@@ -1,20 +1,23 @@
 import {bounds,design,touches,type Item,type Road,type Bounds} from './model'
 import {isAir} from '../engine/states.ts'
+import {roadLesson,type RoadLesson} from '../world/adapters.cjs'
 
 type Step = {pass:boolean,title:string,detail:string}
 type Segment = {road:Road,left:number,right:number,y:number,z:number}
-const asphalt='yuushya:asphalt', stripe='yuushya:white_concrete_top'
-const arrow='yuushya:road_marking_arrow_forward', fence='yuushya:road_fence'
 const id=(s:string)=>s.split('[',1)[0]
-const facing=(s:string)=>/(?:\[|,)facing=([a-z]+)[,\]]/.exec(s)?.[1]
-const sidewalk=(s:string)=>s==='minecraft:smooth_stone'||s==='doomsday_decoration:cement'
+function property(state:string,key:string){
+  const at=state.indexOf('[')
+  if(at<0)return
+  const prefix=key+'='
+  return state.slice(at+1,-1).split(',').find(p=>p.startsWith(prefix))?.slice(prefix.length)
+}
 const stop=(detail:string):Step[]=>[{pass:false,title:'草稿校验 · 确定路段',detail}]
 const tooMuch='草稿对象或路点过多，请缩小校验范围。'
 const maxSpan=192
 
 // Find an uninterrupted level run. Intermediate nodes on the same line and
 // reversed drawing order do not change which half of the road faces north.
-function target(items:Item[],selected:string):Segment|string {
+function target(items:Item[],selected:string,{asphalt,stripe,arrow,fence}:RoadLesson):Segment|string {
   if(items.length>8192)return tooMuch
   const active=items.find(o=>o.id===selected&&o.kind==='road')
   if(active?.hidden)return '选中的道路已隐藏，请先显示这条路。'
@@ -59,7 +62,12 @@ function target(items:Item[],selected:string):Segment|string {
 
 // Only the visible draft can contribute. Unknown air above an untouched
 // draft cell does not establish that an existing save has real clearance.
-function inspect(items:Item[],s:Segment):Step[] {
+function inspect(items:Item[],s:Segment,rule:RoadLesson):Step[] {
+  const {asphalt,stripe,arrow,fence,center,position,surfaceLabel}=rule
+  const sidewalk=(block:string)=>rule.sidewalk.includes(block)
+  const facing=(state:string)=>property(state,rule.facing)
+  const direction=(key:'north'|'south'|'east'|'west')=>rule.directions?.[key]??key
+  const curb=rule.sidewalk.join(' 或 ')
   const {road,left,right,y,z}=s
   // One extra column at either end gives the fence connection check both neighbours.
   const clip={minX:left-1,maxX:right+1,minZ:z-6,maxZ:z+6,minY:y,maxY:y+2}
@@ -85,7 +93,7 @@ function inspect(items:Item[],s:Segment):Step[] {
       const clear=isAir(at(x,dz,1))&&isAir(at(x,dz,2))
       if(d<=3){
         if(under===stripe&&d%2===1)lines++
-        else if(under!==asphalt&&!(dz===0&&under==='minecraft:yellow_concrete'))lane=false
+        else if(under!==asphalt&&!(dz===0&&under===center))lane=false
       }else if(d<=5){
         if(!sidewalk(under))edges=false
         if(d===5&&!clear)walkway=false
@@ -94,19 +102,20 @@ function inspect(items:Item[],s:Segment):Step[] {
         const state=at(x,dz,dy),block=id(state)
         if(block===arrow){
           if(d!==2||dy!==1)arrowError='箭头应在路面上方一格，距中心线两格。'
-          else if(under!==asphalt)arrowError='箭头下方缺少沥青支撑，请补回路面或移开箭头。'
-          else if(facing(state)!==(dz<0?'west':'east'))arrowError='请将北半幅箭头朝西，南半幅箭头朝东。'
+          else if(under!==asphalt)arrowError='箭头下方缺少路面支撑，请补回 '+asphalt+' 或移开箭头。'
+          else if(facing(state)!==direction(dz<0?'west':'east'))arrowError='请将北半幅箭头朝西，南半幅箭头朝东。'
           else arrows|=dz<0?1:2
         }else if(block===fence){
           if(d!==4||dy!==1)railError='护栏应放在内侧路缘上方一格，距中心线四格。'
-          else if(!sidewalk(under))railError='护栏应落在平滑石或末日装饰水泥铺成的路缘上。'
-          else if(facing(state)!==(dz<0?'south':'north'))railError='北侧护栏应朝南，南侧护栏应朝北。'
+          else if(!sidewalk(under))railError='护栏应落在路缘上。可用 '+curb+'。'
+          else if(facing(state)!==direction(dz<0?'south':'north'))railError='北侧护栏应朝南，南侧护栏应朝北。'
           else{
             rails|=dz<0?1:2
             const prev=id(at(x-1,dz,1))===fence,next=id(at(x+1,dz,1))===fence
-            const expected=prev&&next?'middle':!prev&&!next?'none':prev===(dz<0)?'left':'right'
-            const pos=/(?:\[|,)pos=([a-z]+)[,\]]/.exec(state)?.[1]??'none'
-            if(pos!==expected&&!jointError)jointError=(dz<0?'北':'南')+'侧 X='+x+' 的护栏连接应设为 pos='+expected+'。'
+            const joint=prev&&next?'middle':!prev&&!next?'none':prev===(dz<0)?'left':'right'
+            const expected=rule.joins?.[joint]??joint
+            const pos=property(state,position)??rule.joins?.none??'none'
+            if(pos!==expected&&!jointError)jointError=(dz<0?'北':'南')+'侧 X='+x+' 的护栏连接应设为 '+position+'='+expected+'。'
           }
         }
       }
@@ -117,7 +126,7 @@ function inspect(items:Item[],s:Segment):Step[] {
       if(lines!==4)pattern=false
       for(let k=-5;k<=5;k++){
         const floor=id(at(x,k)),d=Math.abs(k)
-        if(d<=3&&d%2===0&&floor!==asphalt&&!(d===0&&floor==='minecraft:yellow_concrete'))pattern=false
+        if(d<=3&&d%2===0&&floor!==asphalt&&!(d===0&&floor===center))pattern=false
         if((d>=4&&!sidewalk(floor))||!isAir(at(x,k,1))||!isAir(at(x,k,2)))open=false
       }
     }else if(run){
@@ -127,14 +136,14 @@ function inspect(items:Item[],s:Segment):Step[] {
   }
   if(run&&run!==3)pattern=false
   return [
-    {pass:lane,title:'草稿 · 沥青车道',detail:lane?'路面 Y='+y+'，中心 Z='+z+'，检查 X='+left+' 至 '+right+'。':
-      '车道用 yuushya:asphalt 铺满，中心可用黄色混凝土标线。'},
-    {pass:edges&&walkway,title:'横截面与路缘',detail:!edges?'车道宽 7 格，两侧各铺 2 格平滑石或末日装饰水泥。':
+    {pass:lane,title:'草稿 · '+(surfaceLabel??'')+'车道',detail:lane?'路面 Y='+y+'，中心 Z='+z+'，检查 X='+left+' 至 '+right+'。':
+      '车道用 '+asphalt+' 铺满，中心可用 '+center+' 标线。'},
+    {pass:edges&&walkway,title:'横截面与路缘',detail:!edges?'车道宽 7 格，两侧各铺 2 格路缘。可用 '+curb+'。':
       walkway?'全宽 11 格，两侧都保留外侧通行带。':'清理人行道最外侧一格，留出两格净空。'},
-    {pass:arrows===3&&!arrowError,title:'两支导向箭头',detail:arrowError||(arrows===3?'两侧箭头方向正确，下方都有沥青。':
+    {pass:arrows===3&&!arrowError,title:'两支导向箭头',detail:arrowError||(arrows===3?'两侧箭头方向正确，下方都有路面支撑。':
       '在 Y='+(y+1)+' 放箭头，Z='+(z-2)+' 朝西，Z='+(z+2)+' 朝东。')},
     {pass:crossing&&pattern&&open,title:'人行横道与开口',detail:!crossing||!pattern?
-      '在路面层用白色标线铺 4 道横纹，每道沿 X 连续 3 格，沿 Z 隔一格。':
+      '在路面层用 '+stripe+' 铺 4 道横纹，每道沿 X 连续 3 格，沿 Z 隔一格。':
       open?'过街线连接两侧人行道，通道上方两格畅通。':'过街口两侧要有路缘，移开挡路的护栏和上方两格内的障碍。'},
     {pass:rails===3&&!railError&&!jointError,title:'两侧道路护栏',detail:railError||jointError||(rails===3?'护栏落在内侧路缘，朝向和连接正确。':
       '在 Y='+(y+1)+' 放护栏，Z='+(z-4)+' 朝南，Z='+(z+4)+' 朝北。')}
@@ -142,10 +151,12 @@ function inspect(items:Item[],s:Segment):Step[] {
 }
 
 /** A local exercise check only. Never reads chunks, edits items or certifies a save. */
-export function checkRoadLesson(items:Item[],selected=''):Step[] {
+export function checkRoadLesson(items:Item[],selected='',name?:string):Step[] {
   try{
-    const segment=target(items,selected)
-    return typeof segment==='string'?stop(segment):inspect(items,segment)
+    const rule=roadLesson(name)
+    if(!rule)return stop(name?'未找到该道路练习，请核对适配包中的练习编号。':'请先安装带有道路练习的适配包。')
+    const segment=target(items,selected,rule)
+    return typeof segment==='string'?stop(segment):inspect(items,segment,rule)
   }catch{
     return stop('无法生成这段草稿，请检查道路节点、方块状态和重叠的投影。')
   }

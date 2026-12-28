@@ -24,7 +24,8 @@ function guide(withForge){
   '方域 MCarcher '+pkg.version+'　适用 Minecraft Java 1.20.1','',
   '解压后双击 MCarcher.exe 启动，移动时保留整个目录。无需安装 Minecraft 即可编辑工程。',
   '按 Ctrl+Shift+O 打开“示例”中的 .mcs 工程，按 Ctrl+Shift+S 另存副本后编辑。',
-  '“截图”收录编辑器实际运行画面，可对照设计前后、地表水深与住宅间距。','',
+  '“截图”收录编辑器实际运行画面，可对照设计前后、地表水深与住宅间距。',
+  '模组适配包使用 *.adapter.json，放入 resources/app/adapters 后重启编辑器与独立 MCP。','',
   '一　南汀机厂 · 从空地规划滨河城区',
   'v0.9-city.mcs 是自动方案。v0.9-city-sparse.mcs 保留西侧与仓库，东侧住宅由 10 栋减为 7 栋。',
   '从头试算时打开 v0.9-city-site.mcs，进入“规划街区”。',
@@ -98,6 +99,7 @@ async function distribution(requireForge=false){
  await group('desktop',/^(agent|main|preload|project-file|io-worker)\.cjs$/)
  await group('mcp',/^[a-z-]+\.cjs$/)
  await group('world',/^(?!benchmark)[a-z-]+\.cjs$|^SessionLock\.java$/)
+ await group('adapters',/\.adapter\.json$|^(suggestions|profile)\.json$/)
  await group('data',/^(blocks|biomes)-1\.20\.1\.json$/)
  await group('dist',/^(index\.html|session\.cjs|app\.js|[a-z-]+-worker\.js|[a-z-]+\.css)$/)
  await group('dist/terrain-ui',/^recipe\.css$/)

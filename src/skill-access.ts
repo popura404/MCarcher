@@ -1,4 +1,5 @@
 import {categoryLabel,modLabel,skillHeading,templateText,utf16Boundary,type SkillDoc} from './skills'
+import {getAdapter} from '../world/adapters.cjs'
 
 // Persist only explicit opt-ins for packaged presets. Imported text is never
 // shared automatically, even if it has the same name as a previous preset.
@@ -23,7 +24,8 @@ export function matchesSkill(d:SkillDoc,query:string,category:string,mod:string)
   if(scope?d.scope!==scope:!d.mods.includes(mod.startsWith('=')?mod.slice(1):mod))return false
  }
  if(!query.trim())return true
- const search=norm([d.title,d.name,d.description,categoryLabel(d.category),modLabel(d),d.mods.includes('yuushya')?'像素小镇 Yuushya':'',...d.ids,...d.mods].join(' '))
+ const aliases=d.mods.flatMap(id=>getAdapter(id)?.aliases??[])
+ const search=norm([d.title,d.name,d.description,categoryLabel(d.category),modLabel(d),...aliases,...d.ids,...d.mods].join(' '))
  return norm(query).split(/\s+/).every(s=>search.includes(s))
 }
 const variantInfo=(d:SkillDoc)=>d.variants?{variants:Object.keys(d.variants)}:{}

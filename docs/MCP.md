@@ -466,6 +466,8 @@
 
 ## 技能与材料
 
+独立 MCP 与桌面协作端都在 `studio_status` 返回 `adapters.namespaces` 和 `adapters.warnings`。前者列出已加载规则的命名空间，后者为提示数量。安装[模组适配包](模组适配包.md)后重启服务即可使用中文别名搜索。先用 `search_blocks` 查找候选，再用 `registeredOnly: true` 核对目标实例。已加载规则的命名空间可能尚无任何注册方块。适配包不会自动分享技能，也不会增加写入权限。
+
 独立服务内置 16 份技能，默认启用 13 份。下列三份建筑预设默认关闭。`--skills facade-depth,china-millennium,china-districts` 仅启用这三份预设。该选项替换默认列表，同时启用的其他技能需在同一列表中指定。
 
 | 预设 | 分类 | 适用场景 |

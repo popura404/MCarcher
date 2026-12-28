@@ -1,5 +1,6 @@
 import {$,escapeHtml as esc} from '../api'
 import type {Project} from '../model'
+import {materialIndex} from '../material-search'
 import {blockIndex} from '../registry'
 import {readStyleDraft} from '../styles/data'
 import type {StyleDraft,StyleKind} from '../styles/types'
@@ -50,7 +51,7 @@ export const materialBrowser=`<div class="stylePickHead"><b id="stylePickLabel">
  * the block picker. A partial state can also be typed directly in any slot. */
 export function bindEditor(project:Project){
  const fields=$('styleEditFields'),list=$('styleChoices'),search=$<HTMLInputElement>('stylePickSearch')
- const registry=blockIndex(project.catalog?.blocks),base=blockIndex()
+ const registry=blockIndex(project.catalog?.blocks),base=blockIndex(),index=materialIndex()
  const names=new Map(Object.entries({...buildingFields,...roadFields}))
  const entries=Object.keys(materials).filter(id=>{
   const block=registry.get(id)??base.get(id)
@@ -78,8 +79,8 @@ export function bindEditor(project:Project){
   const q=search.value.toLowerCase().trim().split(/\s+/)
   const visible:string[]=[]
   for(const id of entries){
-   const text=(id+' '+materials[id]+' '+(project.catalog?.terms?.[id]??[]).join(' ')).toLowerCase()
-   if(q.every(term=>text.includes(term)))visible.push(id)
+   const text=index.text(id,materials[id],project.catalog?.terms?.[id])
+   if(index.matches(id.split(':')[0],text,q))visible.push(id)
    if(visible.length>72)break
   }
   $('stylePickInfo').textContent=visible.length>72?'显示前 72 种，请搜索缩小范围。':'匹配 '+visible.length+' 种材质'

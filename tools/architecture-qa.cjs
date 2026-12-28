@@ -4,7 +4,10 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  const press=async k=>loc('dialog [data-arch="'+k+'"]').click()
  const field=k=>loc('dialog [data-field="'+k+'"]')
  const pick=async(k,v)=>field(k).selectOption(v)
- const skill=k=>loc('[data-skill="'+k+'"]').click()
+ const skill=async k=>{
+  if(await page.locator('.skMore:not([open])').count())await loc('.skMore>summary').click()
+  await loc('[data-skill="'+k+'"]').click()
+ }
  const close=async()=>loc('dialog').waitFor({state:'hidden'})
  const ready=async()=>{
   await loc('#archStudio[aria-busy=false]').waitFor()

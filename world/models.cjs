@@ -7,7 +7,8 @@ const path = require('node:path');
 const {openRead, fail} = require('./read.cjs');
 const {centralDir, readJson, readRaw} = require('./jar.cjs');
 const {crc32} = require('./crc.cjs');
-const {hasQuarterSlabVariant, placeholder} = require('./mods.cjs');
+const {placeholder} = require('./mods.cjs');
+const {variantDefaults} = require('./adapters.cjs');
 const {propertyPair} = require('./state-properties.cjs');
 
 const MiB = 1024 * 1024;
@@ -16,6 +17,7 @@ const MAX_RESOURCES = 32 * MiB;
 const MAX_VANILLA_BYTES = 2 * MiB;
 const MAX_PARTS = 64, MAX_ELEMENTS = 2048, MAX_TEXTURES = 48;
 const directions = ['down', 'up', 'north', 'east', 'south', 'west'];
+const guessedVariant = '方块属性不完整，按一个相容的变体预览。';
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const vector = (v, n) => Array.isArray(v) && v.length === n &&
   v.every(c => Number.isFinite(c) && Math.abs(c) <= 4096);
@@ -84,8 +86,8 @@ function pixels(bytes) {
   throw new ModelError(bad);
 }
 
-// A few exported models (including Yuushya 2.2 wires) end in one redundant
-// closing brace. Accept only that precise defect, never arbitrary suffixes,
+// Some exported models end in one redundant closing brace.
+// Accept only that precise defect, never arbitrary suffixes,
 // executable expressions, incomplete JSON, or damaged ZIP entries.
 async function readModel(handle,entry,at) {
   const raw = await readRaw(handle,entry,at);
@@ -402,8 +404,13 @@ class ModelRepository {
       const {id,props} = parseState(value);
       const state = await resource('blockstates',id);
       check(state,'未找到方块状态资源，请加载包含此模型的模组。');
-      if (!props.has('other') && hasQuarterSlabVariant(id,state.variants,props.get('type'))) {
-        props.set('other','none');
+      const hint = variantDefaults(id, props, state.variants);
+      if (hint) for (const [k,v] of Object.entries(hint)) {
+        if (props.has(k)) continue;
+        // An adapter may fill additional selectors. Keep the usual advisory
+        // when a standard property such as facing or type was still guessed.
+        if (defaults.has(k)) warn(guessedVariant);
+        props.set(k,v);
       }
       const result = await preview(state,props,resource,warn,id);
       if (Object.keys(frames).length) result.frames = frames;
@@ -486,7 +493,7 @@ function selectParts(state,props,warn,id) {
       }
       add(selected);
     }
-    if (guessed) warn('方块属性不完整，按一个相容的变体预览。');
+    if (guessed) warn(guessedVariant);
   }
   if (Array.isArray(state.multipart)) {
     check(state.multipart.length <= 4096);

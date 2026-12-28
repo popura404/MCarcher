@@ -14,7 +14,15 @@ app.commandLine.appendSwitch('media-cache-size','1048576')
 const syncFs=require('node:fs')
 const recovery=path.join(app.getPath('userData'),'recovery.mcs')
 const examples=path.resolve(process.env.STUDIO_EXAMPLES||path.join(__dirname,'..','workspace','示例'))
-const streetFile=path.join(examples,'方块小镇与末日装饰.mcs')
+const {adapterList,adapterWarnings}=require('../world/adapters.cjs')
+const adapters=adapterList()
+const scenes=new Map()
+for(const pack of adapters)for(const lesson of pack.lessons??[]){
+ const file=path.join(examples,lesson.example)
+ // Only allow configured, single-component names and real files in the example directory.
+ if(syncFs.lstatSync(file,{throwIfNoEntry:false})?.isFile())scenes.set(lesson.name,file)
+}
+const sampleNames=[...scenes.keys()]
 const districtFile=path.join(examples,'建筑设计练习.mcs')
 const initial=process.argv.slice(app.isPackaged?1:2).find(f=>!f.startsWith('-')&&/\.mcs$/i.test(f))
 let launchFile=initial?path.resolve(process.env.INIT_CWD||process.cwd(),initial):undefined
@@ -24,7 +32,7 @@ function rpc(op,input){
  const group=['sources','model','modelIndex','scan','height'].includes(op)?'assets':'world'
  let lane=workers.get(group)
  if(!lane){
-  const io=new Worker(path.join(__dirname,'io-worker.cjs'))
+  const io=new Worker(path.join(__dirname,'io-worker.cjs'),{workerData:{adapters}})
   const calls=new Map()
   workers.set(group,lane={io,calls})
   io.on('message',({id,error,data})=>{
@@ -168,7 +176,7 @@ const api={
   if(file)return write(file,Buffer.from(text))
  },
  async features(){
-  return {example:syncFs.existsSync(streetFile),district:syncFs.existsSync(districtFile),startup:!!launchFile}
+  return {adapters,adapterWarnings:adapterWarnings(),sampleNames,district:syncFs.existsSync(districtFile),startup:!!launchFile}
  },
  async modelIndex(){return rpc('modelIndex')},
  async blockModel({state,compact}){
@@ -204,7 +212,7 @@ const api={
   const result=await rpc('open',{path:folder,dimension,expected})
   worlds.add(folder);activeWorld=folder;return result
  },
- async load({kind}){
+ async load({kind,scene}){
   const auto=kind==='recover'
   if(kind==='jar'||kind==='mods'){
    const file=await pick(kind,kind==='mods')
@@ -213,7 +221,8 @@ const api={
    sources.add(file)
    return data
   }
-  const launch=kind==='startup',demo=kind==='street'?streetFile:kind==='district'?districtFile:null
+  const launch=kind==='startup',demo=kind==='scene'?scenes.get(scene):kind==='district'?districtFile:null
+  if(kind==='scene'&&(!demo||!syncFs.lstatSync(demo,{throwIfNoEntry:false})?.isFile()))throw Error('找不到适配包的示例工程')
   if(demo&&!syncFs.existsSync(demo))throw Error('请从示例目录打开工程')
   const file=launch?launchFile:demo||(auto?recovery:await pick(kind))
   if(launch)launchFile=undefined

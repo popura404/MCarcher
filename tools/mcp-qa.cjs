@@ -107,7 +107,7 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   await offline()
   if(process.argv.includes('--example')){
    assert(hasStreet,'Set STUDIO_EXAMPLES to a folder containing 方块小镇与末日装饰.mcs')
-   await action('file');await loc('#menu [data-do=street]').click()
+   await action('file');await loc('#menu [data-do^="scene:"]').click()
   }
   else{
    await choose(await makeFixture(output))
@@ -189,7 +189,7 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   assert(!(first.markdown+rest.markdown).includes('道路断面'))
   const sourcePlan=await call('read_skill',{name:lessonName,part:'exercise',limit:12000})
   assert.equal(JSON.parse(sourcePlan.markdown).operations.length,3)
-  await call('read_skill',{name:'corner-shop'},/未分享.*技能与教程.*MCP/)
+  await call('read_skill',{name:'corner-shop'},/未分享.*AI 技能.*MCP/)
   // The per-session assistant selection never grants MCP access implicitly.
   const imported=path.join(output,'qa-shop.md')
   const source=fs.readFileSync(path.join(root,'skills','corner-shop','SKILL.md'),'utf8')
@@ -199,7 +199,7 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   await share().uncheck()
   const disabled=await call('list_skills')
   assert.deepEqual(disabled.skills,[])
-  assert.match(disabled.hint,/技能与教程.*MCP/)
+  assert.match(disabled.hint,/AI 技能.*MCP/)
   await call('validate_design',{revision:rev,exercise:lessonName,origin:{x:1,y:64,z:2}},/未分享/)
   await share().check()
   if(await page.locator('[data-doc="qa-shop"]').count()){

@@ -1,6 +1,8 @@
 import {proposal,describe,cleanName,summary} from './planner'
 import {bounds,touches,design,type Project,type Item,type Bounds,type Point} from './model'
 import {blockIndex,stateResolver} from './registry'
+import {materialIndex} from './material-search'
+import {previewHint} from '../world/adapters.cjs'
 import {canonicalState} from '../engine/states.ts'
 import type {Building} from '../engine/model.ts'
 import {exercise,type SkillDoc} from './skills'
@@ -99,10 +101,11 @@ function conciseNote(note:string){
 
 function stateHint(id:string,hint?:string){
  if(!hint||hint.split('[',1)[0]!==id)return null
- try{return canonicalState(hint)}catch{return null}
+ try{return canonicalState(previewHint(id,hint))}catch{return null}
 }
 export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
  const query=String(a.query||'').trim().toLowerCase().split(/\s+/)
+ const index=materialIndex(cleanName)
  const offset=a.offset??0,limit=a.limit??20,dict=blockIndex(p.catalog?.blocks)
  const result=[],hits=[]
  for(const [id,raw] of Object.entries(labels)){
@@ -111,10 +114,8 @@ export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
   if(a.namespace&&a.namespace!==ns)continue
   const b=dict.get(id)
   if(a.registeredOnly&&!b)continue
-  const title=ns==='yuushya'?'方块小镇 像素小镇':ns==='doomsday_decoration'?'末日装饰':ns==='minecraft'?'原版':''
-  const aliases=p.catalog?.terms?.[id]??[]
-  const text=(id+' '+title+' '+label+' '+aliases.map(cleanName).join(' ')).toLowerCase()
-  if(!query.every(w=>text.includes(w)))continue
+  const text=index.text(id,label,p.catalog?.terms?.[id])
+  if(!index.matches(ns,text,query))continue
   hits.push({id,label,b})
  }
  if(query.length===1)hits.sort((a,b)=>Number(b.id===query[0]||b.label===query[0])-Number(a.id===query[0]||a.label===query[0]))
@@ -129,7 +130,7 @@ export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
  return {total:hits.length,offset,matches:result,hasMore:offset+result.length<hits.length}
 }
 
-export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson=false){
+export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,lesson:boolean|string=false){
  return reviewPlan(proposal(text,p,area,materials),p,lesson)
 }
 export const MAX_TRIAL_WRITES=1_250_000
@@ -151,7 +152,7 @@ export function reviewMaterials(changed:Item[],p:Project,visit?:(x:number,y:numb
  })
  return {writes,states,problems}
 }
-export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson=false,nearby?:(box:Bounds)=>Item[]){
+export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson:boolean|string=false,nearby?:(box:Bounds)=>Item[]){
  const changed=changedItems(p.objects,plan.objects)
  const b=changed.map(bounds)
  const {writes,states,problems}=reviewMaterials(changed,p)
@@ -166,7 +167,7 @@ export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,lesson=fal
    if(warnings.size===10)break
   }
  }
- const checks=lesson?checkRoadLesson(plan.objects,changed.find(o=>o.kind==='road')?.id):undefined
+ const checks=lesson?checkRoadLesson(plan.objects,changed.find(o=>o.kind==='road')?.id,typeof lesson==='string'?lesson:undefined):undefined
  return {valid:problems.size===0,generatedWrites:writes,uniqueStates:states.size,operations:plan.notes.map(conciseNote),
  changed:changed.map(o=>({kind:o.kind,name:cleanName(o.name),bounds:bounds(o),...(o.kind==='building'?{audit:buildingSummary(o)}:{})})),
  warnings:[...warnings],issues:[...problems].slice(0,24),checks,

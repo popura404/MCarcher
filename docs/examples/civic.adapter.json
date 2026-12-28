@@ -1,0 +1,39 @@
+{
+  "format": "mcarcher-adapter-1",
+  "namespace": "civic",
+  "title": "市政设施",
+  "aliases": [
+    "城市路具"
+  ],
+  "keywords": {
+    "signal": [
+      "调度台",
+      "信号控制器"
+    ]
+  },
+  "suggestions": {
+    "导流带": [
+      "lane_guide"
+    ]
+  },
+  "variants": [
+    {
+      "prefix": "signal",
+      "defaults": {
+        "mode": "manual"
+      },
+      "repairHints": {
+        "mode=old": "mode=manual"
+      },
+      "properties": {
+        "mode": {
+          "label": "控制方式",
+          "values": {
+            "auto": "自动",
+            "manual": "手动"
+          }
+        }
+      }
+    }
+  ]
+}

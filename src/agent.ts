@@ -1,3 +1,4 @@
+import {adapterSummary} from '../world/adapters.cjs'
 import {invoke,escapeHtml as esc,$} from './api'
 import {modal,materials,dialog,btn,check,get,icon,select,toast,fail} from './ui'
 import {bounds,pt,center,type Project,type Bounds} from './model'
@@ -6,8 +7,7 @@ import {cleanName,proposal} from './planner'
 import {auditDistrict} from './district-audit'
 import {entryReview} from './district-plan'
 import {districtCandidate} from './district-candidate'
-import {SPOTLIGHT} from './skills'
-import {isPreset} from './skill-presets'
+import {isPreset,roadExercise} from './skill-presets'
 import {availableSkills,resetSharedSkills,sharingCounts} from './skill-ui'
 import {reviewProposal} from './proposal-ui'
 import {showNature} from './terrain-ui/panel'
@@ -43,7 +43,7 @@ const hints:Settings={
  config:'合并到 Codex 的 .codex/config.toml，再新开会话。',
  json:'合并到客户端的 MCP 配置，然后重新连接。'
 }
-const shareHint='请在「技能与教程」中为所需技能勾选「启用 MCP 分享」。'
+const shareHint='请在「AI 技能」中为所需技能勾选「启用 MCP 分享」。'
 const stale='工程或选区已变化，请重新调用 read_map 后再试'
 const button=(id:string,title:string,cls='',sym='')=>'<button type="button" data-bridge="'+esc(id)+'" class="'+cls+'">'+(sym?icon(sym):'')+esc(title)+'</button>'
 export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:string,label:string)=>void){
@@ -99,7 +99,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   const checkCurrent=()=>{signal.throwIfAborted();if(sid!==session||rev!==revision())throw Error(stale)}
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
-  if(name==='studio_status')return {connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
+  if(name==='studio_status')return {adapters:adapterSummary(),connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
    cityPlans:savedCities(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
    ground:p.ground,minY:world?.minY??-64,maxY:world?.maxY??319,center:q,view:v,selected:p.objects.some(o=>o.id===selected&&!o.hidden)?selected:null,area:area??null,visibleObjects:p.objects.reduce((n,o)=>n+Number(!o.hidden),0),librarySize:p.library.length,
    pending:current().map(receipt),instructions:'Use read_map for schema, check terrain and materials, validate_design then submit_design. The editor requires human review. No tools write saves.'}
@@ -126,7 +126,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   }
   if(name==='list_objects')return objectPage(p,a)
   if(name==='search_blocks')return findMaterials(p,materials,a)
-  if(name==='check_road_lesson')return {checks:checkRoadLesson(p.objects.filter(o=>!o.hidden),a.id??selected)}
+  if(name==='check_road_lesson')return {checks:checkRoadLesson(p.objects.filter(o=>!o.hidden),a.id??selected,a.lesson)}
   if(name==='read_surface'||name==='read_blocks'){
    if(p.world&&!world&&!(name==='read_blocks'&&a.layer==='design'))throw Error('当前工程未加载关联世界')
    const data=name==='read_surface'?await readAgentSurface(vp,a,signal):await readAgentBlocks(vp,a,signal)
@@ -243,7 +243,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
      if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
     }
     const source=docs.find(d=>d.name===a.exercise)
-    const lesson=source?.name===SPOTLIGHT&&isPreset(source)
+    const lesson=source&&roadExercise(source)?source.name:false
     const checked=inWorld(await checkDesign(text,p,area,materials,lesson,signal))
     checkCurrent()
     if(vp.project!==p||vp.original||isPreviewing())throw Error(stale)
@@ -261,7 +261,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     if(source){
      const stillShared=(await availableSkills()).includes(source)
      checkCurrent()
-     if(!stillShared)throw Error('这份技能已更改或未分享。请在「技能与教程」核对 MCP 设置后重试。')
+     if(!stillShared)throw Error('这份技能已更改或未分享。请在「AI 技能」核对 MCP 设置后重试。')
     }
     if(name==='validate_design')return report
     if(!report.valid)throw Error(report.issues.join('，'))

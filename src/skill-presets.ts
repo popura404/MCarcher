@@ -1,5 +1,6 @@
 import {parseSkill,type SkillDoc} from './skills'
 import {skillSources} from './skill-sources'
+import {lessonPack,lessonScene,roadLesson} from '../world/adapters.cjs'
 
 export const presets=Array.from(skillSources.values(),parseSkill)
 export const presetNames=new Set(presets.map(d=>d.name))
@@ -16,7 +17,14 @@ const cards=new Map(Object.entries({'':district.example!,...district.variants}).
  return [variant,{id,title,era,buildings:count('building.add'),roads:count('road.add')}]
 }))
 export const districtCard=(d:SkillDoc,variant='')=>d===district?cards.get(variant):undefined
-// Authored practice scenes are unrelated to user labels or installed mods.
-const scenes=new Set(['yuushya-roads','bus-stop','yuushya-facades','doomsday-interiors'])
-export const sampleScene=(d:SkillDoc)=>isPreset(d)&&scenes.has(d.name)
-export const architectureLesson=(d:SkillDoc)=>isPreset(d)&&['building-design','facade-design','facade-depth','china-millennium','china-districts','floor-design','interior-design','corner-shop','yuushya-facades','doomsday-interiors'].includes(d.name)
+// Local lessons require both the configured name and the author's mod
+// declaration. Copies cannot impersonate a bundled preset.
+function adapted(d:SkillDoc){
+ const owner=lessonPack(d.name)
+ return !!owner&&d.mods.includes(owner.namespace)&&(!presetNames.has(d.name)||isPreset(d))
+}
+export const sampleScene=(d:SkillDoc)=>adapted(d)&&!!lessonScene(d.name)
+export const roadExercise=(d:SkillDoc)=>adapted(d)&&!!roadLesson(d.name)
+const buildingLessons=new Set(['building-design','facade-design','facade-depth','china-millennium','china-districts','floor-design','interior-design','corner-shop'])
+export const architectureLesson=(d:SkillDoc)=>(isPreset(d)&&buildingLessons.has(d.name))||
+ (adapted(d)&&!!lessonScene(d.name)?.architecture)

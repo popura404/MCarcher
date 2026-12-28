@@ -1,8 +1,10 @@
 import {$,escapeHtml as esc,invoke,errorText} from './api'
+import {adapterWarnings,getAdapter} from '../world/adapters.cjs'
+import {blockIndex} from './registry'
 import {check,dialog,fail,icon,input,modal,select,field,pair} from './ui'
-import {parseSkill,blankSkill,referencedSkills,SPOTLIGHT,categories,categoryLabel,modLabel,modTitle,tagSkill,type SkillDoc} from './skills'
+import {parseSkill,blankSkill,referencedSkills,categories,categoryLabel,modLabel,modTitle,tagSkill,type SkillDoc} from './skills'
 import {lessonMarkup,streetPlan} from './skill-markup'
-import {architectureLesson,districtCard,isPreset,presets,presetNames,sampleScene} from './skill-presets'
+import {architectureLesson,districtCard,isPreset,presets,presetNames,sampleScene,roadExercise} from './skill-presets'
 import {labelFilter,matchesSkill,parseEnabled,refSize} from './skill-access'
 import type {Project} from './model'
 import type {City} from './districts/projects'
@@ -50,7 +52,7 @@ export function ensureSkills(){
 function button(action:string,label:string,ic='',cls=''){
  return '<button type="button" data-skill="'+action+'" class="'+cls+'">'+(ic?icon(ic):'')+esc(label)+'</button>'
 }
-type Actions={project:Project,selected:string,hasExample:boolean,practice:(d:SkillDoc,variant?:string)=>Promise<void>,openCity:(key:City)=>Promise<void>,preview:(d:SkillDoc,variant?:string)=>void,assistant:()=>void}
+type Actions={project:Project,selected:string,hasExample:boolean|((doc:SkillDoc)=>boolean),practice:(d:SkillDoc,variant?:string)=>Promise<void>,openCity:(key:City)=>Promise<void>,preview:(d:SkillDoc,variant?:string)=>void,assistant:()=>void}
 function templatePicker(doc:SkillDoc){
  if(!doc.variants||!doc.example)return ''
  const entries=Object.entries({'':doc.example,...doc.variants}).map(([id,text])=>{
@@ -88,6 +90,28 @@ async function save(list:SkillDoc[]){
  }finally{saving=false}
 }
 
+// References are hints from the document, not load requirements. Distinguish
+// spelling support from actual registrations in the current project.
+function materialSummary(doc:SkillDoc,project:Project){
+ const catalog=blockIndex(project.catalog?.blocks)
+ const rows=doc.ids.map(id=>{
+  const block=catalog.get(id)
+  const status=!block?'目录未收录':block.blockEntity?'含方块实体':'已收录'
+  return {id,status,ok:!!block&&!block.blockEntity}
+ })
+ const count=rows.filter(r=>r.ok).length
+ const tags=doc.mods.map(ns=>esc(ns)+' · '+(getAdapter(ns)?'已加载适配包':'通用规则'))
+ const warnings=adapterWarnings()
+ return '<section class="skInspect"><h4>当前工程</h4>'+
+  (tags.length?'<p>'+tags.join('　')+'</p>':'')+
+  (rows.length?'<details><summary>查看引用的方块 ID　'+count+' / '+rows.length+' 项在目录中且无方块实体</summary>'+
+   rows.sort((a,b)=>Number(a.ok)-Number(b.ok)).map(r=>'<div><code>'+esc(r.id)+'</code><span>'+r.status+'</span></div>').join('')+'</details>':
+   '<p>技能说明中未列出具体方块。</p>')+
+  '<small>分享后，AI 工具可以读取本技能。提交的设计仍需你在地图上复核。</small>'+
+  (warnings.length?'<details><summary>适配包提示 · '+warnings.length+'</summary>'+warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'</details>':'')+
+  '</section>'
+}
+
 export async function showSkills(actions:Actions){
  await ensureSkills()
  let query='',category='',mod='',filter=''
@@ -95,9 +119,11 @@ export async function showSkills(actions:Actions){
  function library(){
   const doc=docs.find(s=>s.name===current)??builtIn
   current=doc.name
-  const base=isPreset(doc),road=doc.name===SPOTLIGHT,canCheck=road||architectureLesson(doc)
+  const base=isPreset(doc),road=roadExercise(doc),canCheck=road||architectureLesson(doc)
   const sample=doc.example!==undefined,active=enabled.has(doc.name)
-  const practice=base&&sample&&(!sampleScene(doc)||actions.hasExample)
+  const practice=sample&&(sampleScene(doc)
+   ?(typeof actions.hasExample==='function'?actions.hasExample(doc):actions.hasExample)
+   :base&&doc.scope!=='modded')
   const facts=districtCard(doc)?
    '<div class="districtCities"><span>打开连片工程</span>'+
     button('all','八区全景','Map','bordered')+button('nineties','九十年代','','bordered')+
@@ -105,26 +131,29 @@ export async function showSkills(actions:Actions){
    '<div class="skFacts"><span>'+icon('Library')+esc(categoryLabel(doc.category))+'</span><span>'+icon('Boxes')+esc(modLabel(doc))+'</span><span title="仅统计说明和指南。启用 MCP 分享后，客户端也可以单独读取练习 JSON。">'+icon('BookOpen')+'指南 '+refSize(doc).toLocaleString('zh-CN')+' 字</span></div>'
   const lesson='<div id="skillArticle" class="scroll"><div class="skTitle"><div><small>'+(base?'内置预设':'本机导入')+'　$'+esc(doc.name)+'</small><h3>'+esc(doc.title)+'</h3></div>'+
    '<div class="row">'+button('export','导出','FileOutput')+(base?button('clone','创建副本','Copy'):button('edit','编辑','PenLine')+button('remove','移除','','danger'))+'</div></div>'+
-   facts+
-   (road?streetPlan():'')+
-   '<div id="skillAudit" aria-live="polite"></div><article>'+lessonArticle(doc,'')+'</article></div>'
-  const tools='<div class="skAccess"><div><label>'+check('skillMCP',isShared(doc))+'启用 MCP 分享</label><small>'+(base?'本机记住选择，跨工程生效':'关闭连接或切换工程后停用')+'</small></div>'+
+   facts+'<p class="skDescription">'+esc(doc.description)+'</p>'+
+   '<div class="skAccess"><div><label>'+check('skillMCP',isShared(doc))+'启用 MCP 分享</label><small>'+(base?'记住本机选择，跨工程生效':'断开连接或切换工程后停用')+'</small></div>'+
    '<div><label>'+check('skillActive',active)+'内置助手引用</label><small>仅附说明与指南</small></div>'+
-   '<div class="skCount"><strong id="skillCount"></strong>'+button('clear','全部停用')+'</div></div>'+
-   '<div class="skBar">'+button('assistant','带入 AI 助手','Sparkles')+templatePicker(doc)+
-   (canCheck?button('audit',road?'检查练习':'检查建筑','ShieldCheck','bordered'):'')+
-   (sample?button('preview','放入当前工程','','bordered'):'')+
-   (practice?button('practice','进入练习场',road?'Route':'Building2','primary'):'')+'</div>'
+   button('assistant','带入 AI 助手','Sparkles','bordered')+'</div>'+
+   materialSummary(doc,actions.project)+
+   '<div id="skillAudit" aria-live="polite"></div>'+
+   '<details class="skMore"'+(districtCard(doc)?' open':'')+'><summary>'+(sample?'查看指南与示例':'查看完整指南')+'</summary>'+
+   (sample||canCheck?'<div class="skBar">'+templatePicker(doc)+
+    (canCheck?button('audit',road?'检查练习':'检查建筑','ShieldCheck','bordered'):'')+
+    (sample?button('preview','预览到当前工程','','bordered'):'')+
+    (practice?button('practice','进入练习场',road?'Route':'Building2'):'')+'</div>':'')+
+   (road?streetPlan():'')+'<article>'+lessonArticle(doc,'')+'</article></details></div>'
+  const tools='<div class="skCount"><strong id="skillCount"></strong>'+button('clear','全部停用')+'</div>'
   const cats=Object.fromEntries([...new Set([...Object.keys(categories),...docs.map(d=>d.category)])].map(k=>[labelFilter(k),categoryLabel(k)]))
   const tags=Object.fromEntries([...new Set(docs.flatMap(d=>d.mods))].map(k=>[labelFilter(k),modTitle(k)]))
   const choose=(key:string,value:string,items:Record<string,string>,title:string)=>
    select(key,value,items).replace('<select ','<select aria-label="'+title+'" ')
-  dialog('技能与教程','<div id="skillShelf"><section class="skList">'+input('skillSearch',query,'search','placeholder="搜索技能、模组或方块" aria-label="搜索技能"')+
+  dialog('AI 技能','<div id="skillShelf"><section class="skList">'+input('skillSearch',query,'search','placeholder="搜索技能、模组或方块" aria-label="搜索技能"')+
    pair(choose('skillCategory',category,{'':'全部分类',...cats},'设计分类'),choose('skillMod',mod,{'':'适用范围',vanilla:'通用',modded:'指定模组',...tags,unmarked:'未标注'},'作者标注的适用范围'))+
    choose('skillFilter',filter,{'':'全部状态',shared:'MCP 已启用',ai:'助手已引用',off:'均未启用',imported:'本机导入',preset:'内置预设'},'状态与来源')+
    '<div id="skillEntries" class="scroll"></div><div class="skTools">'+button('import','导入 Skill','FolderInput','bordered')+
    '<div class="row">'+button('folder','导入目录','FolderOpen')+button('new','新建','Plus')+'</div>'+
-   '<small>分类和适用模组由作者标注。MCP 可按需读取指南和练习，助手引用需另选。</small></div></section><section class="skMain">'+lesson+tools+'</section></div>')
+   '<small>MCP 分享与内置助手引用独立设置。</small></div></section><section class="skMain">'+lesson+tools+'</section></div>')
   const shelf=$('skillShelf'),search=shelf.querySelector<HTMLInputElement>('[data-field=skillSearch]')!
   const toggle=shelf.querySelector<HTMLInputElement>('[data-field=skillActive]')!
   const share=shelf.querySelector<HTMLInputElement>('[data-field=skillMCP]')!
@@ -182,11 +211,11 @@ export async function showSkills(actions:Actions){
     const building=actions.project.objects.find(o=>o.id===actions.selected&&!o.hidden)
     if(!road&&building?.kind!=='building')throw Error('请先在地图选择一栋可编辑的建筑'+(practice?'，或进入本课练习场':''))
     const audit=!road&&building?.kind==='building'?auditBuilding(building):undefined
-    const checks=audit?.checks??checkRoadLesson(actions.project.objects,actions.selected)
+    const checks=audit?.checks??checkRoadLesson(actions.project.objects,actions.selected,doc.name)
     const passed=checks.filter(c=>c.pass).length
     $('skillAudit').innerHTML='<section><strong>当前草稿 · '+passed+' / '+checks.length+' 项通过</strong><p>'+esc(audit?.scope??'仅检查东西向练习路及草稿方块，不包含存档底图。')+'</p>'+
      checks.map(c=>'<div class="'+(c.pass?'ok':'issue')+'">'+icon(c.pass?'Check':'CircleHelp')+'<span><b>'+esc(c.title)+'</b>　'+esc(c.detail)+'</span></div>').join('')+'</section>'
-    $('skillArticle').scrollTop=0
+    $('skillAudit').scrollIntoView({block:'nearest'})
     return
    }
    if(action==='import'||action==='folder'){

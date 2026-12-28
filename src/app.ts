@@ -8,7 +8,8 @@ import {$,escapeHtml as esc,invoke,readChunks,errorText} from './api'
 import {paint,icon,btn,section,field,input,number,check,pair,select,badge,modal,get,val,num,toast,fail,close,dialog,styles,materials} from './ui'
 import {surfaceContext} from './ai-context'
 import {showSkills,ensureSkills,activeSkills,resetAssistantSkills} from './skill-ui'
-import {sampleScene,architectureLesson,districtCard} from './skill-presets'
+import {installAdapters,lessonScene} from '../world/adapters.cjs'
+import {sampleScene,architectureLesson,districtCard,roadExercise} from './skill-presets'
 import {districtProject,type City} from './districts/projects'
 import {refSize} from './skill-access'
 import {exercise,skillReferences,type SkillDoc} from './skills'
@@ -61,7 +62,8 @@ let p=sample(),selected=p.objects[2].id,dirty=false,version=0,hasFile=false,tab=
 let draft:Point[]=[],cursor=pt(0,64,0),anchor:Point|undefined,area:Bounds|undefined,drag:Drag|undefined,pen='minecraft:stone_bricks',showGrid=false
 let clipboard:SelectionClipboard|undefined
 let levelId='',levelIndex=0
-let hasStreet=false,hasDistrict=false
+let hasDistrict=false
+const exampleNames=new Set<string>()
 let brushMode='add',brushY=65,surveyReturn:View|undefined
 let catalog=new Map<string,BlockInfo>(),busy=false
 let ai={url:'http://127.0.0.1:11434/v1/chat/completions',model:'',key:'',prompt:''}
@@ -823,8 +825,8 @@ function relink(){
   toast('已重新关联。请核对上次施工并另存工程。')
  })
 }
-async function loadProject(kind='project'){
- const f=await invoke('load',{kind});if(!f)return
+async function loadProject(kind='project',scene?:string){
+ const f=await invoke('load',{kind,scene});if(!f)return
  const data=await decodeFile(f.text)
  const allowed=data.catalog?.sources?.length?await invoke<boolean>('resources',{files:data.catalog.sources}):false
  let w:World|undefined
@@ -840,7 +842,7 @@ async function loadProject(kind='project'){
   }
   catch(e){toast('无法连接存档，仅打开工程。'+errorText(e),true,6500)}
  }
- reset(data,w,data.view,f.file,allowed&&(kind==='street'||data.view.models===true))
+ reset(data,w,data.view,f.file,allowed&&(kind==='scene'||data.view.models===true))
  if(kind==='recover')mark()
 }
 async function run(data:any):Promise<any>{
@@ -1013,9 +1015,9 @@ async function importData(kind:string){
   if(!x?.id||typeof x.id!=='string')continue
   nextMaterials[x.id]=String(x.name||materials[x.id]||x.id.split(':').pop())
   if(kind!=='catalog'){
-   if(x.aliases?.length)terms[x.id]=x.aliases
+   if(x.aliases?.length)terms[x.id]=x.aliases;else delete terms[x.id]
    if(x.inferred||x.alias)aliases.add(x.id);else aliases.delete(x.id)
-   if(x.defaultState)hints[x.id]=x.defaultState
+   if(x.defaultState)hints[x.id]=x.defaultState;else delete hints[x.id]
   }
  }
  const names=Object.fromEntries(Object.entries(nextMaterials).filter(([id,label])=>stockMaterials[id]!==label))
@@ -1046,7 +1048,7 @@ function review(text:string,lesson?:SkillDoc){
    vp.focus(extents);render()
   }
   if(lesson&&architectureLesson(lesson))toast('已放置练习。选中建筑后点“整楼设计”，可查看立面、楼层和通行检查。',false,5500)
-  if(lesson?.name==='yuushya-roads')toast('已应用练习。可在“技能与教程”中检查路面、箭头和护栏。',false,6000)
+  if(lesson&&roadExercise(lesson))toast('已应用练习。可在“AI 技能”中检查路面、箭头和护栏。',false,6000)
  },lesson?'复核练习 · '+lesson.title:undefined)
 }
 async function practice(doc:SkillDoc,variant?:string){
@@ -1058,12 +1060,14 @@ async function practice(doc:SkillDoc,variant?:string){
    review(lesson,doc)
   })
  }
- const file=await invoke('load',{kind:'street'})
+ const scene=lessonScene(doc.name)!
+ const file=await invoke('load',{kind:'scene',scene:doc.name})
  if(!file)return
  const sample=await decodeFile(file.text)
- if(!sample.catalog?.names?.['yuushya:asphalt'])throw Error('示例中没有方块小镇材料，请在素材中导入')
- const enabled=await invoke<boolean>('resources',{files:sample.catalog.sources||[]})
- const next={...fresh(doc.name==='yuushya-roads'?'方块小镇道路练习':doc.title.split(' · ')[0]+'练习'),catalog:sample.catalog}
+ const absent=scene.requires.filter(id=>!Object.hasOwn(sample.catalog?.names??{},id)&&!sample.catalog?.blocks.some(b=>b.id===id))
+ if(absent.length)throw Error('该示例缺少练习所需材料 '+absent.slice(0,4).join('、'))
+ const enabled=await invoke<boolean>('resources',{files:sample.catalog?.sources||[]})
+ const next={...fresh(scene.title??doc.title.split(' · ')[0]+'练习'),catalog:sample.catalog}
  const lesson=exercise(doc,pt(0,next.ground,0),variant)
  await ensureSaved(()=>{
   reset(next,undefined,{...initialView(),zoom:14,angle:.25,pitch:.76},undefined,enabled)
@@ -1080,7 +1084,7 @@ function openCity(key:City){
  })
 }
 function skillLibrary(){
- return showSkills({project:p,selected,hasExample:hasStreet,practice,openCity,preview:(d,variant)=>review(exercise(d,area?center(area):centerPoint(),variant),d),assistant:assist})
+ return showSkills({project:p,selected,hasExample:doc=>exampleNames.has(doc.name),practice,openCity,preview:(d,variant)=>review(exercise(d,area?center(area):centerPoint(),variant),d),assistant:assist})
 }
 function aiContext(){
  const center=centerPoint(),prompt=val('prompt')
@@ -1119,15 +1123,18 @@ function assist(){
  }
 }
 function fileMenu(){
+ const demos=new Map<string,string>()
+ for(const name of exampleNames)demos.set(lessonScene(name)!.example,name)
+ const examples=[...demos].slice(0,4).map(([file,name])=>['scene:'+name,'Boxes',file.slice(0,-4),''])
  const menus=[
-  ['new','FilePlus2','新建平地工程','Ctrl+N'],['openWorld','FolderOpen','打开 MC 存档','Ctrl+O'],['project','FolderInput','打开工程','Ctrl+Shift+O'],['recover','History','恢复自动草稿',''],['example','Map','打开示例工程',''],...(hasDistrict?[['district','Building2','建筑设计练习 · 六栋楼','']]:[]),...(hasStreet?[['street','Boxes','方块小镇与末日装饰','']]:[]),[],
+  ['new','FilePlus2','新建平地工程','Ctrl+N'],['openWorld','FolderOpen','打开 MC 存档','Ctrl+O'],['project','FolderInput','打开工程','Ctrl+Shift+O'],['recover','History','恢复自动草稿',''],['example','Map','打开示例工程',''],...(hasDistrict?[['district','Building2','建筑设计练习 · 六栋楼','']]:[]),...examples,[],
   ['save','Save','保存工程','Ctrl+S'],['saveAs','SaveAll','工程另存为','Ctrl+Shift+S'],['refresh','RefreshCw','刷新关联存档',''],...(p.world?[['relink','FolderOpen','重新关联存档',''],['verify','ShieldCheck','核对上次施工','']]:[]),
   ...(vp.world?[['manageChunks','Grid2X2','区块管理','']]:[]),[],
   ['height','Mountain','导入灰度图',''],['import','Boxes','导入建筑投影',''],['catalog','Library','导入 Forge 方块目录',''],['mods','PackagePlus','扫描模组目录',''],['ai','Sparkles','AI 设计助手',''],[],
   ...(!p.world?[['newWorld','Boxes','生成独立 MC 存档','']]:[]),['export','PackageOpen','导出施工包',''],['help','CircleHelp','使用帮助','F1']]
  const m=$('menu'),pos=document.querySelector('[data-do=file]')!.getBoundingClientRect()
  m.style.left=pos.left+'px';m.style.top=(pos.bottom+4)+'px'
- m.innerHTML=menus.map(([act,name,label,key])=>act?'<button data-do="'+act+'">'+icon(name)+label+'<small>'+key+'</small></button>':'<hr>').join('')
+ m.innerHTML=menus.map(([act,name,label,key])=>act?'<button data-do="'+act+'">'+icon(name)+esc(label)+'<small>'+key+'</small></button>':'<hr>').join('')
  m.hidden=!m.hidden;paint()
 }
 function help(){
@@ -1138,7 +1145,7 @@ function help(){
  '<p>关联存档后，从文件菜单或矩形选区进入“区块管理”。输入区块坐标可对齐选区、设置全高度保护或预览删除。默认将修改写入新副本。</p>'+
  '<p>Home 切换全图，Q 对照存档。方块笔刷中按住 Alt 单击吸取方块，Shift 清除。选中建筑后可分层微调，选中投影可替换材料。</p>'+
  '<p>选中建筑后点“整楼设计 · 外墙与内饰”。点立面选楼层，在平面图拖出摆件，可把当前设置复制到多层。试改会保留在草稿里，应用后可一次撤销。</p>'+
- '<p>左下“技能与教程”可练习整楼、外墙、楼层、内饰和道路。预设默认关闭，勾选“启用 MCP 分享”后外部 Agent 可按需读指南。“MCP 连接”允许 Codex 等本机 Agent 读图并提交提案。点击“在地图预览”检查勾选的设计，Q 切换前后效果，Esc 返回复核。</p>'+
+ '<p>左下“AI 技能”可管理分享与引用。预设默认关闭，勾选“启用 MCP 分享”后外部 Agent 可按需读指南。“MCP 连接”允许 Codex 等本机 Agent 读图并提交提案。点击“在地图预览”检查勾选的设计，Q 切换前后效果，Esc 返回复核。</p>'+
  '<p>Ctrl+S 保存 .mcs 工程。导出施工包后在目标整合包内通过 Forge 配套模组应用。请先备份世界。隐藏对象不参与本次生成。预览中颜色和复杂形状为近似效果。</p>'+
  '<div class="code">/mapstudio catalog<br>/mapstudio check build<br>/mapstudio apply build<br>/mapstudio status</div>','明白')
 }
@@ -1187,6 +1194,7 @@ async function act(command:string){
  if(vp.original&&!['agent','3d','walk','map','pan','north','refresh','help','plus','minus','goto','section','uncut','level'].includes(cmd)){
   vp.original=false;vp.update(p,true);render()
  }
+ if(cmd==='scene'&&exampleNames.has(arg))return ensureSaved(()=>loadProject('scene',arg))
  if(Object.hasOwn(selectionActions,cmd))return editArea(cmd)
  if(['objects','library','marks'].includes(cmd)){tab=cmd;render();return}
  if(['select','road','pan','building','area','brush'].includes(cmd)){switchTool(cmd);return}
@@ -1278,7 +1286,7 @@ async function act(command:string){
   case 'undo':case 'redo':return step(cmd==='undo')
   case 'new':return ensureSaved(()=>reset(fresh()))
   case 'example':return ensureSaved(()=>reset(sample()))
-  case 'project':case 'recover':case 'district':case 'street':return ensureSaved(()=>loadProject(cmd))
+  case 'project':case 'recover':case 'district':return ensureSaved(()=>loadProject(cmd))
   case 'openWorld':return ensureSaved(()=>openExisting())
   case 'dimension':{
    const w=vp.world;if(!w)return
@@ -1501,7 +1509,10 @@ start.zoom=limit(Math.min(vp.W/106,vp.H/76),5,16)
 vp.setProject(p,undefined,start);render();mark(false)
 $('coords').textContent='X 0   Y 64   Z 0'
 void invoke('features').then(async flags=>{
- hasStreet=flags.example;hasDistrict=flags.district
+ installAdapters(structuredClone(flags.adapters),flags.adapterWarnings)
+ for(const name of flags.sampleNames)if(lessonScene(name))exampleNames.add(name)
+ if(flags.adapterWarnings.length)toast(flags.adapterWarnings.slice(0,3).join(' · '),true,9000)
+ hasDistrict=flags.district
  if(flags.startup&&!dirty)await loadProject('startup')
 }).catch(fail)
 window.addEventListener('error',e=>fail(e.error??e.message))

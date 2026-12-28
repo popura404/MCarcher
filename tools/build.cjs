@@ -6,5 +6,5 @@ const root=path.resolve(__dirname,'..')
 buildSync({
  absWorkingDir:root,entryPoints:['mcp/session.ts'],bundle:true,
  outfile:'dist/session.cjs',platform:'node',format:'cjs',target:'node22',
- loader:{'.md':'text'},logLevel:'warning'
+ define:{MCARCHER_SERVER:'true'},loader:{'.md':'text'},logLevel:'warning'
 })

@@ -41,7 +41,7 @@ function tool(name,description,properties={},required=[],write=false,destructive
  return {name,description,inputSchema:obj(properties,required),annotations:{readOnlyHint:!write,destructiveHint:destructive,idempotentHint:!write,openWorldHint:false}}
 }
 const tools=[
- tool('studio_status','Start here. Get revision, draft state, world extent, chunkEdits permission, counts, saved cityPlans and cache stats. Starts empty unless configured.'),
+ tool('studio_status','Start here. Get revision, draft state, world extent, chunkEdits permission, counts, saved cityPlans, loaded adapter namespaces (not registered blocks) and cache stats. Starts empty unless configured.'),
  tool('list_styles','List built-in and project palette presets with material checks and style revision numbers. Use {id, revision} as ref.',{offset,limit}),
  tool('edit_style','Edit project presets only. create: draft. extract: objectId and name. copy or rename: ref and name. update: ref and full draft. delete: ref. Already styled objects are independent.',{
   revision,action:one('create','extract','copy','rename','update','delete'),draft:styleDraft,ref,objectId:id,name:str(80)

@@ -5,7 +5,8 @@ const path = require('node:path');
 const {openRead, fail} = require('./read.cjs');
 const {centralDir, readJson} = require('./jar.cjs');
 const {propertyPair} = require('./state-properties.cjs');
-const {selectNameResource, displayName, extraKeywords, inferYuushya} = require('./mod-names.cjs');
+const {nameResourceFilter, applyNames} = require('./mod-names.cjs');
+const {variantDefaults} = require('./adapters.cjs');
 
 const MAX_FILES = 2048;
 const MAX_BLOCKS = 100000;
@@ -13,15 +14,6 @@ const MAX_TOTAL_JSON = 128 * 1024 * 1024;
 const MAX_BLOCK_JSON = 512 * 1024;
 const MAX_LANG_JSON = 4 * 1024 * 1024;
 const MAX_WARNINGS = 24;
-
-// Yuushya's horizontal quarter slabs have two independent layer selectors.
-// The first "bottom" variant can fill two layers. Only default the inner
-// selector when the JAR actually defines this combination.
-function hasQuarterSlabVariant(id, variants, type = 'bottom') {
-  return id.startsWith('yuushya:half_slab_') && variants != null &&
-    (Object.hasOwn(variants,'type='+type+',other=none') ||
-     Object.hasOwn(variants,'other=none,type='+type));
-}
 
 function placeholder(value) {
   const variants = Array.isArray(value) ? value : [value];
@@ -34,7 +26,8 @@ function suggestedState(id, resource) {
   const variants = resource.variants;
   if (!variants || typeof variants !== 'object' || Array.isArray(variants)) return undefined;
   if (Object.hasOwn(variants, '')) return id;
-  if (hasQuarterSlabVariant(id,variants)) return id+'[other=none,type=bottom]';
+  const hint = variantDefaults(id, new Map(), variants);
+  if (hint) return id+'['+Object.keys(hint).sort().map(k => k+'='+hint[k]).join(',')+']';
   let best = Infinity, answer;
   for (const key of Object.keys(variants)) {
     if (!key || key.length > 1024) continue;
@@ -58,7 +51,7 @@ function suggestedState(id, resource) {
   return answer;
 }
 
-async function scanArchive(file, blocks, remaining, warn) {
+async function scanArchive(file, blocks, remaining, warn, selectNameResource) {
   const {handle, stat} = await openRead(file);
   try {
     const {selected, at} = await centralDir(handle, stat.size, selectNameResource);
@@ -94,34 +87,8 @@ async function scanArchive(file, blocks, remaining, warn) {
       }
     }
     await Promise.all(Array.from({length:Math.min(candidates.length, 6)}, addBlocks));
-    const groups = new Map();
-    for (const b of local.values()) {
-      const ns = b.id.slice(0, b.id.indexOf(':'));
-      if (!groups.has(ns)) groups.set(ns, []);
-      groups.get(ns).push(b);
-    }
-    let yuushyaZh;
-    for (const locale of ['zh_cn','en_us']) {
-      for (const e of selected) {
-        if (e.lang !== locale) continue;
-        const group = groups.get(e.name.split('/')[1]);
-        if (!group || group.every(b => b.name)) continue;
-        const lang = await json(e);
-        if (e.name === 'assets/yuushya/lang/zh_cn.json') yuushyaZh ??= lang;
-        if (lang) for (const b of group) {
-          const translated = !b.name && displayName(lang, b.id);
-          if (translated) {
-            b.name = translated;
-            b.source = locale;
-          }
-        }
-      }
-    }
-    await inferYuushya(groups.get('yuushya'), yuushyaZh, selected, json);
-    for (const [id, block] of local) {
-      extraKeywords(block);
-      blocks.set(id, block);
-    }
+    await applyNames(local, selected, json);
+    for (const [id, block] of local) blocks.set(id, block);
     if (failed || skipped || duplicates) {
       warn(path.basename(file) + '：损坏或不支持的资源 ' + failed + '，超出预算 ' + skipped + '，重复项 ' + duplicates + '。');
     }
@@ -155,10 +122,11 @@ async function scanMods(pathToJarOrFolder) {
   if (files.length > MAX_FILES) warn('仅扫描前 ' + MAX_FILES + ' 个压缩包。');
   const remaining = {json:MAX_TOTAL_JSON};
   const entries = new Map();
+  const selectNameResource = nameResourceFilter();
   for (const file of files.slice(0, MAX_FILES)) {
     if (remaining.json <= 0 || entries.size >= MAX_BLOCKS) {warn('达到本次资源扫描上限。'); break;}
     try {
-      await scanArchive(file, entries, remaining, warn);
+      await scanArchive(file, entries, remaining, warn, selectNameResource);
     } catch (error) {
       warn(path.basename(file) + '：' + error.message);
     }
@@ -179,4 +147,4 @@ async function scanMods(pathToJarOrFolder) {
   return {blocks, warnings};
 }
 
-module.exports = {scanMods, hasQuarterSlabVariant, placeholder};
+module.exports = {scanMods, placeholder};
