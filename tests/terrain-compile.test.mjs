@@ -11,6 +11,7 @@ import {bundle} from './bundle.mjs'
 import {planningContext} from './fixtures/planning.mjs'
 import {at,box} from './fixtures/nature.mjs'
 import {unpackTerrainWorld,verifyTerrainWorld} from '../tools/nature-example.mjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 import {mixedRequests} from '../tools/mixed-example.mjs'
 import {readHeight} from '../world/height.cjs'
 
@@ -520,8 +521,9 @@ test('T11 · 混合示例从 PNG 与配方逐层重现，按区块分批，独�
    }
  }
  assert.equal(owners.size,report.world.chunks)
- const folder=join(root,'mixed')
- await unpackTerrainWorld(artifact('.zip'),report.world.prefix,folder)
+ const folder=join(root,'mixed'),zip=join(root,'mixed.zip')
+ await exportExampleWorld('v0.7-mixed',zip)
+ await unpackTerrainWorld(zip,report.world.prefix,folder)
  const verified=await verifyTerrainWorld(folder,report.area,createGrid(project,report.area))
  assert.deepEqual(verified,report.world.verified)
  assert.equal(verified.cells,1843200)

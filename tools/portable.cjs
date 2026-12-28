@@ -16,8 +16,8 @@ const mods=[
  {file:'mapstudio-forge-1.20.1-0.2.0.jar',id:'mapstudio',version:'0.2.0',entry:'dev/mapstudio/MapStudio.class'},
  {file:'mcarcher-strata-1.20.1-0.1.0.jar',id:'mcarcher_strata',version:'0.1.0',entry:'dev/mcarcher/strata/Strata.class'}
 ]
-// Ship editable street projects even when locally exported worlds are present.
-const examples=/^(?:v0\.3-city\.mcs|(?!v0\.9-shaded\.zip$)v0\.[4-9]-[a-z0-9-]+\.(mcs|zip|json|png))$/
+// Local world exports must not leak into a portable build.
+const examples=/^(?:v0\.3-city\.mcs|v0\.[4-9]-[a-z0-9-]+\.(mcs|json|png)|v0\.7-source\.zip|v0\.9-strata-source\.zip)$/
 const screenshots=/^v0\.9-[a-z0-9-]+\.png$/
 
 function guide(withForge){
@@ -45,12 +45,11 @@ function guide(withForge){
   'v0.9-scale-heightmap.png 是 16 位灰度高度图，配套地层配方为 v0.9-scale-recipe.json 与 v0.9-scale-recipe-r2.json。',
   '配方使用纹层岩。工程内已保存材料目录，进入游戏前另按下文安装模组。','',
   '三　游戏存档与 Forge 模组',
-  '游戏关闭后把世界 ZIP 解压到独立实例的 saves 目录，世界文件夹下应直接包含 level.dat 与 region。',
-  '请使用新目录并保留原始 ZIP，避免覆盖同名世界。出现缺失注册项警告时请退出并核对依赖。',
-  'v0.9-city.zip 为南汀机厂，可用原版 Java 1.20.1 打开。两个城区世界均对应自动方案。',
+  '打开 .mcs 工程后点「生成存档」，选择独立实例的 saves 目录。南汀机厂可用原版 Java 1.20.1 打开。',
+  '两份采样用源世界 ZIP 可解压到 saves 中。请勿覆盖已有存档，出现缺失注册项警告时请退出并核对依赖。',
   withForge?'Forge 文件夹内有两个独立模组。只将所需 JAR 放到 Minecraft Java 1.20.1、Forge 47.4.0 实例的 mods 目录。':
    '本次仅打包编辑器。请另取所需 JAR 放到 Minecraft Java 1.20.1、Forge 47.4.0 实例的 mods 目录。',
-  mods[1].file+'　纹层岩模组。打开松沙港 v0.9-scale.zip 和纹层岩采样世界 v0.9-strata-source.zip 时必需。联机时两端均要安装。',
+  mods[1].file+'　纹层岩模组。进入松沙港和纹层岩采样世界 v0.9-strata-source.zip 时必需。联机时两端均要安装。',
   mods[0].file+'　施工模组。用于 /mapstudio 目录导出和施工。打开上述已完成世界无需施工模组。',
   '施工前完整备份目标存档，使用副本预检，再在游戏内确认。混合包使用施工模组 0.2.0，每个实例只保留一个施工版本。',
   '分包施工须按清单顺序逐包预检并应用，回退按相反顺序。区块管理的文件锁检查需要本机 Java 17。','',

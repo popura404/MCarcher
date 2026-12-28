@@ -283,9 +283,13 @@ function checkCity(proofs){
    assert.equal(proof.registry.version,'0.1.0')
    assert.deepEqual(proof.registry.block,block)
   }
-  if(key!=='strata')assert.equal(proof.archiveSHA256,exampleHash(key==='bundle'?'v0.9-city.zip':example))
+  // Only the source world ships as a ZIP. The two generated worlds must
+  // match both the published archive hash and the project used to build it.
+  if(key==='strata-source')assert.equal(proof.archiveSHA256,exampleHash(example))
+  if(key==='bundle')assert.equal(proof.archiveSHA256,selected.get('v0.9-city.zip').archiveSHA256)
   if(key==='scale'||key==='city'){
-   const {game}=key==='scale'?scale:json(path.join(verification,'v0.9-city.json'))
+   const {game,finished}=key==='scale'?scale:json(path.join(verification,'v0.9-city.json'))
+   assert.equal(exampleHash('v0.9-'+key+'.mcs'),finished.sha256)
    assert.equal(proof.archiveSHA256,game.sha256)
    assert.deepEqual(fixture.spawn,game.verified.spawn)
    assert.equal(fixture.blocks,game.verified.cells)
@@ -340,6 +344,13 @@ function cityRecords(log){
  const proofs=records.map(r=>r.proof)
  const summary=checkCity(proofs)
  for(const {proof,folder} of records){
+  // The actual generated archive stays with its GameTest run, including
+  // the separate reference used by the linked construction test.
+  const key=cityCases[proof.example]
+  if(key==='city'||key==='scale'||key==='bundle'){
+   const zip=key==='bundle'?'v0.9-city.zip':proof.example
+   assert.equal(fileHash(path.join(folder,zip)),proof.archiveSHA256)
+  }
   const original=path.join(folder,'original')
   const hash=createHash('sha256')
   const files=['level.dat',...fs.readdirSync(path.join(original,'region')).sort().map(f=>'region/'+f)]

@@ -87,10 +87,10 @@ async function inspectPackage(){
   assert((await fs.stat(path.join(app,'dist',name))).size>0)
  const names=Object.keys(sums).filter(n=>n.startsWith('示例/'))
  for(const file of ['v0.3-city.mcs','v0.9-shaded.mcs'])assert(names.includes('示例/'+file),file)
- for(const file of ['MCarcher-Districts-1.20.1.zip','v0.9-shaded.zip'])assert(!names.includes('示例/'+file),file)
- const expected={'city-site.mcs':city.source,'city.mcs':city.finished,'city-sparse.mcs':city.changed,'city.zip':city.game,
+ assert.deepEqual(names.filter(n=>n.endsWith('.zip')).sort(),['示例/v0.7-source.zip','示例/v0.9-strata-source.zip'])
+ const expected={'city-site.mcs':city.source,'city.mcs':city.finished,'city-sparse.mcs':city.changed,
   'scale-site.mcs':scale.geology.initial,'scale-site-r2.mcs':scale.source,'scale.mcs':scale.finished,
-  'scale-sparse.mcs':scale.changed,'scale.zip':scale.game,'strata-source.zip':scale.geology.sample}
+  'scale-sparse.mcs':scale.changed,'strata-source.zip':scale.geology.sample}
  for(const [name,record] of Object.entries(expected))assert.equal(sums['示例/v0.9-'+name],record.sha256,name)
  const projects=names.filter(n=>n.endsWith('.mcs'))
  for(const name of projects)assert.equal((await project(path.basename(name))).world,undefined,name)

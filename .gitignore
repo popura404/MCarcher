@@ -21,9 +21,10 @@ release/
 /*.zip
 /*.exe
 
-# Rebuild these two worlds from the street examples with districts:world.
-/docs/examples/MCarcher-Districts-1.20.1.zip
-/docs/examples/v0.9-shaded.zip
+# Export worlds from editable projects. Only the two independent inputs belong in Git.
+/docs/examples/*.zip
+!/docs/examples/v0.7-source.zip
+!/docs/examples/v0.9-strata-source.zip
 
 # Machine-specific settings
 .env

@@ -14,4 +14,5 @@ const suites=['world/test','engine/tests','tests']
 const files=suites.flatMap(dir=>fs.readdirSync(dir).filter(f=>/\.test\.(cjs|mjs)$/.test(f)).map(f=>path.join(dir,f)))
 node(['node_modules/typescript/bin/tsc','--noEmit'])
 node(['tools/build.cjs'])
+require('./build-pack-parser.cjs')
 node(['--test','--test-concurrency=3',...files])

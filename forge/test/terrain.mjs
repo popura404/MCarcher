@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process'
 import writer from '../../world/new-world.cjs'
 import storage from '../../world/index.cjs'
 import {root,java,cp,launchGameTest} from './forge-runtime.mjs'
-import {writeExpectations,compareWorld,extractExample} from './export-audit.mjs'
+import {writeExpectations,compareWorld,extractExample,prepareExampleArchive} from './export-audit.mjs'
 import {compileLinked,verifyLinked} from './linked-packets.mjs'
 
 const started=performance.now()
@@ -237,10 +237,8 @@ async function sourceHash(){
 }
 
 await setup()
-let input,legacyReader,registry,archiveSHA256
-async function archiveHash(name){
-  assert.match(name,/^[A-Za-z0-9._-]+\.zip$/)
-  const file=path.join(root,'../docs/examples',name)
+let input,legacyReader,registry
+async function archiveHash(file){
   const digest=createHash('sha256')
   const handle=await fs.open(file,'r')
   try{
@@ -248,13 +246,15 @@ async function archiveHash(name){
   }finally{await handle.close()}
   return digest.digest('hex')
 }
+const archiveName=cityBundle?'v0.9-city.zip':example
+const archiveFile=archiveName?await prepareExampleArchive(archiveName,temp):undefined
+const archiveSHA256=archiveFile?await archiveHash(archiveFile):undefined
 if(cityCatalog){
   const info=await writer.createFlatWorld({parent:temp,folder:'original',name:'MCarcher Strata QA',ground:64,
     spawn:{x:0,y:65,z:0},spawnRadius:1,patch:fresh(['minecraft:stone'],[[0,60,0,0,-1]])})
   input={name:info.name,ground:info.ground}
 }else if(example){
-  archiveSHA256=await archiveHash(example)
-  await extractExample(example,original)
+  await extractExample(archiveFile,original)
   const world=await storage.openWorld(original)
   try{
     const {readNBT}=await import('../../engine/nbt.ts')
@@ -264,8 +264,7 @@ if(cityCatalog){
   }finally{await world.close()}
 }else if(cityBundle){
   const {createCityBundle}=await import('./city-bundle.mjs')
-  archiveSHA256=await archiveHash('v0.9-city.zip')
-  const prepared=await createCityBundle(temp,original,config)
+  const prepared=await createCityBundle(temp,original,config,archiveFile)
   input=prepared.input
   linked=prepared.linked
   await verifyLinked(original,linked,false)
@@ -329,8 +328,7 @@ for(const phase of sequence){
   phases.push({game:result,checkpoint,postSave,history,harnessRestored,cityReadback})
   console.log('Post-save '+phase,postSave)
 }
-if(example)assert.equal(await archiveHash(example),archiveSHA256,'example ZIP changed during verification')
-if(cityBundle)assert.equal(await archiveHash('v0.9-city.zip'),archiveSHA256,'city ZIP changed during verification')
+if(archiveFile)assert.equal(await archiveHash(archiveFile),archiveSHA256,'example ZIP changed during verification')
 const label=example??(cityCatalog?'strata catalog':cityBundle?'linked city bundle':bundleMode?'linked bundle':'T4 T8 T10 T11')
 const result={example:label,fixture,registry,legacyReader,archiveSHA256,sourceSHA256:sha256,sourceUnchanged:true,phases}
 if(cityEdition)result.elapsedMs=Math.round(performance.now()-started)

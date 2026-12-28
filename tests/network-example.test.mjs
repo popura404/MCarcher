@@ -2,12 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
+import {join} from 'node:path'
 import {gunzipSync} from 'node:zlib'
 import {bundle} from './bundle.mjs'
+import {temporary} from '../world/test/fixtures.cjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 import {area,applyNetwork,networkReference,networkRequest,verifyNetworkArchive} from '../tools/network-example.mjs'
 
 const file=suffix=>new URL('../docs/examples/v0.8-network'+suffix,import.meta.url)
-const hash=async suffix=>createHash('sha256').update(await readFile(file(suffix))).digest('hex')
+const hash=async path=>createHash('sha256').update(await readFile(path)).digest('hex')
 const read=async suffix=>gunzipSync(await readFile(file(suffix))).toString('utf8')
 const report=async()=>JSON.parse(await readFile(new URL('../docs/verification/v0.8-network.json',import.meta.url),'utf8'))
 const {parseProject,serialize,design,archiveDelta,archiveSnapshot,checkRoutes,createGrid,compileBoxes}=bundle([
@@ -23,8 +26,8 @@ test('R1、R4、R7 青湾交付底图一次自动生成七级路网，锁定楼�
  const p=parseProject(base)
  const {site,project,automatic,authored,seed}=await report()
  assert.equal(seed,1997)
- assert.equal(await hash('-site.mcs'),site.sha256)
- assert.equal(await hash('.mcs'),project.sha256)
+ assert.equal(await hash(file('-site.mcs')),site.sha256)
+ assert.equal(await hash(file('.mcs')),project.sha256)
  assert.equal(site.format,'mc-map-studio-3')
  assert.equal(project.format,'mc-map-studio-4')
  assert.equal(authored.roads,0)
@@ -123,11 +126,15 @@ test('R5、R7 青湾复核全部手工设施、建筑和水源，未用图层覆
  t.diagnostic('青湾全区净变更 '+changed+' 格，保留 '+water+' 水源、'+occupied.size+' 建筑与设施格、'+quarts+' 群系单元')
 })
 
-test('R5、R7 青湾世界 ZIP 经独立读取器逆序检查 320 个区块、完整高度方块与群系',async()=>{
+test('R5、R7 从青湾工程重建 ZIP，独立读取器逆序检查 320 个区块、完整高度方块与群系',async t=>{
+ const tmp=await temporary()
+ t.after(()=>tmp.cleanup())
+ const zip=join(tmp.dir,'network.zip')
+ await exportExampleWorld('v0.8-network',zip)
  const final=parseProject(await read('.mcs'))
  const {world}=await report()
- assert.equal(await hash('.zip'),world.sha256)
- const result=await verifyNetworkArchive(file('.zip'),final)
+ assert.equal(await hash(zip),world.sha256)
+ const result=await verifyNetworkArchive(zip,final)
  assert.deepEqual(result,world.verified)
  assert.equal(result.chunks,320)
  assert.equal(result.cells,result.chunks*16*16*384)

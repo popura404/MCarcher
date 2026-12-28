@@ -2,14 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
+import {join} from 'node:path'
 import {gunzipSync} from 'node:zlib'
 import {bundle} from './bundle.mjs'
 import {planningContext} from './fixtures/planning.mjs'
+import {temporary} from '../world/test/fixtures.cjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 import {atlasLayout,planAtlas,verifyAtlas} from '../tools/atlas-example.mjs'
 
 const file=suffix=>new URL('../docs/examples/v0.8-atlas'+suffix,import.meta.url)
 const text=async suffix=>gunzipSync(await readFile(file(suffix))).toString('utf8')
-const hash=async suffix=>createHash('sha256').update(await readFile(file(suffix))).digest('hex')
+const hash=async path=>createHash('sha256').update(await readFile(path)).digest('hex')
 const report=async()=>JSON.parse(await readFile(new URL('../docs/verification/v0.8-atlas.json',import.meta.url),'utf8'))
 const {parseProject,serialize,design,gradedCells,buildGraph,previewStyle,styleProject,listStyles,
  archiveDelta,archiveSnapshot}=bundle([
@@ -31,8 +34,8 @@ test('R1、R3 图册从交付底图重做，七级断面、71 条转向与步行
  const expected=JSON.parse(await text('.mcs'))
  assert.deepEqual(JSON.parse(result.projectText),expected)
  const {world,site:base,project:published,...saved}=await report()
- assert.equal(await hash('-site.mcs'),base.sha256)
- assert.equal(await hash('.mcs'),published.sha256)
+ assert.equal(await hash(file('-site.mcs')),base.sha256)
+ assert.equal(await hash(file('.mcs')),published.sha256)
  assert.deepEqual(result.report,saved)
  assert.equal(result.report.passed,71)
  assert.equal(result.report.routes.filter(q=>q.mode==='walk').length,3)
@@ -90,12 +93,16 @@ test('R2 图册重开后按编辑器空间索引逐块裁剪，340 个区块逐�
  }
 })
 
-test('R1 图册 ZIP 在独立目录解包，逐格回读路面、灯具、净空和群系',async()=>{
+test('R1 从图册工程重建 ZIP，逐格回读路面、灯具、净空和群系',async t=>{
+ const tmp=await temporary()
+ t.after(()=>tmp.cleanup())
+ const zip=join(tmp.dir,'atlas.zip')
+ await exportExampleWorld('v0.8-atlas',zip)
  const p=parseProject(await text('.mcs'))
  assert.equal(p.world,undefined)
- const actual=await verifyAtlas(file('.zip'),p)
+ const actual=await verifyAtlas(zip,p)
  const {world,lamps}=await report()
- assert.equal(await hash('.zip'),world.sha256)
+ assert.equal(await hash(zip),world.sha256)
  assert.deepEqual(actual,world.verified)
  assert.equal(actual.blockDifferences,0)
  assert.equal(actual.biomeDifferences,0)

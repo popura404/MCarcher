@@ -118,7 +118,7 @@ function verifyRidge(packets){
  return {bounds:ridgeBounds,columns:count,modded:count*3,order,terrainBlocks:terrain,cityBlocks:city}
 }
 
-export async function createCityBundle(parent,original,config){
+export async function createCityBundle(parent,original,config,referenceArchive){
  const hashes={}
  const site=await loadProject('v0.9-city-site.mcs',hashes)
  const city=await loadProject('v0.9-city.mcs',hashes)
@@ -128,7 +128,7 @@ export async function createCityBundle(parent,original,config){
  assert.equal(buildings(city),33)
  assert.equal(buildings(scale),128)
  const reference=path.join(parent,'city')
- await extractExample('v0.9-city.zip',reference)
+ await extractExample(referenceArchive,reference)
  const expected=await writeExpectations(reference,path.join(parent,'game','city-expected.bin'))
  const catalog={...await scaleCatalog(),biomes:baseBiomes}
  const info=await originalSite(parent,site,reference,catalog)

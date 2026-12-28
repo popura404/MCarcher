@@ -181,12 +181,17 @@ function inspectTrips(p,spec,site,columns){
  return {trips:trips.length,doors:buildings(p).length,freight:trips.filter(q=>q.mode==='freight').length,steps,crossingSteps}
 }
 
-async function readBack(file,prefix,p,site,columns){
+async function readBack(file,prefix,p,site,columns,example){
  const {grid}=site,b=grid.area
  const canonical=stateResolver(p.catalog?.blocks),states=new Map()
  const tmp=await temporary()
  try{
   const folder=join(tmp.dir,'audit')
+  if(example){
+   const {exportExampleWorld}=await import('./example-world.mjs')
+   file=join(tmp.dir,'rebuilt.zip')
+   await exportExampleWorld(example,file)
+  }
   await unpackTerrainWorld(file,prefix,folder)
   const world=await openWorld(folder,'minecraft:overworld',{cacheMiB:8})
   let chunks=0,blocks=0,biomes=0,protectedBlocks=0
@@ -248,7 +253,11 @@ export async function auditCity(folder,big){
  const site=routeSite(p,grid,buildGraph(roads(p)))
  const surfaces=inspectSurfaces(p,site,columns)
  const journeys=inspectTrips(p,spec,site,columns)
- const game=await readBack(file('.zip'),big?'MCarcher-Songsha':'MCarcher-Nanting',p,site,columns)
+ // The repository supplies editable projects. A custom export directory
+ // still needs its own actual ZIP so damage to the export cannot be masked.
+ const builtIn=resolve(folder)===fileURLToPath(new URL('../docs/examples',import.meta.url))
+ const game=await readBack(file('.zip'),big?'MCarcher-Songsha':'MCarcher-Nanting',p,site,columns,
+  builtIn?'v0.9-'+name:undefined)
  if(!big)assert.ok(game.protectedBlocks>0)
  return {name,sparse,newWrites:columns.writes,newBiomes:columns.quarts,
   exteriorRoadCells:columns.exteriorRoadCells,protectedWrites:0,outsideWrites:0,surfaces,journeys,game}

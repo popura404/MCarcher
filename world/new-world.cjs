@@ -258,7 +258,8 @@ function addPatch(patch,{chunks,palette,biomes},resolve){
   return batch;
 }
 
-function planWorld({name,ground,spawn,patch,modBlocks,modBiomes,spawnRadius=0,signal}){
+function planWorld({name,ground,spawn,patch,modBlocks,modBiomes,spawnRadius=0,signal,now=Date.now()}){
+  if(!integer(now,0,0xffffffff*1000+999))throw Error('世界时间戳须为区域文件支持的非负毫秒数');
   if(typeof name!=='string'||!name.trim()||name.length>128||/[\x00-\x1f\x7f]/.test(name))throw Error('世界名称须为 1 至 128 个可见字符');
   if(!integer(ground,-63,317))throw Error('独立世界地面 Y 须为 -63 到 317，预留基岩层和出生空间');
   if(!integer(spawnRadius,0,12))throw Error('出生点预生成半径须为 0 至 12 个区块');
@@ -272,7 +273,7 @@ function planWorld({name,ground,spawn,patch,modBlocks,modBiomes,spawnRadius=0,si
     top+=layer.height;
   }
   const chunks=new Map(),baseSize=palette.length;
-  const plan={name:name.trim(),ground,base,palette,layers,chunks,now:Date.now(),changes:0,
+  const plan={name:name.trim(),ground,base,palette,layers,chunks,now,changes:0,
     biomes:biomeTable(modBiomes),biomeChanges:0};
   const encode=chunkEncoder(plan);
   let compressed=0;
@@ -432,6 +433,7 @@ async function writeExclusive(root,plan,prepared,folder,signal){
  * @param {number} options.ground Surface grass block Y, inclusive -63..317.
  * @param {{x:number,z:number,y?:number}} [options.spawn] Desired feet location.
  * @param {number} [options.spawnRadius] Optional radius in chunks, 0 through 12.
+ * @param {number} [options.now] Unix time in ms for reproducible sample exports. Defaults to the current time.
  * @param {string|{format:string,dimension:string,dataVersion:number,palette:string[],changes:number[][],biomePalette?:string[],biomeChanges?:number[][]}|Array<string|Uint8Array>} options.patch Single patch or chunk-disjoint JSON/gzipped JSON batches.
  * @param {string[]} [options.modBiomes] Extra biome identifiers from the target registry.
  * @param {Array<{id:string,defaultState:string,blockEntity:boolean,properties:Record<string,string[]>}>} [options.modBlocks] Explicit Forge 1.20.1 registry records. Vanilla entries are ignored.

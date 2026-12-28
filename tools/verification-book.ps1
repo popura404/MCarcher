@@ -57,8 +57,8 @@ foreach ($item in $releases[0].cityPlanning.screenshots) {
 $assets = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
 foreach ($sub in 'images','verification','examples') {
     foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $docs $sub) -File)) {
-        if ($file.Name -cmatch '^v0\.[789][a-z0-9.-]*\.(md|json|png|zip|mcs)$' -or
-            $file.Name -cin 'v0.6-site.mcs','v0.6-perf.json') {
+        if ($file.Name -cmatch '^v0\.[789][a-z0-9.-]*\.(md|json|png|mcs)$' -or
+            $file.Name -cin 'v0.6-site.mcs','v0.6-perf.json','v0.7-source.zip','v0.9-strata-source.zip') {
             $assets.Add("$sub/"+$file.Name,$file.FullName)
         }
     }
@@ -202,11 +202,11 @@ $html = @"
 <h2 id="samples">打开交付样例</h2>
 <p>南汀机厂 · 448 × 288 格，原版材料<br>
 <a href="docs/examples/v0.9-city-site.mcs">原场地</a> · <a href="docs/examples/v0.9-city.mcs">自动规划</a> ·
-<a href="docs/examples/v0.9-city-sparse.mcs">住宅疏化</a> · <a href="docs/examples/v0.9-city.zip">原版世界</a></p>
+<a href="docs/examples/v0.9-city-sparse.mcs">住宅疏化</a></p>
 <p>松沙港 · 640 × 512 格，配方修订 2<br>
 <a href="docs/examples/v0.9-scale-site-r2.mcs">原场地</a> · <a href="docs/examples/v0.9-scale.mcs">自动规划</a> ·
-<a href="docs/examples/v0.9-scale-sparse.mcs">住宅疏化</a> · <a href="docs/examples/v0.9-scale.zip">纹层岩世界</a></p>
-<p>将工程副本放在自己的项目目录中，用 MCarcher 打开。世界 ZIP 请解压到独立游戏实例，松沙港另需 <a href="#forge">Forge 与纹层岩模组</a>。应用和模组随 Windows 便携包提供。<a href="docs/verification/v0.9-distribution.json">下载文件与校验值</a></p>
+<a href="docs/examples/v0.9-scale-sparse.mcs">住宅疏化</a></p>
+<p>用 MCarcher 打开自动规划工程的副本，点「生成存档」，选择独立游戏实例的 saves 目录。松沙港另需 <a href="#forge">Forge 与纹层岩模组</a>。<a href="docs/verification/v0.9-distribution.json">原版发布文件与校验值</a></p>
 <p class="small">报告正文、图像索引和示例均可离线查看。标有“在线存档”的历史截图需联网打开。悬停在点状下划线处可查源码在仓库中的位置。游戏验证采用独立 Forge 服务端，地图和界面截图均来自编辑器或 MCP。</p>
 </section>
 $($articles -join [Environment]::NewLine)

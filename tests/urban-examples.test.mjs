@@ -7,6 +7,7 @@ import {centralDir,readRaw} from '../world/jar.cjs'
 import {openWorld} from '../world/index.cjs'
 import {temporary} from '../world/test/fixtures.cjs'
 import {verifyUrbanWorld} from '../tools/urban-example.mjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 import {bundle} from './bundle.mjs'
 import {planningContext} from './fixtures/planning.mjs'
 
@@ -24,8 +25,11 @@ async function project(name){
  return p
 }
 async function world(name,prefix,project,spawn){
- const tmp=await temporary(),f=await open(file(name+'.zip'))
+ const tmp=await temporary(),zip=path.join(tmp.dir,name+'.zip')
+ let f
  try{
+  await exportExampleWorld(name,zip)
+  f=await open(zip)
   await mkdir(path.join(tmp.dir,'region'))
   const {selected,at}=await centralDir(f,(await f.stat()).size,()=>true)
   for(const entry of selected){
@@ -35,12 +39,10 @@ async function world(name,prefix,project,spawn){
    assert.ok(entry.len<16*1024*1024)
    await writeFile(path.join(tmp.dir,relative),await readRaw(f,entry,at),{flag:'wx'})
   }
-  if(spawn){
-   const save=await openWorld(tmp.dir)
-   try{assert.deepEqual(save.info.spawn,spawn)}finally{await save.close()}
-  }
+  const save=await openWorld(tmp.dir)
+  try{assert.deepEqual(save.info.spawn,spawn)}finally{await save.close()}
   return await verifyUrbanWorld(project,tmp.dir)
- }finally{await f.close();await tmp.cleanup()}
+ }finally{await f?.close();await tmp.cleanup()}
 }
 
 test('v0.4 发布样例可重开，保留公园及旧楼，全部 13 处入口与 ZIP 中 129,165 格一致',async()=>{
@@ -53,7 +55,7 @@ test('v0.4 发布样例可重开，保留公园及旧楼，全部 13 处入口�
  const report=await auditDistrict(planningContext({project:p}),{ids,includePath:true})
  assert.equal(report.summary.pass,13)
  assert.equal(report.complete,true)
- const verified=await world('v0.4-neighborhood','MCarcher-Neighborhood',p)
+ const verified=await world('v0.4-neighborhood','MCarcher-Neighborhood',p,{x:-134,y:65,z:-5})
  assert.deepEqual(verified,{chunks:134,cells:129165,solid:50308,dataVersion:3465})
 })
 

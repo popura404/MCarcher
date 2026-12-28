@@ -10,6 +10,7 @@ import {temporary} from '../world/test/fixtures.cjs'
 import {readHeight} from '../world/height.cjs'
 import {openWorld,blockAt} from '../world/index.cjs'
 import {unpackTerrainWorld} from '../tools/nature-example.mjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 import {
  band,axes,stoneID,northHeight,scaleSite,reviseScaleSite,verifyScaleSite,scaleCatalog,scaleBounds
 } from '../tools/city-scale-site.mjs'
@@ -150,7 +151,9 @@ test('C7 · 从交付的 PNG 与修订 2 配方独立核验城区 ZIP 的三层�
  const tmp=await temporary()
  t.after(()=>tmp.cleanup())
  const dir=join(tmp.dir,'readback')
- await unpackTerrainWorld(file('scale.zip'),'MCarcher-Songsha',dir)
+ const zip=join(tmp.dir,'scale.zip')
+ await exportExampleWorld('v0.9-scale',zip)
+ await unpackTerrainWorld(zip,'MCarcher-Songsha',dir)
  const w=await openWorld(dir)
  const counts=[0,0,0]
  let changed=0

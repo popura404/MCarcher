@@ -4,11 +4,11 @@
 
 **v0.9.0** · [地貌与城市联合规划](docs/联合规划.md) · [南汀机厂工程](docs/examples/v0.9-city.mcs) · [松沙港工程](docs/examples/v0.9-scale.mcs) · [世界与模组](docs/verification/v0.9-game.md) · [验收报告](docs/verification/v0.9.md)
 
-**v0.8** · [多级道路入门](docs/多级道路.md) · [七级图册](docs/examples/v0.8-atlas.mcs) · [岚江桥隧](docs/examples/v0.8-crossing.mcs) · [青湾路网](docs/examples/v0.8-network.mcs) · [完整世界](docs/examples/v0.8-network.zip) · [验收报告](docs/verification/v0.8.md)
+**v0.8** · [多级道路入门](docs/多级道路.md) · [七级图册](docs/examples/v0.8-atlas.mcs) · [岚江桥隧](docs/examples/v0.8-crossing.mcs) · [青湾路网](docs/examples/v0.8-network.mcs) · [验收报告](docs/verification/v0.8.md)
 
-**v0.7** · [自然环境入门](docs/自然环境.md) · [双来源对照](docs/examples/v0.7-comparison.mcs) · [云脊河湾工程](docs/examples/v0.7-mixed.mcs) · [完整世界](docs/examples/v0.7-mixed.zip) · [验收报告](docs/verification/v0.7.md)
+**v0.7** · [自然环境入门](docs/自然环境.md) · [双来源对照](docs/examples/v0.7-comparison.mcs) · [云脊河湾工程](docs/examples/v0.7-mixed.mcs) · [验收报告](docs/verification/v0.7.md)
 
-[沿河工业区入门](docs/智能街区规划.md) · [规划前](docs/examples/v0.6-site.mcs) · [自动布局](docs/examples/v0.6-river.mcs) · [疏化住宅](docs/examples/v0.6-sparse.mcs) · [Java 1.20.1 存档](docs/examples/v0.6-river.zip) · [发布与验收记录](docs/开发进度.md)
+[沿河工业区入门](docs/智能街区规划.md) · [规划前](docs/examples/v0.6-site.mcs) · [自动布局](docs/examples/v0.6-river.mcs) · [疏化住宅](docs/examples/v0.6-sparse.mcs) · [发布与验收记录](docs/开发进度.md)
 
 方域 MCarcher 是面向 **Minecraft Java 版 1.20.1** 的地图设计项目，提供独立 MCP 服务和桌面编辑器。独立服务通过本地 stdio 接入 Codex 等 AI 客户端，支持读取大型存档、规划道路、生成建筑和编辑选区。桌面编辑器提供俯视、三维和漫游视图，支持模型预览、局部调整和设计提案复核。
 
@@ -18,7 +18,9 @@
 
 打开 **规划街区**，用中文或表单指定新河、山丘、岸带、分级道路和建筑目标。七个阶段共用同一份候选。可检查水深和坡度，定位锁定区与跨界依赖，或只降低东侧住宅密度。重开已确认的街区时，点 **重新勘测** 可继续编辑。
 
-[南汀机厂世界](docs/examples/v0.9-city.zip)只用原版方块。[松沙港世界](docs/examples/v0.9-scale.zip)需要 Forge 47.4.0 与随附的纹层岩模组。两张图均由种子 1997 自动生成，保留了原场地的道路接点。打开配套工程可直接查看分层设计。
+打开示例工程后，点 **生成存档** 即可在本机创建游戏世界。要复现发布时的出生点与区块范围，见[从示例工程重建世界](docs/开发与构建.md#从示例工程重建世界)。
+
+[南汀机厂](docs/examples/v0.9-city.mcs)只用原版方块。[松沙港](docs/examples/v0.9-scale.mcs)需要 Forge 47.4.0 与随附的纹层岩模组。两张图均由种子 1997 自动生成，保留了原场地的道路接点。打开配套工程可直接查看分层设计。
 
 [![青湾滨河机厂与工人新村，自动分级路网](docs/images/v0.8-network-3d.png)](docs/多级道路.md)
 
@@ -32,7 +34,7 @@
 
 在 **规划街区** 中输入“沿河建设九十年代工业区，西侧布置仓库，东侧建设住宅，沿街设置商铺，保留旧厂房和河岸绿带”。可以用本地中文规则、已配置的模型或手动参数。核对理解结果后再试算。锁住满意的地块，单独改变东侧密度，检查主入口到人行道的路径。确认只写入工程草稿，整片可一次撤销。
 
-上图是[二次编辑的展示工程](docs/examples/v0.6-eastbank.mcs)及其[完整世界](docs/examples/v0.6-eastbank.zip)。对照[原始自动规划结果](docs/images/v0.6-river.png)，可看到另外添加的烟囱、码头吊机、绿化和配色。还有[128 栋压力样例](docs/examples/v0.6-scale.mcs)、[风格管理](docs/桌面编辑器.md#风格管理)与[桌面编辑器全貌](docs/images/editor.png)。
+上图是[二次编辑的展示工程](docs/examples/v0.6-eastbank.mcs)。对照[原始自动规划结果](docs/images/v0.6-river.png)，可看到另外添加的烟囱、码头吊机、绿化和配色。还有[128 栋压力样例](docs/examples/v0.6-scale.mcs)、[风格管理](docs/桌面编辑器.md#风格管理)与[桌面编辑器全貌](docs/images/editor.png)。
 
 ## 项目功能
 

@@ -3,13 +3,23 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import {fileURLToPath} from 'node:url'
 import storage from '../../world/index.cjs'
 import jar from '../../world/jar.cjs'
-import {root} from './forge-runtime.mjs'
 
-export async function extractExample(name,dir){
+// Use the same archive for the pre/post hashes and the GameTest input.
+// Only the two original sampling worlds have no editable counterpart.
+export async function prepareExampleArchive(name,temp){
   assert.match(name,/^[A-Za-z0-9._-]+\.zip$/)
-  const file=path.join(root,'../docs/examples',name)
+  if(name==='v0.7-source.zip'||name==='v0.9-strata-source.zip')
+    return fileURLToPath(new URL('../../docs/examples/'+name,import.meta.url))
+  const {exportExampleWorld}=await import('../../tools/example-world.mjs')
+  const file=path.resolve(temp,name)
+  await exportExampleWorld(name.slice(0,-4),file)
+  return file
+}
+
+export async function extractExample(file,dir){
   const src=await fs.open(file,'r')
   try{
     const {selected,at}=await jar.centralDir(src,(await src.stat()).size,s=>

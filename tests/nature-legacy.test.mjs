@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {openWorld,blockAt,biomeAt} from '../world/index.cjs'
 import {centralDir,readRaw} from '../world/jar.cjs'
 import {temporary} from '../world/test/fixtures.cjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 import {bundle} from './bundle.mjs'
 import {oldRiver,rollingSite,meanderSite,waterColumns,connectedColumns} from './fixtures/nature.mjs'
 
@@ -56,7 +57,9 @@ test('T1 / T7 · 在独立副本中逐格比对旧河岸 84 区块，含底图�
  const tmp=await temporary()
  t.after(()=>tmp.cleanup())
  await mkdir(join(tmp.dir,'region'))
- const zip=await open(new URL('../docs/examples/v0.6-river.zip',import.meta.url))
+ const file=join(tmp.dir,'river.zip')
+ await exportExampleWorld('v0.6-river',file)
+ const zip=await open(file)
  const files=new Map()
  try{
   const {selected,at}=await centralDir(zip,(await zip.stat()).size,name=>

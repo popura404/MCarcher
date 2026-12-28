@@ -8,6 +8,7 @@ import {bundle} from './bundle.mjs'
 import {temporary} from '../world/test/fixtures.cjs'
 import {openWorld,blockAt,biomeAt} from '../world/index.cjs'
 import {unpackTerrainWorld,verifyTerrainWorld} from '../tools/nature-example.mjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 import {applyCrossing,area,crossingReference,inspectCrossing,prefix,wholeWorld} from '../tools/crossing-example.mjs'
 
 const {parseProject,serialize,readNBT}=bundle(`
@@ -52,13 +53,15 @@ test('R5/R6 · reopen the published valley, derive both alternatives and reprodu
  assert.equal(checks.overlapColumns,9*15)
 })
 
-test('R5/R6 · read all 240 published Anvil chunks back from an isolated ZIP copy, including all underground layers',async t=>{
+test('R5/R6 · rebuild the ZIP and read all 240 Anvil chunks back, including all underground layers',async t=>{
  const tmp=await temporary()
  t.after(()=>tmp.cleanup())
- const dir=join(tmp.dir,'readback'),zip=await readFile(url('.zip'))
+ const dir=join(tmp.dir,'readback'),path=join(tmp.dir,'crossing.zip')
+ await exportExampleWorld('v0.8-crossing',path)
+ const zip=await readFile(path)
  assert.equal(hash(zip),evidence.world.sha256)
  assert.equal(zip.length,evidence.world.zipBytes)
- await unpackTerrainWorld(url('.zip'),prefix,dir)
+ await unpackTerrainWorld(path,prefix,dir)
  const {Data}=await readNBT(await readFile(join(dir,'level.dat')))
  assert.equal(Data.DataVersion,3465)
  assert.equal(Data.WorldGenSettings.dimensions['minecraft:overworld'].generator.type,'minecraft:flat')

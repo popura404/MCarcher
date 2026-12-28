@@ -11,6 +11,7 @@ import {planningContext} from './fixtures/planning.mjs'
 import {box} from './fixtures/nature.mjs'
 import {valleyArea as area,surfaceY} from './fixtures/terrain-sources.mjs'
 import {unpackTerrainWorld,verifyTerrainWorld,valleyReference} from '../tools/nature-example.mjs'
+import {exportExampleWorld} from '../tools/example-world.mjs'
 
 const {
  parseProject,serialize,design,fresh,initialView,createGrid,compareTerrain,acceptNature,previewNature,
@@ -43,7 +44,7 @@ async function temp(t){
  return tmp.dir
 }
 
-test('T1–T3 · 发布的存档原貌、灰度重建和双幅工程与四个 ZIP 逐格一致',async t=>{
+test('T1–T3 · 核对原始河谷，快照、灰度重建和双幅工程导出后逐格一致',async t=>{
  const root=await temp(t)
  const [site,snapshot,image,both]=await Promise.all(['site','snapshot','heightmap','comparison'].map(project))
  assert.equal(site.objects.length,0)
@@ -56,8 +57,10 @@ test('T1–T3 · 发布的存档原貌、灰度重建和双幅工程与四个 ZI
   ['source',report.source,valleyReference()],['snapshot',report.snapshot.world,full],
   ['heightmap',report.heightmap.world,rebuilt],['comparison',report.comparison.world,combined]
  ]){
-  const path=join(root,key)
-  await unpackTerrainWorld(file(key+'.zip'),expected.prefix,path)
+  // The original valley is an input. Rebuild its three derivatives from the saved projects.
+  const path=join(root,key),zip=key==='source'?file('source.zip'):join(root,key+'.zip')
+  if(key!=='source')await exportExampleWorld('v0.7-'+key,zip)
+  await unpackTerrainWorld(zip,expected.prefix,path)
   const result=await verifyTerrainWorld(path,grid.area??area,grid)
   assert.deepEqual(result,expected.verified)
   assert.equal(result.quarts,key==='comparison'?3024:1344)

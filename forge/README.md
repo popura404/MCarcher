@@ -144,7 +144,7 @@ MCP 工具路径均相对于服务工作区。`studio_status` 返回当前工程
 - `verifySavedTown` 使用设计引擎生成两条道路和两栋建筑，在 `game/` 中执行预检、施工和回读，再用存档读取器逐格验证。测试包含三个远处未加载的区块及仅供测试的方块 `mapstudio:fixture_beam`。发布 JAR 不含该方块。
 - `-PmcpQa verifyMcpPatch` 依赖项目根目录的 `npm ci` 安装与构建结果。测试通过构建后的 MCP 会话生成独立世界，导出包含 4,722 个位置的增量施工包。Forge 在 `mcp/` 下的独立测试世界中预检并施工，停服后核对方块与回退记录。
 - `verifyTerrain` 依赖根目录安装的编译工具及 `verifySavedTown` 导出的测试注册表。保留 0.1.0 发布 JAR 或完整 Git 历史，用于运行旧版解析器兼容测试。新世界输出至全新 `terrain-*/original/`，仅在 `game/world/` 副本上启动三次 Forge。首次在部分施工后人为制造原值冲突，停服后追加半条测试进度记录。第二次重载后核对可回退范围、执行恢复，再验证水沙更新 200 刻、取消和三种施工包。第三次重载并验证重复施工和完整回退。单元比较、原件校验值和日志检查点写入 `terrain-*/verified.json`。GameTest 会自动清场并放置信标，测试框架记录该小片区域的实际原值并还原，停服后对所有导出区块做全量比较。
-- 也可在完成上述构建后用 `node --experimental-strip-types test/terrain.mjs v0.7-comparison.zip` 对 `docs/examples/` 下的独立世界运行游戏读回。只提取副本所需的 `level.dat` 和 `region/*.mca`，不执行施工。模组地貌和方块需要在测试实例中具有相同注册项。
+- 也可在完成上述构建后用 `node --experimental-strip-types test/terrain.mjs v0.7-comparison.zip` 从 `docs/examples/` 下的同名工程重建世界并运行游戏读回。只提取副本所需的 `level.dat` 和 `region/*.mca`，不执行施工。模组地貌和方块需要在测试实例中具有相同注册项。
 - `verifyLinkedBundle` 在跨零点、含负坐标的关联测试世界中验证超出 50 万项的施工。逐包检查和应用，停服后重开副本，验证重复应用及逆序回退。与 `verifySavedTown` 和 `verifyTerrain` 合并调用可共用同一次目录导出。已有测试目录和编译输出时，也可直接运行 `node --experimental-strip-types test/terrain.mjs --bundle`。
 
 已归档的[游戏端验收数据](../docs/verification/v0.7-forge.json)列出旧包兼容性、区块读回、回退日志、水沙更新及独立世界 ZIP 核对结果。GameTest 使用真实游戏服务端和存档接口，未检查图形客户端显示效果。

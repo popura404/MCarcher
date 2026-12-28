@@ -5,7 +5,7 @@
 ## 游玩与取样
 
 1. 在独立的 Minecraft Java 1.20.1、Forge 47 实例中，把 `mcarcher-strata-1.20.1-0.1.0.jar` 放进 `mods/`。联机游玩时，服务端与客户端都应安装同一版本。测试版本为 Forge 47.4.0。
-2. 将 [北岭采样世界](../../../docs/examples/v0.9-strata-source.zip) 或 [大型城区](../../../docs/examples/v0.9-scale.zip) 解压到该实例的 `saves/`。每个存档目录的下一层应能直接看到 `level.dat`。如果游戏报告缺失方块，请退出并检查模组，保留原始压缩包。
+2. 将[北岭采样世界](../../../docs/examples/v0.9-strata-source.zip)解压到该实例的 `saves/`。若要游览松沙港，打开[大型城区工程](../../../docs/examples/v0.9-scale.mcs)并点 **生成存档**。每个存档目录的下一层应能直接看到 `level.dat`。如果游戏报告缺失方块，请退出并检查模组，保留原始压缩包。
 3. 在创造模式的自然方块分页查找“纹层岩”或“Banded Stone”。也可以执行 `/give @s mcarcher_strata:banded_stone`。与原木类似，点击顶面或底面时轴向为 Y，点击侧面时为 X 或 Z。用镐开采可获得方块物品。
 
 在编辑器中复核配方时，先使用配套工程内的方块目录，或在匹配实例中由施工模组运行 `/mapstudio catalog` 后导入实际的 `config/mapstudio/catalog.json`。静态 JAR 扫描只能用于名称和贴图等资源预览。此处的 [catalog.json](catalog.json) 为游戏导出目录中单独保留的纹层岩记录，示例生成工具将它与内置原版目录合并。

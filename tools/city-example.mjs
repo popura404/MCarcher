@@ -87,7 +87,7 @@ export async function verifyCityArchive(file,p,area,big){
  }finally{await tmp.cleanup()}
 }
 
-export async function exportCity(dir,big,p,{area,connections}){
+export async function buildCityArchive(big,p,{area,connections},now){
  assert.equal(p.world,undefined)
  const report=await compileWorld({flat:p.ground,items:p.objects,zones:p.zones,name:p.name,
   catalog:p.catalog?.blocks,biomeCatalog:p.catalog?.biomes})
@@ -110,16 +110,21 @@ export async function exportCity(dir,big,p,{area,connections}){
   if(changes.length)patch.push(JSON.stringify({format:'mc-map-patch-1',dimension:'minecraft:overworld',dataVersion:3465,palette:['minecraft:stone'],changes}))
   const spawn={x:connections[0].x,z:connections[0].z-12}
   const folder=prefix(big)
-  const world=await createFlatWorld({parent:tmp.dir,name:p.name,folder,ground:p.ground,spawn,spawnRadius:0,
+  const world=await createFlatWorld({parent:tmp.dir,name:p.name,folder,ground:p.ground,spawn,spawnRadius:0,now,
    patch,modBlocks:p.catalog?.blocks,modBiomes:p.catalog?.biomes})
   const bytes=await pack(world.path,folder)
-  const file=path(dir,big,'.zip')
-  await write(file,bytes)
-  const verified=await verifyCityArchive(file,p,area,big)
-  assert.equal(world.chunks,verified.chunks)
-  return {folder,bytes:bytes.length,sha256:hash(bytes),batches:report.patches.length,fringe:changes.length,
-   regions:world.regions,changes:world.changes-changes.length,biomes:world.biomeChanges,verified}
+  return {bytes,folder,chunks:world.chunks,batches:report.patches.length,fringe:changes.length,
+   regions:world.regions,changes:world.changes-changes.length,biomes:world.biomeChanges}
  }finally{await tmp.cleanup()}
+}
+
+export async function exportCity(dir,big,p,spec){
+ const {bytes,chunks,...summary}=await buildCityArchive(big,p,spec)
+ const file=path(dir,big,'.zip')
+ await write(file,bytes)
+ const verified=await verifyCityArchive(file,p,spec.area,big)
+ assert.equal(chunks,verified.chunks)
+ return {...summary,bytes:bytes.length,sha256:hash(bytes),verified}
 }
 
 function review(c){

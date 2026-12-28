@@ -116,14 +116,43 @@ test('按方块与群系各自坐标复算每包区块数，同一区块不得�
   assert.throws(()=>packetChunks(first,{...part,...bad},new Set()))
 })
 
-test('发布核验要求五份实测、三次关联世界读回和当前交付 ZIP，不能重复使用其他报告',()=>{
+test('Forge 从工程在独立目录重建南汀机厂，原始采样世界按原路径读取',async t=>{
+ const path=require('node:path')
+ const {createHash}=require('node:crypto')
+ const {prepareExampleArchive,extractExample}=await import('../forge/test/export-audit.mjs')
+ const tmp=await require('../world/test/fixtures.cjs').temporary()
+ t.after(()=>tmp.cleanup())
+ await assert.rejects(prepareExampleArchive('../v0.9-city.zip',tmp.dir))
+ for(const name of ['v0.7-source.zip','v0.9-strata-source.zip'])
+  assert.equal(await prepareExampleArchive(name,tmp.dir),path.join(__dirname,'../docs/examples',name))
+ const proof=proofs.find(p=>p.example==='v0.9-city.zip')
+ const file=await prepareExampleArchive(proof.example,tmp.dir)
+ assert.equal(file,path.join(tmp.dir,proof.example))
+ assert.equal(createHash('sha256').update(fs.readFileSync(file)).digest('hex'),proof.archiveSHA256)
+ const folder=path.join(tmp.dir,'original')
+ await extractExample(file,folder)
+ const hash=createHash('sha256')
+ for(const name of ['level.dat',...fs.readdirSync(path.join(folder,'region')).sort().map(f=>'region/'+f)])
+  hash.update(name).update(fs.readFileSync(path.join(folder,name)))
+ assert.equal(hash.digest('hex'),proof.sourceSHA256)
+})
+
+test('发布核验要求五份实测、三次关联世界读回、工程和重建世界的摘要，不能重复使用其他报告',()=>{
  const result=checkCity(proofs)
  assert.equal(Object.keys(result).length,5)
  assert.equal(Object.values(result).reduce((n,r)=>n+r.phases.length,0),7)
  assert.equal(result.scale.blocks,140378112)
  assert.throws(()=>checkCity(proofs.slice(1)))
  assert.throws(()=>checkCity([...proofs.slice(1),bundle]))
- assert.throws(()=>checkCity([{...proofs[0],archiveSHA256:'0'.repeat(64)},...proofs.slice(1)]))
+ for(const [i,proof] of proofs.entries()){
+  if(proof.example==='strata catalog')continue
+  const copy=structuredClone(proofs)
+  copy[i].archiveSHA256='0'.repeat(64)
+  assert.throws(()=>checkCity(copy))
+ }
+ const stale=structuredClone(proofs)
+ stale.at(-1).fixture.city.hashes['v0.9-city.mcs']='0'.repeat(64)
+ assert.throws(()=>checkCity(stale))
 })
 
 test('发布核验拒绝只读阶段写入、缺少确认、漏验重载、错误回退次序或残留群系',()=>{
