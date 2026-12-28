@@ -65,6 +65,7 @@ export class Viewport{
  gpu?:T.WebGLRenderer
  material=new T.MeshLambertMaterial({vertexColors:true,side:T.FrontSide})
  sun=new T.DirectionalLight(0xfff1d8,2.28)
+ readonly sunOffset=new T.Vector3(-74,135,76)
  ray=new T.Raycaster()
  dirty=true;fetch=true
  W=1;H=1;dpr=1
@@ -167,7 +168,7 @@ export class Viewport{
    cam.position.copy(aim).addScaledVector(dir,420);cam.lookAt(aim);this.camera=cam
   }
   this.camera.updateMatrixWorld()
-  this.sun.target.position.copy(aim);this.sun.position.copy(aim).add(new T.Vector3(-74,135,76))
+  this.sun.target.position.copy(aim);this.sun.position.copy(aim).add(this.sunOffset)
  }
  screen(x:number,y:number,z:number){
   const v=this.view

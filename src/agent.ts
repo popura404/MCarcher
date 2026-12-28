@@ -217,7 +217,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(prev)return receipt(prev)
    if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
    const {warehouse,residential,shop}=spec.counts
-   const summary=(spec.revisit?'重勘已确认街区':spec.city?'联合规划':'街区规划')+' · 仓库 '+warehouse+' · 住宅 '+residential+' · 商铺 '+shop+' · 种子 '+spec.seed
+   const summary=(spec.shaded?'林荫商住街 · 商住楼 '+residential+' 栋 · 底商 '+residential*4+' 间':
+    (spec.revisit?'重勘已确认街区':spec.city?'联合规划':'街区规划')+' · 仓库 '+warehouse+' · 住宅 '+residential+' · 商铺 '+shop)+' · 种子 '+spec.seed
    const ticket:Ticket={type:'district',proposalId:crypto.randomUUID(),revision:rev,status:'pending',title,text,spec,summary}
    checkCurrent()
    queueTicket(ticket)

@@ -42,6 +42,7 @@ function report(c:DistrictCandidate,districtId:string){
    dependencies:c.city.record.links.slice(0,512).map(({id,needs,lot,stage})=>({id,lot,stage,needs:needs.slice(0,32),total:needs.length}))
   }}:{}),
   districtId,ready,spec,survey,placed,shortfall,batches,construction:c.construction,alternatives:c.alternatives,
+  ...(spec.shaded?{shadedStreet:{shopfronts:placed.residential*4,trees:lots.reduce((n,l)=>n+(l.trees?.length??0),0)}}:{}),
   diff:c.diff,lockLotIds:c.lockLotIds,lockAreas:c.lockAreas,
   connected:network.connected,joins:network.joins,deadEnds:network.deadEnds,
   roads:network.roads.map(({id,role,grade,dependsOn,detour,road})=>({

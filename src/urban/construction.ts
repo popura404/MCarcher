@@ -39,7 +39,7 @@ export function districtObjects(project:Project,spec:DistrictSpec,network:RoadNe
   return painted as T
  }
  if(!revision)for(const street of network.roads)street.road=paint(street.road)
- return [...network.roads.map(s=>s.road),...plan.buildings.map(o=>paint(o))]
+ return [...network.roads.map(s=>s.road),...plan.buildings.map(o=>paint(o)),...plan.details??[]]
 }
 
 /** Cross-check actual carriageway and foundation cells against the detailed

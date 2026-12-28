@@ -10,6 +10,29 @@ release/
 .mcarcher-*.tmp
 /workspace/
 /out/
+/outputs/
+/coverage/
+*.tsbuildinfo
+
+# Local game files and exports
+/saves/
+/mods/
+/*.jar
+/*.zip
+/*.exe
+
+# Rebuild these two worlds from the street examples with districts:world.
+/docs/examples/MCarcher-Districts-1.20.1.zip
+/docs/examples/v0.9-shaded.zip
+
+# Machine-specific settings
+.env
+.env.*
+!.env.example
+!.env.sample
+.DS_Store
+Thumbs.db
+
 /world/test/.anvil-fixture-*/
 forge/.gradle/
 forge/build/

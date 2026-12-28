@@ -66,7 +66,8 @@ export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',sh
   if(!drawn&&!showLots)return ''
   const b=drawn?bounds(drawn):l.bounds,{x,z}=center(b)
   const color=drawn?useColor[drawn.style]:vacant?'#98655f':'#92bfe9'
-  const text=drawn?uses[drawn.style]:String(i+1).padStart(2,'0')
+  const text=drawn?c.spec.shaded?'商住':uses[drawn.style]:String(i+1).padStart(2,'0')
+  const trees=drawn&&l.trees?l.trees.map(t=>'<circle cx="'+(t.x+.5)+'" cy="'+(t.z+.5)+'" r="1.8" fill="#318759" stroke="#b5e490" stroke-width=".35"><title>行道树</title></circle>').join(''):''
   const room=(b.maxX-b.minX+1)*k>text.length*(drawn?13:9)&&(b.maxZ-b.minZ+1)*k>15
   const visible=stage==='lots'||drawn||selected===l.id
   const label=room&&visible?'<text x="'+x+'" y="'+z+'" text-anchor="middle" dominant-baseline="middle" fill="'+(drawn?'#181d22':'#e2eff9')+'" font-size="'+11/k+'" font-weight="600">'+text+'</text>':''
@@ -74,6 +75,6 @@ export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',sh
   return '<g data-lot="'+esc(l.id)+'" data-status="'+l.status+'" data-street="'+esc(l.roadId)+'" data-use="'+(l.use??'')+'"><title>'+esc(lotLabel(i)+' · '+frontage[l.front]+'向 · '+l.width+' × '+l.depth+' · '+(l.reason??(l.use?uses[l.use]:'空地')))+'</title>'+
    '<rect '+boxSize(b)+' opacity="'+(visible||vacant?1:.3)+'" fill="'+color+'" fill-opacity="'+(drawn?'.94':'.27')+'" stroke="'+(selected===l.id?'#fff':color)+'" stroke-width="'+(selected===l.id?2.5:1)+'" vector-effect="non-scaling-stroke"'+(vacant?' stroke-dasharray="3 3"':'')+'/>'+
    (vacant?'<rect '+boxSize(b)+' fill="url(#planKeep)"/>':'')+label+
-   (path||(!vacant&&(stage==='lots'||drawn)?entrance(l,k):''))+'</g>'
+   trees+(path||(!vacant&&(stage==='lots'||drawn)?entrance(l,k):''))+'</g>'
  }).join('')
 }

@@ -1,7 +1,7 @@
 import {$,escapeHtml as esc} from '../api'
 import {center,hit,limit,type Bounds,type Point} from '../model'
-import {field,get,icon,number,pair} from '../ui'
-import {districtSpec,DISTRICT_DEFAULTS,DEFAULT_COUNTS} from '../urban/spec'
+import {check,field,get,icon,number,pair} from '../ui'
+import {districtSpec,DISTRICT_DEFAULTS,DEFAULT_COUNTS,SHADED_COUNTS,shadedDefaults} from '../urban/spec'
 import type {Connection,DistrictSpec} from '../urban/types'
 import type {planChoices} from './choices'
 import type {Viewport} from '../viewport'
@@ -36,6 +36,8 @@ export function planFields(area:Bounds,choices:string){
  </div>
  <div class="planGroup">
   <div class="planRow"><b>建筑目标</b><span>单位 · 栋</span><button type="button" id="planOnlyRoads">仅规划路网</button></div>
+  <label class="planRow">${check('shaded',false)}林荫商住街</label>
+  <p id="shadedHint" hidden>住宅按商住楼计，每栋 4 间底商。请选平地，用东西向或南北向直路，退距 5–12 格。可排除整栋地块。</p>
   ${pair(field('仓库',number('warehouse',DEFAULT_COUNTS.warehouse,0,128),true),field('住宅',number('residential',DEFAULT_COUNTS.residential,0,128),true),field('商铺',number('shop',DEFAULT_COUNTS.shop,0,128),true))}
   ${pair(setting('setback','临街退距',1,14),setting('gap','楼间距',1,32))}
  </div>${choices}
@@ -52,6 +54,26 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  palette:ReturnType<typeof planChoices>,hasArea:boolean,city:ReturnType<typeof import('./city-form').cityForm>){
  const preserve=preservation(vp.project,map,invalidate)
  palette.init()
+ const shaded=get('shaded'),water=get('city.water')
+ let ordinary:Record<string,string>|undefined
+ function setShaded(on:boolean){
+  if(on&&!ordinary){
+   const defaults={...shadedDefaults(num('sidewalk'),num('setback')),...SHADED_COUNTS}
+   ordinary=Object.fromEntries(Object.keys(defaults).map(k=>[k,get(k).value]))
+   for(const [k,v] of Object.entries(defaults))get(k).value=String(v)
+  }else if(!on&&ordinary){
+   for(const [k,v] of Object.entries(ordinary))get(k).value=v
+   ordinary=undefined
+  }
+  shaded.checked=on
+  water.disabled=on
+  $('shadedHint').hidden=!on
+  for(const k of ['warehouse','shop','spacing','planZone.warehouse','planZone.shop','planStyle.warehouse','planStyle.shop','planStyle.residential'])
+   get(k).disabled=on
+  $<HTMLSelectElement>('planTheme').disabled=on
+ }
+ shaded.onchange=()=>setShaded(shaded.checked)
+ water.addEventListener('input',()=>{shaded.disabled=water.value!=='off'})
  const confirm=$('planUseBounds')
  confirm.hidden=hasArea
  confirm.onclick=()=>{confirm.hidden=true;invalidate()}
@@ -129,6 +151,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  }
  $('autoConnection').onclick=()=>{manual=true;points.length=0;showConnections();invalidate()}
  $('planOnlyRoads').onclick=()=>{
+  setShaded(false)
   for(const key of Object.keys(DEFAULT_COUNTS))get(key).value='0'
   invalidate()
  }
@@ -166,10 +189,15 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
     const [x,y,z]=axes.map(a=>num('connection'+i+a))
     return {x,y,z,...(roadId?{roadId}:{})}
    })
+   const choices=palette.read()
+   if(shaded.checked){
+    choices.styles=choices.styles?.road?{road:choices.styles.road}:undefined
+    choices.zoning=choices.zoning?.residential?{residential:choices.zoning.residential}:undefined
+   }
    return districtSpec(vp.project,{
     area:readBox(),connections,counts:{warehouse:num('warehouse'),residential:num('residential'),shop:num('shop')},
     ...Object.fromEntries(Object.keys(DISTRICT_DEFAULTS).map(k=>[k,num(k)])),
-    ...palette.read(),...preserve.read(),excludedLotIds,city:city.read()
+    ...choices,...preserve.read(),excludedLotIds,city:city.read(),shaded:shaded.checked
    })
  }
  return {
@@ -181,6 +209,8 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    return spec
   },
   write(spec:DistrictSpec){
+   setShaded(!!spec.shaded)
+   shaded.disabled=!!spec.city
    confirm.hidden=true
    for(const [k,v] of Object.entries(spec.area))get(k).value=String(v)
    for(const k of Object.keys(DISTRICT_DEFAULTS) as (keyof typeof DISTRICT_DEFAULTS)[])get(k).value=String(spec[k])

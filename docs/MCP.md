@@ -184,6 +184,8 @@
 
 ## 离线规划街区
 
+**林荫商住街**　在普通平地规划参数中传 `shaded: true`，或用「榕荫路」起草方案。默认目标为 12 栋商住楼，每栋有四间底商。用 `counts.residential` 指定楼栋数，独立商铺和仓库均为 0。主路限东西向或南北向平直段，最多两个接点，`spacing` 为 0，单侧人行道至少 2 格，退距默认 7 格，可选 5–12 格。预览的 `shadedStreet` 返回底商与树木数量。支持排除地块后重新试算，不支持局部重排或联合规划。
+
 先读取 `studio_status` 的 `revision`，在平地或已关联的 Java 1.20.1 世界调用 `plan_district`。以下参数适合 224 × 192 格平地。将 `revision` 换成当前值。
 
 ```json
@@ -468,15 +470,18 @@
 
 独立 MCP 与桌面协作端均在 `studio_status.packs` 返回已启用的扩展包编号、版本和可选命名空间。提供 `namespace` 的包还返回 `rulesLoaded`，只有当前实际选中的材料规则来源为 `true`。启用包后即使其材料规则未被选中，仍可按授权使用设计文档。旧字段 `adapters.namespaces` 和 `adapters.warnings` 继续提供当前材料规则和加载提示数。通过 `list_skills` 查询已分享的设计文档，`packId` 表示来源。安装[扩展包](扩展包.md)后独立服务需重启，新文档必须通过 `--skills` 明确授权。`search_blocks` 可按中文别名查找候选，使用 `registeredOnly: true` 核对注册状态。
 
-独立服务内置 16 份技能，默认启用 13 份。下列三份建筑预设默认关闭。`--skills facade-depth,china-millennium,china-districts` 仅启用这三份预设。该选项替换默认列表，同时启用的其他技能需在同一列表中指定。
+独立服务内置 17 份技能，默认启用 13 份。下列四份建筑预设默认关闭。`--skills building-design,irregular-building` 可同时启用整楼布局和异形建筑。该选项替换默认列表，同时启用的其他技能需在同一列表中指定。
 
 | 预设 | 分类 | 适用场景 |
 |---|---|---|
+| [irregular-building](../packs/architecture/irregular-building.md) | 整栋建筑 | 弧墙与穹顶、楔形斜墙、波浪屋面、庭院退台、扭转楼板，附[五馆巡览工程](examples/v0.9-irregular.mcs) |
 | [facade-depth](../packs/architecture/facade-depth.md) | 外墙与屋顶 | 针对平直墙面设计退窗、跨层边框、入口雨棚和转角折檐，附三层阅览室 |
-| [china-millennium](../packs/china-city/china-millennium.md) | 整栋建筑 | [17 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
-| [china-districts](../packs/china-city/china-districts.md) | 整栋建筑 | [8 套连片街区](大陆街区图册.md)，含大厦与商业街、住宅小区、厂区和校园，每类各有两个年代的样例 |
+| [china-millennium](../packs/china-city/china-millennium.md) | 整栋建筑 | [18 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
+| [china-districts](../packs/china-city/china-districts.md) | 整栋建筑 | [8 套连片街区和独立的榕荫路](大陆街区图册.md)，含沿街底商、大厦、住宅小区、厂区和校园 |
 
-三份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块。仅新建的千禧年默认家属楼具有上述联动关系，其他模板的独立外挑件仍需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
+四份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块。仅新建的千禧年默认家属楼具有上述联动关系，其他模板的独立外挑件仍需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
+
+默认启用的 [通用街景](扩展包.md#通用街景) 可用 `{"template":"street-layout","variant":"boulevard","origin":{"x":0,"y":64,"z":0}}` 试算林荫主街。用 `sidewalk` 补已有道路的一侧，用 `court` 放置步行前庭。省略 `variant` 沿用河岸支路和杂货铺。
 
 `list_skills` 仅列出已启用的技能，支持按 `category`、`mod` 和 `query` 筛选。分类和模组标签来自技能元数据。`mod` 支持模组 ID、`vanilla`、`modded` 或 `unmarked`。`offset` 和 `limit` 控制分页，`verbose` 控制是否附带说明。导入模组不会自动启用技能。
 
@@ -493,7 +498,19 @@
 
 ### 同一技能的多个模板
 
-技能含多个模板时，`list_skills` 和 `read_skill` 返回的 `variants` 仅列出默认模板之外的编号。`china-millennium` 默认模板为家属院单元楼。下表为其中三套模板的相对坐标范围，包含两端和外挑件。图册列出[全部 17 套模板的编号、原点和占地范围](千禧年建筑.md#落位范围)。
+技能含多个模板时，`list_skills` 和 `read_skill` 返回的 `variants` 仅列出默认模板之外的编号。读取较长模板时，如有 `nextOffset`，将它作为下一次请求的 `offset`，拼接各页 `markdown` 后再解析 JSON。
+
+`irregular-building` 的五套模板均以南侧入口步道中心的地板格为原点，范围含两端。用 `validate_design` 试算扭转塔可传 `{"revision":"<revision>","template":"irregular-building","variant":"twist","origin":{"x":40,"y":64,"z":0}}`。每栋由一项 `structure.add` 生成，落位后按投影移动或旋转。需要改跨度、角度或楼层时，先取模板重排 `boxes`。落位后用 `read_blocks` 核查门洞和楼梯。
+
+| `variant` | [方块模型](images/irregular-building.png) | X | Y | Z |
+|---|---|---|---|---|
+| 省略 | 椭圆穹顶天文馆 | −11…11 | 0…13 | −21…0 |
+| `wedge` | 楔形斜街展厅 | −13…13 | 0…14 | −28…0 |
+| `wave` | 双峰波浪顶市集 | −16…16 | 0…11 | −21…0 |
+| `terrace` | 双翼退台阅览馆 | −14…14 | 0…11 | −26…0 |
+| `twist` | 五层扭转观景楼 | −10…10 | 0…25 | −22…0 |
+
+`china-millennium` 默认模板为家属院单元楼。下表为其中三套模板的相对坐标范围，包含两端和外挑件。图册列出[全部 18 套模板的编号、原点和占地范围](千禧年建筑.md#落位范围)。
 
 | `variant` | 单独放置的内容 | X | Y | Z |
 |---|---|---|---|---|
@@ -510,13 +527,13 @@
 
 ### 大陆街区
 
-使用 `--skills china-districts` 单独启用。省略 `variant` 放置北苑会展城。其他七个编号分别为 `electronics`、`workers`、`garden`、`mill`、`industrial`、`middle`、`university`。一次请求放置一片，建议先试算并检查 `districtAudit` 和 `inspect_district`，再按返回的 `planId` 和当前 `revision` 应用。
+使用 `--skills china-districts` 单独启用。省略 `variant` 放置北苑会展城。其他编号为 `electronics`、`workers`、`garden`、`mill`、`industrial`、`middle`、`university`、`shaded`。一次请求放置一片，建议先试算并检查 `districtAudit` 和 `inspect_district`，再按返回的 `planId` 和当前 `revision` 应用。
 
 ```json
 {"revision":"<revision>","template":"china-districts","variant":"mill","origin":{"x":0,"y":64,"z":-192}}
 ```
 
-原点位于南侧大道中心线，建筑向北展开。相邻地块向东加 224 格、向北减 192 格。街道端部会重叠，相接时由路网合并。地块边界、楼高、连片工程和分批导出范围见[街区图册](大陆街区图册.md#拼接与分批施工)。
+榕荫路 `shaded` 的原点是十字路口地面。单栋楼使用 `china-millennium` 下的 `shop-house`。原有八区的原点位于南侧大道中心线，建筑向北展开。相邻地块向东加 224 格、向北减 192 格。街道端部会重叠，相接时由路网合并。地块边界、楼高、连片工程和分批导出范围见[街区图册](大陆街区图册.md#拼接与分批施工)。
 
 读取 `{"name":"china-districts","part":"template","variant":"mill"}` 时按响应的 `nextOffset` 继续请求，将各页 `markdown` 依次拼接后解析 JSON。桌面端和独立服务均使用 `part: "template"`，试算及提案用 `template: "china-districts"`。旧版桌面参数 `exercise` 可兼容读取及提交，请勿与 `template` 混用。只需放置时可直接使用模板名和编号，省去分页读取。
 
@@ -526,7 +543,7 @@
 
 - **模板定义**　`mapstudio` 代码块定义默认模板，附加模板的代码块标签为 `mapstudio <编号>`，如 `mapstudio landmark`。编号遵循技能名格式，不得重复或使用 `default`。
 - **读取范围**　每个展开后的模板独立包含 `anchor` 和 `operations`。指南不包含模板代码块。
-- **内置街区引用**　可用 `{"anchor":"center","district":"convention"}` 引用北苑会展城。其余七个 `district` 值与各自的 `variant` 一致。同一文档内每个街区只能引用一次。引用只接受这两个字段，不能传入路径或外部资源。读取模板时仍返回常规操作，放置时仍经过规划器校验。
+- **内置街区引用**　可用 `{"anchor":"center","district":"convention"}` 引用北苑会展城。其他街区及单栋商住楼的 `district` 值与各自的 `variant` 一致。同一文档内每个街区只能引用一次。引用只接受这两个字段，不能传入路径或外部资源。读取模板时仍返回常规操作，放置时仍经过规划器校验。
 - **容量与更新**　单文件上限 128 KiB，最多启用 64 份自定义技能，总计不超过 4 MiB。文件更新在服务重启后生效。
 
 ### 资源导入

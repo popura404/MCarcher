@@ -12,35 +12,38 @@ import {temporary} from '../world/test/fixtures.cjs'
 import {buildDistrictWorld} from '../tools/district-world.mjs'
 import {bundle} from './bundle.mjs'
 
-const {districtProject,design,stateResolver,serialize,parseProject,createSession}=bundle(`
- export {districtProject} from './src/districts/projects'
+const {districtProject,openDistrict,design,stateResolver,serialize,parseProject,createSession}=bundle(`
+ export {districtProject,openDistrict} from './src/districts/projects'
  export {design,serialize,parseProject} from './src/model'
  export {createSession} from './mcp/session'
  export {stateResolver} from './src/registry'
 `)
 
-// Compare the distributed save with one unsliced rendering. Chunk boundaries
+// Compare a fresh export with the editable .mcs rendered in one pass. Chunk boundaries
 // split several roads and junctions, so checking the eight lots in isolation
 // would miss disappearing stripes or two batches claiming the same chunk.
-async function verify(file){
+async function verify(file,project,shaded){
+ const prefix=shaded?'MCarcher-Rongyin-3/':'MCarcher-Districts-2000/'
+ const [sx,sz]=shaded?[0,0]:[215,-185]
  const {selected,at}=await centralDir(file,(await file.stat()).size,()=>true)
- assert.equal(selected.length,7)
+ assert.equal(selected.length,shaded?5:7)
  const expected=new Map(),resolve=stateResolver()
- design(districtProject('all').project.objects,(x,y,z,state)=>{
+ design(project.objects,(x,y,z,state)=>{
   const key=[x>>4,z>>4].join()
   if(!expected.has(key))expected.set(key,new Map())
   expected.get(key).set(y*256+(z&15)*16+(x&15),resolve(state))
  })
- assert.equal(expected.size,1376)
+ assert.equal(expected.size,shaded?78:1385)
  let checked=0,level
  for(const entry of selected){
   assert.ok(entry.len<=8*1024*1024)
   const bytes=await readRaw(file,entry,at)
-  if(entry.name==='MCarcher-Districts/level.dat'){
+  assert.ok(entry.name.startsWith(prefix))
+  if(entry.name===prefix+'level.dat'){
    level=nbt.parseLevel(gunzipSync(bytes,{maxOutputLength:1048576}))
    continue
   }
-  const match=/^MCarcher-Districts\/region\/r\.(-?\d+)\.(-?\d+)\.mca$/.exec(entry.name)
+  const match=/^region\/r\.(-?\d+)\.(-?\d+)\.mca$/.exec(entry.name.slice(prefix.length))
   assert.ok(match,entry.name)
   for(const [slot,status] of maskFromHeader(bytes,bytes.length).entries()){
    if(!status)continue
@@ -61,18 +64,40 @@ async function verify(file){
     if(actual!==want)assert.equal(actual,want,[x,y,z].join())
     checked++
    }
-   if(cx===(215>>4)&&cz===(-185>>4)){
-    assert.deepEqual([64,65,66].map(y=>blockAt(chunk,215,y,-185)),
-     ['minecraft:smooth_stone','minecraft:air','minecraft:air'])
+   if(cx===(sx>>4)&&cz===(sz>>4)){
+    assert.deepEqual([64,65,66].map(y=>blockAt(chunk,sx,y,sz)),
+     [shaded?'minecraft:gray_concrete':'minecraft:smooth_stone','minecraft:air','minecraft:air'])
    }
    expected.delete(id)
   }
  }
  assert.equal(level.DataVersion,3465)
- assert.deepEqual([level.SpawnX,level.SpawnY,level.SpawnZ],[215,65,-185])
+ assert.deepEqual([level.SpawnX,level.SpawnY,level.SpawnZ],[sx,65,sz])
  assert.equal(expected.size,0)
- assert.equal(checked,2284338)
+ assert.equal(checked,shaded?216991:2343525)
 }
+
+async function verifyExport(project,shaded){
+ const tmp=await temporary()
+ try{
+  const file=path.join(tmp.dir,'rebuilt.zip')
+  await writeFile(file,await buildDistrictWorld(undefined,{shaded}),{flag:'wx'})
+  const handle=await open(file)
+  try{await verify(handle,project,shaded)}finally{await handle.close()}
+ }finally{await tmp.cleanup()}
+}
+
+test('Rongyin opens at pedestrian eye level and its Java export matches every designed cell',async()=>{
+ const file=await readFile(new URL('../docs/examples/v0.9-shaded.mcs',import.meta.url))
+ const p=parseProject(gunzipSync(file).toString())
+ assert.equal(p.view.mode,'walk')
+ assert.equal(p.view.y,p.ground+2.62)
+ assert.equal(p.world,undefined)
+ assert.equal(p.catalog,undefined)
+ const {project,view}=openDistrict('shaded',920,750)
+ assert.equal(serialize(p,p.view),serialize(project,view))
+ await verifyExport(p,true)
+})
 
 test('the downloadable v0.3 city reopens with all editable objects, marks and no local paths',async()=>{
  const file=await readFile(new URL('../docs/examples/v0.3-city.mcs',import.meta.url))
@@ -80,25 +105,14 @@ test('the downloadable v0.3 city reopens with all editable objects, marks and no
  const {project,view}=districtProject('all')
  assert.equal(p.world,undefined)
  assert.equal(p.catalog?.sources,undefined)
- assert.equal(p.objects.length,228)
+ assert.equal(p.objects.length,230)
  assert.equal(p.marks.length,8)
  assert.deepEqual(JSON.parse(serialize(p,p.view)),JSON.parse(serialize(project,view)))
 })
 
-test('the downloadable vanilla world matches every designed cell in the joined city',async t=>{
- const file=await open(new URL('../docs/examples/MCarcher-Districts-1.20.1.zip',import.meta.url))
- t.after(()=>file.close())
- await verify(file)
-})
-
-test('automatic chunk batches rebuild the entire sample with no missing road seams',async()=>{
- const tmp=await temporary()
- try{
-  const file=path.join(tmp.dir,'rebuilt.zip')
-  await writeFile(file,await buildDistrictWorld(),{flag:'wx'})
-  const handle=await open(file)
-  try{await verify(handle)}finally{await handle.close()}
- }finally{await tmp.cleanup()}
+test('automatic chunk batches rebuild the editable city with no missing road seams',async()=>{
+ const file=await readFile(new URL('../docs/examples/v0.3-city.mcs',import.meta.url))
+ await verifyExport(parseProject(gunzipSync(file).toString()),false)
 })
 
 test('MCP exports an edited full-city .mcs with hidden objects and protected pavement',async t=>{
@@ -114,7 +128,7 @@ test('MCP exports an edited full-city .mcs with hidden objects and protected pav
  const {revision}=await session.call('studio_status',{},signal)
  const out=await session.call('export_design',{revision,format:'world',path:'city'},signal)
  assert.equal(out.valid,true)
- assert.ok(out.batches>1&&out.count>2_000_000&&out.count<2_284_338)
+ assert.ok(out.batches>1&&out.count>2_000_000&&out.count<2_343_525)
  assert.ok(out.skipped>0)
  assert.equal(out.changes,out.count)
  assert.equal(out.revision,revision)

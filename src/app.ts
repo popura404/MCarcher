@@ -8,7 +8,7 @@ import {$,escapeHtml as esc,invoke,readChunks,errorText} from './api'
 import {paint,icon,btn,section,field,input,number,check,pair,select,badge,modal,get,val,num,toast,fail,close,dialog,styles,materials} from './ui'
 import {surfaceContext} from './ai-context'
 import {showSkills,ensureSkills,activeSkills,resetAssistantSkills,applyPacks} from './skill-ui'
-import {districtProject,type City} from './districts/projects'
+import {openDistrict,type City} from './districts/projects'
 import {refSize} from './skill-access'
 import {exercise,skillReferences,type SkillDoc} from './skills'
 import {summary,aiPrompt} from './planner'
@@ -1048,11 +1048,12 @@ function review(text:string,template?:SkillDoc){
 }
 function openCity(key:City){
  return ensureSaved(()=>{
-  const {project,view}=districtProject(key,vp.W,vp.H)
+  const {project,view}=openDistrict(key,vp.W,vp.H)
   close()
   reset(project,undefined,view)
   tab='marks';render()
-  toast('左侧书签可定位各街区。生成存档会自动分批合并，导出施工包请按选区分批。',false,6500)
+  toast(key==='shaded'?'榕荫路 · 点击「载入模型」选择本机 1.20.1 客户端 JAR，可查看原版材质。':
+   '左侧书签可定位各街区。生成存档会自动分批合并，导出施工包请按选区分批。',false,6500)
  })
 }
 function skillLibrary(){

@@ -1,4 +1,4 @@
-import type {Building,DetailBox} from '../../engine/model.ts'
+import type {Building,DetailBox,FloorPlan} from '../../engine/model.ts'
 import {transformState} from '../../engine/states.ts'
 
 // One neighbourhood = 224 × 192 blocks. X east, Z south. The origin is on
@@ -6,7 +6,7 @@ import {transformState} from '../../engine/states.ts'
 export const frontage=224,depth=192
 export type Pair=[number,number]
 type Options=Partial<Pick<Building,'style'|'rotation'|'facade'|'use'|'finish'|'crown'|'floorPlans'|'doorOffset'|
- 'wall'|'roof'|'floor'|'trim'|'glass'|'split'|'bay'|'furnished'>>
+ 'wall'|'roof'|'floor'|'trim'|'glass'|'split'|'bay'|'furnished'>>&{floorRanges?:{from:number,to:number,set:FloorPlan}[]}
 
 export const white='white_concrete',tile='smooth_quartz',stone='smooth_stone',grey='polished_andesite',
  red='red_terracotta',blue='cyan_stained_glass',sky='light_blue_stained_glass',iron='iron_block',

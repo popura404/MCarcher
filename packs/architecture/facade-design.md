@@ -16,6 +16,10 @@ metadata:
 
 masonry 用窄窗和砖墙为书架留背板，浅砂岩 trim 统一过梁与檐口。首层大堂用 frame 明框大窗。ribbon 横窗适合连续橱窗，loggia 外廊适合公寓。crown 可选 parapet 天窗围檐、plant 屋面机组或 garden 绿地。
 
+## 街树与开间
+
+临街时先从人行道两端看入口。对照 street-layout 的步道宽度，把树干排在窗间墙前，树冠与挑檐留缝。门前铺地延续门洞的中线，路灯移到相邻开间。
+
 ## 局部改窗
 
 仅改二层窗型时，edit.set 传 `{"floorPlans":{"1":{"facade":"ribbon"}}}`，保留其余楼层和摆件。整楼材质用 wall、trim、glass、roof。inspect_building 核对窗边隔墙、主门、灯具及街角两侧末跨。

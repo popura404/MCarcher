@@ -9,6 +9,7 @@ export type Zoning=Partial<Record<Use,'any'|'west'|'east'|'north'|'south'|'main'
 export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
  revisit?:string
+ shaded?:boolean
  city?:import('../city/types').CitySpec
  area:Bounds
  connections:Connection[]
@@ -122,6 +123,8 @@ export interface DistrictLot {
  y:number
  entry:Point
  sidewalk:Point
+ /** Actual trees placed along the pavement of a mixed-use lot. */
+ trees?:{x:number,z:number}[]
  use?:Use
  buildingId?:string
  /** Local settings follow a plot and its use, including currently empty
@@ -133,6 +136,7 @@ export interface DistrictLot {
 export interface LotPlan {
  lots:DistrictLot[]
  buildings:Building[]
+ details?:Item[]
  retainedLotIds?:string[]
  /** Existing layouts receiving only a new palette, not new buildings. */
  repaintLotIds?:string[]

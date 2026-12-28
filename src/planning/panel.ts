@@ -139,8 +139,8 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   buttons()
  }
  function buttons(){
-  adjust.disabled=!origin()
-  adjust.title=adjust.disabled?'请先试算出可用的整片方案':'锁定满意区域，只重算指定范围和用途'
+  adjust.disabled=!origin()||!!origin()?.spec.shaded
+  adjust.title=origin()?.spec.shaded?'林荫商住街可排除地块或整片重排':adjust.disabled?'请先试算出可用的整片方案':'锁定满意区域，只重算指定范围和用途'
   back.hidden=!previous&&!dirty
   back.textContent=dirty?'放弃调整':'恢复上个方案'
   all.hidden=!omitted.size
@@ -157,7 +157,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  }
  function mode(edit:boolean){
   const c=origin()
-  if(edit&&!c)return
+  if(edit&&(!c||c.spec.shaded))return
   local=edit;dirty=false
   assistant.mode(edit)
   $('planFull').hidden=edit;$('planRevision').hidden=!edit

@@ -44,7 +44,8 @@ function checkCommands(version,commands,options){
 function checkPackScene(name,log){
  if(name==='packs'){
   assert.match(log,/Pack ZIP drop, folder, opt-in, .*preview and removal OK/)
-  assert.match(log,/All 5 built-in switches, persisted all-off state and 16 restored documents OK/)
+  const expected=require('../packs/builtins.cjs').reduce((n,p)=>n+p.documents.length,0)
+  assert.ok(log.includes('All 5 built-in switches, persisted all-off state and '+expected+' restored documents OK'))
  }
  if(name==='skills')assert.match(log,/Pack library, templates, .*AI references and removal OK/)
 }

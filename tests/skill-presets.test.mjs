@@ -14,7 +14,7 @@ const {parseSkill,tagSkill,categoryLabel,modLabel,exercise,referencedSkills,skil
 
 const yu='yuushya',dd='doomsday_decoration'
 const manifest={
- 'facade-depth':['facade'],'china-millennium':['building'],'china-districts':['building'],
+ 'irregular-building':['building'],'facade-depth':['facade'],'china-millennium':['building'],'china-districts':['building'],
  'building-design':['building'],'facade-design':['facade'],'floor-design':['floor'],'interior-design':['interior'],
  'yuushya-facades':['facade',yu],'doomsday-interiors':['interior',dd],'corner-shop':['building'],
  'harbor-workshop':['building'],'street-layout':['road'],'yuushya-roads':['road',yu],
@@ -25,8 +25,8 @@ const sample=JSON.stringify({anchor:'center',operations:[{type:'building.add',na
 const fence='~~~~mapstudio\n'+sample+'\n~~~~'
 const byName=name=>presets.find(p=>p.name===name)
 
-test('packaged shelf contains 16 distinct authored presets, excluding the Codex integration guide',()=>{
- assert.equal(presets.length,16)
+test('packaged shelf contains distinct authored presets, excluding the Codex integration guide',()=>{
+ assert.equal(presets.length,Object.keys(manifest).length)
  assert.equal(presetNames.has('map-studio'),false)
  assert.deepEqual(presetNames,new Set(Object.keys(manifest)))
  for(const doc of presets){
@@ -129,7 +129,7 @@ test('preferences start empty and restore only exact, explicitly enabled preset 
 
 test('list filters run before pagination, include either declared mod and expose summaries only',()=>{
  const list=a=>listSkills(presets,isPreset,a)
- assert.equal(list({mod:'vanilla'}).total,12)
+ assert.equal(list({mod:'vanilla'}).total,13)
  assert.equal(list({mod:'unmarked'}).total,0)
  assert.equal(list({mod:dd}).total,2)
  assert.equal(list({category:'外墙与屋顶',mod:yu}).skills[0].name,'yuushya-facades')

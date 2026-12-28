@@ -37,7 +37,7 @@ async function compileScene(name,variant,extra){
  const states=new Map(changes.map(([x,y,z,i])=>[[x-origin.x,y-origin.y,z-origin.z].join(),palette[i]]))
  assert.equal(states.size,report.generatedWrites,'exterior parts must not overwrite the building')
  const at=(x,y,z)=>states.get([x,y,z].join())?.split('[')[0]
- return {at,items}
+ return {at,items,states}
 }
 
 async function build(name,variant){
@@ -122,6 +122,109 @@ function routes(at,x=0,z=0,y=0){
  }
  return (a,b)=>assert.ok(seen.has(a+','+b),'unreachable at '+[a,y,b])
 }
+
+// Test the final voxel grid, after openings and finishing materials overwrite
+// the shell. A diagonal contact alone must not support a rib, lamp or stair.
+async function irregular(variant){
+ const {at,states,items}=await compileScene('irregular-building',variant)
+ assert.deepEqual(items.map(o=>o.kind),['prefab'])
+ const unseen=new Set([...states.keys()].filter(k=>states.get(k)!=='minecraft:air'))
+ const queue=[[0,0,0]]
+ assert.ok(unseen.delete('0,0,0'))
+ for(const [x,y,z] of queue){
+  for(const p of [[x-1,y,z],[x+1,y,z],[x,y-1,z],[x,y+1,z],[x,y,z-1],[x,y,z+1]]){
+   if(unseen.delete(p.join()))queue.push(p)
+  }
+ }
+ assert.equal(unseen.size,0,'detached block at '+unseen.values().next().value)
+ return {at,states}
+}
+
+test('Elliptical hall has a closed stepped perimeter above its door and a hollow dome',async()=>{
+ const {at}=await irregular()
+ const widths=[10,10,10,9,9,8,7,5,3]
+ for(let d=-8;d<=8;d++){
+  const z=d-12,w=widths[Math.abs(d)],inner=widths[Math.abs(d)+1]??0
+  for(let x=-w;x<=w;x++){
+   assert.ok(at(x,0,z))
+   assert.equal(!!at(x,5,z),Math.abs(x)>=inner)
+   assert.ok(Array.from({length:8},(_,i)=>at(x,i+6,z)).some(Boolean),'roof gap at '+[x,z])
+  }
+ }
+ assert.equal(at(10,0,-20),undefined)
+ for(let y=1;y<=12;y++)assert.equal(at(0,y,-12),undefined)
+ assert.equal(at(1,13,-12),'minecraft:light_blue_stained_glass')
+ assert.equal(at(0,1,-4),'minecraft:air')
+ routes(at)(0,-17)
+})
+
+test('Wedge follows the diagonal lot, seals each wall step and reaches the narrow exhibit',async()=>{
+ const {at}=await irregular('wedge')
+ for(let i=0;i<=24;i++){
+  const z=-28+i,right=-6+Math.floor(3*i/4),top=14-Math.floor(i/3)
+  assert.equal(at(right+2,0,z),undefined)
+  assert.ok(at(right,3,z))
+  if(i>0&&i%4!==1)assert.ok(at(right-1,3,z))
+  for(let x=-12;x<=right;x++)assert.ok(at(x,top,z),'missing roof at '+[x,top,z])
+ }
+ assert.equal(at(0,1,-4),'minecraft:air')
+ routes(at)(-8,-23)
+})
+
+test('Market has two glazed crests, continuous roof joints and clear crossing aisles',async()=>{
+ const {at}=await irregular('wave')
+ const heights=[6,6,6,7,8,9,10,10,11,11,11,10,10,9,8,7,7]
+ for(let x=-16;x<=16;x++)for(let z=-21;z<=-1;z++){
+  const top=heights[Math.abs(x)],next=heights[Math.abs(x+1)]??top
+  assert.ok(at(x,top,z))
+  assert.equal(at(x,top+1,z),undefined)
+  if(next<top)assert.ok(at(x,next,z))
+  if(next>top)assert.ok(at(x+1,top,z))
+  if(Math.abs(x)===9)assert.equal(at(x,top,z),'minecraft:light_blue_stained_glass')
+ }
+ const reach=routes(at)
+ for(const [x,z] of [[0,-21],[-16,-10],[16,-10],[-9,-3],[9,-3],[-9,-13],[9,-13]])reach(x,z)
+})
+
+function northFlight(at,states,x,y,z){
+ for(let step=1;step<=5;step++){
+  assert.match(states.get([x,y+step,z-step].join()),/_stairs\[.*facing=north/)
+  for(const h of [1,2]){
+   const above=at(x,y+step+h,z-step)
+   assert.ok(!above||above==='minecraft:air')
+  }
+ }
+}
+
+test('U-shaped reading rooms lead up to both guarded roof terraces around the open court',async()=>{
+ const {at,states}=await irregular('terrace')
+ const enter=routes(at)
+ for(const [x,z] of [[-11,-7],[10,-10],[0,-17]])enter(x,z)
+ for(let y=1;y<=11;y++)assert.equal(at(0,y,-7),undefined)
+ for(const x of [-1,0,1])northFlight(at,states,x,0,-17)
+ const upstairs=routes(at,0,-23,5)
+ upstairs(-10,-8)
+ upstairs(10,-10)
+ for(const [x,z] of [[-10,-3],[10,-7],[-6,-10],[6,-10]])assert.equal(at(x,6,z),'minecraft:glass')
+})
+
+test('Twisting tower rotates around a fixed return path and four accessible flights',async()=>{
+ const {at,states}=await irregular('twist')
+ routes(at)(0,-9)
+ for(let y=0;y<20;y+=5){
+  for(const x of [-1,0])northFlight(at,states,x,y,-9)
+  const landing=routes(at,0,-15,y+5)
+  landing(0,-9)
+  landing(2,-12)
+ }
+ assert.ok(at(9,2,-12)&&!at(9,22,-12))
+ assert.ok(!at(0,2,-21)&&at(0,22,-21))
+ // Opposite corners at mid-height must be joined by the glass skin itself.
+ // Exclude the floor, stairwell and core columns from this horizontal slice.
+ const skin=(x,y,z)=>y===0&&Math.max(Math.abs(x),Math.abs(z+12))>3?at(x,12,z):undefined
+ routes(skin,10,-10)(-2,-22)
+ routes(skin,-2,-22)(-10,-14)
+})
 
 const entrances={
  campus:[[0,-58],[-36,-47],[36,-47]],

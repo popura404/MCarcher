@@ -2,11 +2,14 @@ import {convention,electronics} from './commerce'
 import {workers,garden} from './housing'
 import {mill,industrial} from './industry'
 import {middle,university} from './education'
+import {shaded,shopUnit} from './shaded'
+import {boulevard,sidewalk,court} from './streetscape'
 
 // Closed catalogue of original, static scenes. No code, paths, parameters
 // or mutable blocks come from a skill. All expanded operations still go
 // through exercise offsets and the normal planner and its budgets.
-const catalogue=new Map(Object.entries({convention,electronics,workers,garden,mill,industrial,middle,university}))
+const catalogue=new Map(Object.entries({convention,electronics,workers,garden,mill,industrial,middle,university,shaded,'shop-house':shopUnit,
+ 'street-boulevard':boulevard,'street-sidewalk':sidewalk,'street-court':court}))
 const cache=new Map<string,string>()
 
 export function districtTemplate(key:unknown){

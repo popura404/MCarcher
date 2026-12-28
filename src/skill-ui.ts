@@ -170,9 +170,9 @@ function entry(doc:SkillDoc,project:Project){
   '<div><label>'+check('skillActive',enabled.has(doc.name))+'内置助手引用</label><small>仅发送设计知识</small></div>'+
   button('assistant','带入 AI 助手','Sparkles','bordered')+'</div>'+
   (doc.example?'<div class="skBar">'+templatePicker(doc)+button('preview','预览到当前工程','Map','primary')+'</div>':'')+
-  (districtCard(doc)?'<div class="districtCities"><span>打开连片工程</span>'+
+  (districtCard(doc)?'<div class="districtCities"><span>打开示例</span>'+
    button('all','八区全景','Map','bordered')+button('nineties','九十年代','','bordered')+
-   button('millennium','千禧年','','bordered')+'</div><article>'+gallery(doc,'')+'</article>':'')+
+   button('millennium','千禧年','','bordered')+button('shaded','榕荫路漫游','','bordered')+'</div><article>'+gallery(doc,'')+'</article>':'')+
   materialSummary(doc,project)+
   '<details><summary>设计知识 · '+refSize(doc).toLocaleString('zh-CN')+' 字</summary><div class="packText">'+esc(doc.guide)+'</div></details>'
 }
@@ -298,7 +298,7 @@ export async function showSkills(actions:Actions){
     back();return
    }
    if(!doc)return
-   if((action==='all'||action==='nineties'||action==='millennium')&&districtCard(doc))return actions.openCity(action)
+   if((action==='all'||action==='nineties'||action==='millennium'||action==='shaded')&&districtCard(doc))return actions.openCity(action)
    if(action==='clone'){editor(asCopy(doc,new Set([...reserved(),...docs.map(d=>d.name)])).text,'文档副本');return}
    if(action==='assistant'){setActive(doc,true);actions.assistant();return}
    if(action==='preview'){actions.preview(doc,variant?.value||undefined);return}

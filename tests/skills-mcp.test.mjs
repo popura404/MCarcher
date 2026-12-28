@@ -50,6 +50,43 @@ test('default discovery exposes compact metadata, only requested sections and te
  assert.equal(createSkills(root,[]).list().total,0)
 })
 
+// Larger plans can span MCP pages. Verify every boundary and the reassembled
+// operations against what is actually placed at the template origin.
+function checkTemplate(shelf,name,variant){
+ const doc=shelf.get(name),source=variant?doc.variants[variant]:doc.example
+ let markdown='',pages=0
+ do{
+  const page=shelf.read({name,part:'template',variant,offset:markdown.length})
+  assert.equal(page.markdown,source.slice(markdown.length,markdown.length+12000))
+  pages++
+  markdown+=page.markdown
+  assert.equal(page.nextOffset,markdown.length<source.length?markdown.length:undefined)
+ }while(markdown.length<source.length)
+ assert.deepEqual(JSON.parse(markdown).operations,JSON.parse(exercise(doc,{x:0,y:0,z:0},variant)).operations)
+ return pages
+}
+
+test('irregular buildings are searchable by form and share a guide independently of the templates',t=>{
+ const {root}=fixture(t),name='irregular-building'
+ const defaults=createSkills(root)
+ assert.throws(()=>defaults.read({name}),/未启用/)
+ assert.match(defaults.read({name:'building-design'}).markdown,/irregular-building/)
+ const shelf=createSkills(root,[name])
+ for(const query of ['异形建筑','斜墙','椭圆 穹顶','波浪','退台','扭转']){
+  const [entry]=shelf.list({query,mod:'vanilla',category:'building'}).skills
+  assert.equal(entry?.packId,'architecture',query)
+  assert.ok(entry.builtIn&&entry.template)
+  assert.deepEqual(entry.variants,['wedge','wave','terrace','twist'])
+ }
+ const page=shelf.read({name})
+ assert.equal(page.nextOffset,undefined)
+ assert.doesNotMatch(page.markdown,/"operations"/)
+ for(const variant of [undefined,...page.variants]){
+  if(variant)assert.ok(page.markdown.includes(variant))
+  assert.equal(checkTemplate(shelf,name,variant),1)
+ }
+})
+
 test('exterior and millennium guides are packaged but require explicit opt-in',t=>{
  const {root}=fixture(t)
  const defaults=createSkills(root)
@@ -65,16 +102,12 @@ test('exterior and millennium guides are packaged but require explicit opt-in',t
   assert.ok(shelf.read({name,part:'outline'}).sections.length>=4)
   const variants=name==='china-millennium'?[
    'landmark','hall','arena','grand','school','campus','mixed','estate',
-   'workshop','shed','bungalow','plaza','l-wing','h-wing','courtyard','u-wing'
+   'workshop','shed','bungalow','plaza','l-wing','h-wing','courtyard','u-wing','shop-house'
   ]:[]
   assert.deepEqual(row.variants??[],variants)
   assert.ok(Buffer.byteLength(shelf.get(name).text.replaceAll('\n','\r\n'))<=128*1024)
   for(const id of variants)assert.ok(guide.includes(id),id)
-  for(const variant of [undefined,...variants]){
-   const page=shelf.read({name,part:'template',variant})
-   assert.equal(page.nextOffset,undefined)
-   assert.deepEqual(JSON.parse(page.markdown).operations,JSON.parse(exercise(shelf.get(name),{x:0,y:0,z:0},variant)).operations)
-  }
+  for(const variant of [undefined,...variants])checkTemplate(shelf,name,variant)
  }
 })
 

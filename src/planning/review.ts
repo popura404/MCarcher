@@ -40,7 +40,7 @@ export const nextControls=`
 const percent=(grade:number)=>Math.round(grade*10)/10+'%'
 const grade=(s:Street)=>s.road.network?s.road.network.grade+' · '+lengthOf(s.road)+' 格长 · '+s.road.network.crossings.length+' 处过街 · '+s.road.network.spans.length+' 段特殊结构':s.road.width+' 格宽 · '+lengthOf(s.road)+' 格长 · 最大纵坡 '+percent(s.grade)
 const direction=(l:DistrictLot)=>'朝'+frontage[l.front]+' · '+l.width+' × '+l.depth+' · Y '+l.y+' · 入口 '+xyz(l.entry)
-const actual=(c:DistrictCandidate)=>Object.entries(uses).map(([id,name])=>{
+const actual=(c:DistrictCandidate)=>c.spec.shaded?'商住楼 '+c.placed.residential+'/'+c.spec.counts.residential+' 栋　底商 '+c.placed.residential*4+' 间':Object.entries(uses).map(([id,name])=>{
  const use=id as keyof typeof uses
  return name+' '+c.placed[use]+'/'+c.spec.counts[use]
 }).join('　')
@@ -50,7 +50,7 @@ function description(c:DistrictCandidate,l:DistrictLot){
  if(!item||item.kind!=='building')return l.reason??(l.status==='excluded'?'已排除，未放置建筑':'留空')
  const entry=c.access.buildings.find(b=>b.id===item.id)
  const path=entry?.status==='pass'?'入口可达'+(entry.distance!==null?' · '+entry.distance+' 步':''):'入口待复核'
- return uses[item.style]+' · '+item.width+' × '+item.depth+' · '+item.floors+' 层 · '+path
+ return (c.spec.shaded?'商住楼 · 4 间底商':uses[item.style])+' · '+item.width+' × '+item.depth+' · '+item.floors+' 层 · '+path
 }
 interface ReviewControls {
  exclude(id:string):void
@@ -82,7 +82,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  function buttons(){
   const c=current,lot=c?.lots[target.selectedIndex-1]
   const hidden=stages.indexOf(step)<4||!lot||lot.status==='blocked'
-  lock.hidden=hidden||!c?.ready||lot.status==='excluded'
+  lock.hidden=hidden||!c?.ready||c.spec.shaded===true||lot.status==='excluded'
   const locked=!!lot&&controls.locked(lot.id)
   lock.innerHTML=icon(locked?'LockOpen':'Lock')+(locked?'解锁':'锁定')
   omit.hidden=hidden

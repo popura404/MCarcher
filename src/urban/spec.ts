@@ -7,6 +7,15 @@ import type {StyleRef} from '../styles/types'
 import type {Connection,DistrictCandidate,DistrictRevision,DistrictSpec,DistrictStyles,Use,Zoning} from './types'
 
 export const DEFAULT_COUNTS={warehouse:6,residential:4,shop:2}
+export const SHADED_COUNTS={warehouse:0,residential:12,shop:0}
+export const SHADED_DEFAULTS={spacing:0,gap:1,sidewalk:2,setback:7}
+
+// When switching from an ordinary district, keep compatible street dimensions.
+export function shadedDefaults(sidewalk:number,setback:number){
+ return {...SHADED_DEFAULTS,sidewalk:Math.max(SHADED_DEFAULTS.sidewalk,sidewalk),
+  setback:setback>=5?setback:SHADED_DEFAULTS.setback}
+}
+
 export const DISTRICT_DEFAULTS={seed:1997,mainWidth:7,branchWidth:5,sidewalk:2,spacing:54,maxSlope:6,setback:2,gap:3,waterBuffer:2}
 export const DISTRICT_LIMIT=393216
 export const MAX_DISTRICT_BUILDINGS=128
@@ -67,7 +76,12 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ if(a.shaded!==undefined&&typeof a.shaded!=='boolean')throw Error('请明确是否使用林荫商住街')
+ if(a.shaded){
+  if(a.city!==undefined||a.revisit!==undefined)throw Error('林荫商住街仅适用于新建的「仅街区」方案')
+  a={counts:SHADED_COUNTS,...SHADED_DEFAULTS,...a}
+ }
  const area=box(a.area,'规划选区')
  const revisit=a.revisit
  if(revisit!==undefined){
@@ -100,7 +114,14 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  if(branchWidth>mainWidth)throw Error('支路宽度不能超过主干路')
  const spacing=n('spacing',0,512,'支路间距')
  if(spacing&&spacing<24)throw Error('支路间距至少 24 格。填写 0 可仅生成主干路')
+ if(a.shaded){
+  if(counts.warehouse||counts.shop||!counts.residential)throw Error('林荫商住街请填写住宅栋数，每栋自带四间底商，独立商铺和仓库应为 0')
+  if(spacing||connections.length>2)throw Error('林荫商住街需要一条平直主路，请保留至多两个接点并将支路间距设为 0')
+  n('sidewalk',2,6,'单侧人行道宽度')
+  n('setback',5,12,'林荫商住楼退距')
+ }
  return {
+  ...(a.shaded?{shaded:true}:{}),
   ...(revisit?{revisit}:{}),
   ...(a.city===undefined?{}:{city:citySpec(project,area,a.city)}),
   area,connections,counts,seed:n('seed',0,2147483647,'随机种子'),mainWidth,branchWidth,spacing,
@@ -117,6 +138,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  * water setbacks, existing objects or protections. */
 export function districtRevision(project:Project,previous:DistrictCandidate,raw:unknown){
  const base=districtSpec(project,previous.spec)
+ if(base.shaded)throw Error('林荫商住街的门面与树列需随楼栋一同重排。请排除地块或整片重新规划。')
  const input=fields(raw,['area','uses','lockLotIds','lockAreas','removeRoadIds','rebuildAffected','counts','gap','seed','excludedLotIds','styles','city'],'局部重算参数')
  if(input.rebuildAffected!==undefined&&typeof input.rebuildAffected!=='boolean')throw Error('请明确是否允许重排受影响的建筑')
  if(!Object.keys(input).length)throw Error('请指定重算区域、用途或要调整的参数')

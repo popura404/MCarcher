@@ -2,6 +2,7 @@ import {Site,Layer,white,tile,stone,grey,red,blue,sky,iron,slab,light,railX,rail
 import {gate,street,bikes,canopy} from './street'
 import {lettering,parking} from './details'
 import {court} from './sports'
+import {streetTree} from './shaded-trees'
 
 // 49 × 33, column-free central gangway. High windows, trusses and four
 // parallel north lights cover two banks of machines on the factory floor.
@@ -81,10 +82,28 @@ export function waterTower(l:Layer){
  l.post(0,0,30,32,iron);l.dot(0,33,0,light)
 }
 
+// Leave the truck routes open. A drain course and a strip of lighter
+// aggregate mark the staff walk beside each eleven-wide main drive.
+function staffWalk(p:Layer,x:number,spans:number[][],modern:boolean){
+ for(const k of [-1,1])for(const [start,end] of spans){
+  const edge=x+8*k
+  p.ground(edge,start,edge+(modern?4:2)*k,end,modern?'polished_diorite':'stone_bricks')
+  p.ground(edge,start,edge,end,grey)
+  for(let z=start+3;z<end;z+=12)p.dot(edge,0,z,'polished_basalt[axis=y]')
+ }
+}
+function shade(l:Layer,x:number,k:number,z:number,modern:boolean){
+ const a=l.at(x+k*9,z,k<0?270:90)
+ a.ground(-3,0,3,1,'moss_block')
+ a.box(-3,1,0,-2,1,0,hedge)
+ a.box(2,1,0,3,1,0,modern?'flowering_azalea_leaves[persistent=true]':hedge)
+ streetTree(a,modern&&z%2?'flame':'camphor',1994+z*101+k*19)
+}
+
 export function mill(){
  const s=new Site(),{paving:p,green:g}=s
  const front=street(s,'纺织路 · 一棉南门','厂东路',17,false)
- s.road('职工大道',[[17,0],[17,-176]],7,2,true)
+ s.road('职工大道',[[17,0],[17,-176]],11,2,true)
  s.road('运棉路',[[-98,-128],[101,-128]],7)
  s.road('成品库路',[[-102,-68],[101,-68]],7)
  const admin=s.layer('一棉厂牌、门廊与宿舍晒台')
@@ -96,6 +115,8 @@ export function mill(){
     roof:'stone_bricks',trim:i===2?'terracotta':tile,finish:'warm',split:i===3,crown:'classic'})
   canopy(admin.at(x,-23),5,'bricks')
   p.ground(x-13,-22,x+13,-13,'stone_bricks')
+  p.ground(x-3,-22,x+3,-13,stone)
+  for(const k of [-1,1])p.ground(x+k*4,-22,x+k*4,-13,'polished_granite')
   if(i===1)lettering(admin.at(x,-22),10,'一棉厂',red)
   if(i===3)for(let y=5;y<25;y+=5){
    admin.box(x-12,y,-22,x+12,y,-21,stone)
@@ -106,6 +127,8 @@ export function mill(){
   weaving(s.layer(['清花车间','纺纱车间','织造车间','整理车间'][2*j+i]+' · 锯齿顶与机列').at(x,z),
    j?'cyan_terracotta':'green_terracotta')
   p.ground(x-24,z+1,x+24,z+7,'andesite')
+  p.ground(x-2,z+1,x+2,z+7,stone)
+  p.ground(x-24,z+6,x+24,z+6,grey)
   for(const k of [-1,1]){
    p.ground(x+3*k,z+1,x+3*k,z+7,'yellow_concrete')
    for(let h=0;h<4;h++)g.box(x+k*(9+3*h),1,z+2,x+k*(10+3*h),1+h%2,z+4,'hay_block')
@@ -139,17 +162,32 @@ export function mill(){
  pipe.box(-48,9,-175,-48,9,-80,iron)
  for(const z of [-170,-148,-114,-82])pipe.post(-48,z,1,8,grey)
  for(const x of [-73,-25])pipe.box(x,9,-141,x,9,-113,iron)
- for(let z=-168;z<=-84;z+=12)if(Math.abs(z+128)>7)g.tree(9,z,true)
+ staffWalk(p,17,[[-174,-134],[-122,-74],[-62,-13]],false)
+ // Break the row at the pipe rack, water tower and loading aprons.
+ const walk=s.layer('一棉 · 职工大道与休息庭')
+ for(const z of [-164,-146,-109,-94,-80,-26])shade(walk,17,-1,z,false)
+ for(const z of [-140,-84,-42,-27])shade(walk,17,1,z,false)
  // Standard texture rails on a ballasted spur, at grade beside the hall.
  p.ground(-108,-179,-104,-79,'gravel')
  g.box(-106,1,-179,-106,1,-79,'rail[shape=north_south]')
  for(let z=-170;z<=-92;z+=14)g.post(-109,z,1,4,'polished_basalt[axis=y]')
  for(const x of [-83,-42,44])bikes(g.at(x,-58),16,'dark_prismarine')
  parking(g.at(-98,-55),6,['',red,'',grey])
- g.grove(-18,-39,-10,-22,10,true)
- g.grove(-7,-39,6,-22,8)
+ // A brick-edged rest garden between the bicycle sheds and the gate.
+ p.ground(-18,-40,6,-21,'stone_bricks')
+ p.ground(-18,-33,9,-29,stone)
+ for(const [z,k] of [[-37,1],[-25,-1]]){
+  p.ground(-17,z-2,5,z+2,'moss_block')
+  for(const x of [-15,-5,4])g.tree(x,z)
+  for(const x of [-10,0]){
+   walk.at(x,z+3*k,k===1?0:180).bench(0,0)
+   walk.box(x-3,1,z,x+3,1,z,hedge)
+  }
+ }
+ walk.box(-16,1,-21,4,1,-21,'bricks')
+ walk.box(-15,2,-21,3,2,-21,'flowering_azalea_leaves[persistent=true]')
  for(const z of [-171,-155,-141,-112,-99,-84,-56,-42])g.tree(89,z,true)
- gate(front.at(17,-17),9,red)
+ gate(front.at(17,-16),10,red)
  for(const x of [-96,-69,-57,-28,39,57,69,89])g.tree(x,-15)
  return s
 }
@@ -191,8 +229,8 @@ function loading(a:Layer,h:number,trim:string){
 
 export function industrial(){
  const s=new Site(),{paving:p,green:g}=s
- const front=street(s,'创业路 · 电子工业园','科技二路',9,true,[-57])
- s.road('园区主路',[[9,0],[9,-176]],7,2,true)
+ const front=street(s,'创业路 · 电子工业园','科技二路',9,true,[-57],7,4)
+ s.road('园区主路',[[9,0],[9,-176]],11,2,true)
  s.road('货运专道',[[-57,0],[-57,-178]],5,2)
  const lines=['装配','测试','包装']
  for(let i=0;i<3;i++){
@@ -216,6 +254,12 @@ export function industrial(){
   s.building((i?'二':'一')+'号职工宿舍',x,-153,29,17,6,
    {style:'residential',facade:'loggia',wall:'white_terracotta',use:'apartment',trim:white,roof:grey,split:true})
   p.ground(x-15,-152,x+15,-145,'stone_bricks')
+  p.ground(x-3,-152,x+3,-145,stone)
+  for(const k of [-1,1]){
+   g.ground(x+6*k,-151,x+13*k,-148,'moss_block')
+   g.tree(x+11*k,-150)
+   g.bench(x+7*k,-148)
+  }
   canopy(g.at(x,-153),4)
   for(let j=-10;j<=10;j+=10)g.tree(x+j,-175,true)
  }
@@ -234,6 +278,13 @@ export function industrial(){
     use:i===3?'retail':i?'office':'auto',floorPlans:i?{0:{use:'lobby',facade:'frame'}}:undefined})
   p.ground(x-16,-22,x+16,-13,'polished_diorite')
   if(!i)continue
+  p.ground(x-4,-22,x+4,-13,stone)
+  for(const k of [-1,1]){
+   p.ground(x+5*k,-22,x+5*k,-13,grey)
+   g.ground(x+8*k,-20,x+12*k,-16,'moss_block')
+   g.tree(x+10*k,-18)
+   g.box(x+8*k,1,-16,x+12*k,1,-16,hedge)
+  }
   const l=office.at(x,-23)
   canopy(l)
   l.box(-4,5,1,4,n*5+1,1,blue)
@@ -241,10 +292,23 @@ export function industrial(){
   l.box(-7,n*5+2,1,7,n*5+2,3,white)
  }
  for(const x of [-101,-42,36,68])parking(g.at(x,-47),5,['','gray_concrete',white,'',red])
- for(let z=-165;z<=-24;z+=9)if([-139,-96,-53].every(v=>Math.abs(v-z)>7)){
-  g.tree(18,z,true);g.tree(0,z,true)
+ staffWalk(p,9,[[-174,-145],[-133,-102],[-90,-59],[-47,-13]],true)
+ const walk=s.layer('海丰 · 园区树池、午休座椅与花坛')
+ for(const k of [-1,1]){
+  // Alternate the crowns instead of building two matching ranks.
+  for(const z of [-164,-150,-126,-110,-82,-68,-39,-27])shade(walk,9,k,z+k,true)
  }
- gate(front.at(9,-17),9,'cyan_concrete',true)
+ for(const z of [-116,-73,-34]){
+  const seat=walk.at(21,z,90)
+  seat.ground(-5,-1,5,1,'stone_bricks')
+  seat.bench(0,0)
+  for(const j of [-4,4]){
+   seat.post(j,0,1,2,grey)
+   seat.dot(j,3,0,light)
+   seat.dot(j,4,0,slab)
+  }
+ }
+ gate(front.at(9,-17),10,'cyan_concrete',true)
  gate(front.at(-57,-16),7,'blue_concrete',true)
  for(const [a,b] of [[-73,-68],[-41,-30],[-19,-8],[29,39],[55,71],[86,91]])front.box(a,1,-13,b,1,-13,hedge)
  return s

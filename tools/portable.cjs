@@ -16,7 +16,8 @@ const mods=[
  {file:'mapstudio-forge-1.20.1-0.2.0.jar',id:'mapstudio',version:'0.2.0',entry:'dev/mapstudio/MapStudio.class'},
  {file:'mcarcher-strata-1.20.1-0.1.0.jar',id:'mcarcher_strata',version:'0.1.0',entry:'dev/mcarcher/strata/Strata.class'}
 ]
-const examples=/^v0\.[4-9]-[a-z0-9-]+\.(mcs|zip|json|png)$/
+// Ship editable street projects even when locally exported worlds are present.
+const examples=/^(?:v0\.3-city\.mcs|(?!v0\.9-shaded\.zip$)v0\.[4-9]-[a-z0-9-]+\.(mcs|zip|json|png))$/
 const screenshots=/^v0\.9-[a-z0-9-]+\.png$/
 
 function guide(withForge){
@@ -25,6 +26,8 @@ function guide(withForge){
   '方域 MCarcher '+pkg.version+'　适用 Minecraft Java 1.20.1','',
   '解压后双击 MCarcher.exe 启动，移动时保留整个目录。无需安装 Minecraft 即可编辑工程。',
   '按 Ctrl+Shift+O 打开“示例”中的 .mcs 工程，按 Ctrl+Shift+S 另存副本后编辑。',
+  'v0.9-irregular.mcs 收录五套原版异形建筑，从左侧书签可到达各入口。在“扩展包”搜索“异形建筑”可单独放置。',
+  'v0.9-shaded.mcs 是榕荫路第一人称工程，v0.3-city.mcs 是八区全景。打开后用「生成存档」创建 Java 1.20.1 原版世界。',
   '“截图”收录编辑器实际运行画面，可对照设计前后、地表水深与住宅间距。',
   '打开「扩展包」，拖入 ZIP 或含 pack.json 的文件夹。按需分享设计文档，独立 MCP 需另行启用。','',
   '一　南汀机厂 · 从空地规划滨河城区',

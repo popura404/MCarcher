@@ -43,7 +43,9 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
    const ids=diff[k as keyof typeof categories]
    return '<details><summary>'+label+' '+ids.length+' 项</summary>'+ids.map(locate).join('')+'</details>'
   }).join(''):''
-  const goals=purposes.map(k=>uses[k]+' '+c.placed[k]+'/'+c.spec.counts[k]+' · 缺 '+c.shortfall[k]).join('　')
+  const goals=c.spec.shaded?'商住楼 '+c.placed.residential+'/'+c.spec.counts.residential+' 栋　底商 '+c.placed.residential*4+
+   ' 间　行道树 '+c.lots.reduce((n,l)=>n+(l.trees?.length??0),0)+' 株':
+   purposes.map(k=>uses[k]+' '+c.placed[k]+'/'+c.spec.counts[k]+' · 缺 '+c.shortfall[k]).join('　')
   const costs=batches.map((b,i)=>'<p>第 '+(i+1)+' 批　'+(b.tiles?locate(b.ids[0])+' '+b.tiles.count+' 个区块':b.ids.length+' 项')+' · 估算 '+num(b.estimated)+' 格 · 试写 '+num(b.writes)+' 次</p>').join('')
   const terrain='已读 '+num(survey.chunks)+' 区块　可用 '+num(survey.available)+' 格　水面 '+num(survey.water)+' 格　未知 '+num(survey.unknown)+' 格'
   const work=construction?'<p>'+(c.city?'总挖方 ':'路面挖方 ')+num(construction.cut)+' 格 · 填方 '+num(construction.fill)+' 格 · 道路 '+num(construction.roadColumns)+' 列 · 建筑 '+num(construction.footprintColumns)+' 列</p>':''

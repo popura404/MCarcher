@@ -221,9 +221,9 @@ test('A08 v1 remains static, v2 archive deltas round-trip and damaged links neve
  }
 })
 
-test('A12 all seventeen exercises survive save and reopen, only the default creates bindings',()=>{
+test('A12 all eighteen exercises survive save and reopen, only the default creates bindings',()=>{
  const variants=[undefined,...Object.keys(doc.variants)]
- assert.equal(variants.length,17)
+ assert.equal(variants.length,18)
  for(const variant of variants){
   const text=exercise(doc,{x:-43,y:64,z:101},variant)
   const p={...fresh(),objects:proposal(text,fresh()).objects}

@@ -44,14 +44,15 @@ async function verifyBiomes(folder,items,zones,written){
  }finally{await world.close()}
 }
 
-export async function buildDistrictWorld(source){
+export async function buildDistrictWorld(source,{shaded=false}={}){
+ if(shaded&&source)throw Error('榕荫路示例与外部工程不能同时指定')
  const {project}=source
   ?await workspace(path.dirname(path.resolve(source))).load(path.basename(source))
-  :districtProject('all')
+  :districtProject(shaded?'shaded':'all')
  if(project.world)throw Error('仅平地工程可以生成独立存档')
  const {ground,zones,objects,catalog}=project
- const name=source?project.name:'大陆街区 · 九十年代到千禧年'
- const spawn=source?undefined:{x:215,y:ground+1,z:-185}
+ const name=shaded?'榕荫路 · 第三版':source?project.name:'大陆街区 · 林荫大道'
+ const spawn=source?undefined:shaded?{x:0,y:ground+1,z:0}:{x:215,y:ground+1,z:-185}
  const items=objects.filter(o=>!o.hidden)
  const {patches,problems,modIds,modBiomes}=await compileWorld({name,flat:ground,zones,
   items,catalog:catalog?.blocks,biomeCatalog:catalog?.biomes})
@@ -64,7 +65,7 @@ export async function buildDistrictWorld(source){
  try{
   const result=await createFlatWorld({parent:tmp.dir,name,ground,patch:patches,spawn,modBlocks,modBiomes})
   await verifyBiomes(result.path,items,zones,result.biomeChanges)
-  const prefix='MCarcher-Districts/',region=path.join(result.path,'region')
+  const prefix=shaded?'MCarcher-Rongyin-3/':source?'MCarcher-Districts/':'MCarcher-Districts-2000/',region=path.join(result.path,'region')
   const files=[[prefix+'level.dat',await readFile(path.join(result.path,'level.dat'))]]
   for(const file of (await readdir(region)).sort()){
    files.push([prefix+'region/'+file,await readFile(path.join(region,file))])
@@ -75,9 +76,10 @@ export async function buildDistrictWorld(source){
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const args=process.argv.slice(2),output=args.pop()
- if(args.length>1||!output?.endsWith('.zip')||(args.length&&!/\.mcs$/i.test(args[0])))
-  throw Error('用法  npm run districts:world -- [平地工程.mcs] <新文件.zip>')
- const zip=await buildDistrictWorld(args[0])
+ const shaded=args[0]==='--shaded'
+ if(args.length>1||!output?.endsWith('.zip')||(args.length&&!shaded&&!/\.mcs$/i.test(args[0])))
+  throw Error('用法  npm run districts:world -- [平地工程.mcs | --shaded] <新文件.zip>')
+ const zip=await buildDistrictWorld(shaded?undefined:args[0],{shaded})
  await writeFile(output,zip,{flag:'wx'})
  console.log(output,zip.length,'字节')
 }

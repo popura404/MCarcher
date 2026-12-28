@@ -5,6 +5,7 @@ import {chooseAlignment} from './alternatives'
 import {districtObjects,inspectConstruction} from './construction'
 import {verifySite,watchSite} from './evidence'
 import {planLots,reviseLots} from './lots'
+import {shadedLots} from './shaded'
 import {assertPrevious,compareDistricts,revisedNetwork} from './revision'
 import {stations} from './roads'
 import {districtRevision,districtSpec} from './spec'
@@ -64,7 +65,7 @@ async function assemble({ctx,check}:ReturnType<typeof watchSite>,spec:DistrictSp
   return {...prior,diff,ready:false,reviewKey:undefined,issues,evidence:[]}
  }
  if(!network.connected&&!issues.some(i=>i.level==='error'))issues.push({level:'error',code:'DISCONNECTED',message:'接点之间没有可用通路，请调整接点或选区'})
- const plan=review?await reviseLots(ctx,spec,survey,network,review.source,review.allocation,options):
+ const plan=spec.shaded?shadedLots(ctx,spec,survey,network,options):review?await reviseLots(ctx,spec,survey,network,review.source,review.allocation,options):
   await planLots(ctx,spec,survey,network,options)
  check()
  const {lots,placed,shortfall}=plan

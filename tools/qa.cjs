@@ -95,7 +95,7 @@ async function main(){
   if(process.argv.includes('--edit-bench'))return await require('./edit-bench.cjs')({page,action,loc,settle,shot,choose,output,errors})
   if(process.argv.includes('--mcp'))return await require('./mcp-qa.cjs')({page,action,loc,settle,shot,choose,output,root,hasStreet,errors})
   if(process.argv.includes('--architecture'))return await require('./architecture-qa.cjs')({page,loc,shot,settle,choose,action,set,errors,output,examples,hasStreet})
-  if(process.argv.includes('--districts'))return await require('./districts-qa.cjs')({page,loc,shot,settle,action,errors,force,output})
+  if(process.argv.includes('--districts')||process.argv.includes('--shaded'))return await require('./districts-qa.cjs')({page,loc,shot,settle,action,errors,force,output,choose})
   if(process.argv.includes('--skills'))return await skills({page,loc,shot,settle,choose,action,set,errors,force})
   if(process.argv.includes('--street'))return await street({page,loc,shot,settle,choose,action,set,errors,force})
   if(process.argv.includes('--flat'))return await flat({page,loc,shot,settle,choose,action,set,errors})
@@ -343,7 +343,7 @@ async function cityWorld({page,loc,action,choose,settle,shot,errors}){
  await page.waitForFunction(()=>!document.title.startsWith('*'),undefined,{timeout:60000})
  const saved=path.join(output,'八区验收.mcs')
  const p=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(saved)))
- assert.equal(p.objects.length,228)
+ assert.equal(p.objects.length,230)
  assert.ok(p.patches.length>1&&p.patches.every(batch=>batch.status==='applied'))
  assert.ok(p.patches.reduce((n,b)=>n+b.changes.length,0)>0)
  assert.deepEqual(errors,[])
@@ -485,8 +485,8 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
   }
   await loc('[data-field=skillFilter]').selectOption('preset')
   const snapshot=await page.locator('.skList h4,.skList [data-doc]').evaluateAll(els=>els.map(el=>[el.dataset.doc,el.innerText]))
-  assert.equal(snapshot.filter(([id])=>id).length,16)
-  for(const name of ['facade-depth','china-millennium','china-districts'])
+  assert.equal(snapshot.filter(([id])=>id).length,17)
+  for(const name of ['facade-depth','irregular-building','china-millennium','china-districts'])
    assert.match(snapshot.find(([id])=>id===name)[1],/通用[\s\S]*未分享/)
   assert.match(snapshot.find(([id])=>id==='building-design')[1],/通用[\s\S]*MCP/)
   assert.match(snapshot.find(([id])=>id==='yuushya-roads')[1],/方块小镇[\s\S]*未分享/)
@@ -574,7 +574,7 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
  await action('close')
  assert.deepEqual(await skillState(),beforeSkills)
  await action('skills');await loc('[data-skill=clear]').click();await action('close')
- console.log('16 preset labels and sharing choices unchanged through JARs, registry import, save and reopen')
+ console.log('17 preset labels and sharing choices unchanged through JARs, registry import, save and reopen')
  assert.deepEqual(errors,[]);console.log('Real JAR desktop import passed.')
 }
 async function street({page,loc,shot,settle,choose,action,set,errors,force}){
@@ -742,11 +742,11 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
  assert.match(await loc('#skillCheck').innerText(),/未分类.*未标注/)
  await sk('back')
  await loc('[data-field=skillFilter]').selectOption('preset')
- assert.equal(await page.locator('[data-doc]').count(),16)
+ assert.equal(await page.locator('[data-doc]').count(),17)
  assert.equal(await page.locator('[data-pack]').count(),5)
  assert.doesNotMatch(await loc('#skillShelf').innerText(),/教程|练习场|评分/)
  assert.ok(await loc('.skAccess').isVisible())
- for(const name of ['facade-depth','china-millennium']){
+ for(const name of ['facade-depth','irregular-building','china-millennium']){
   await loc('[data-doc='+name+']').click()
   for(const key of ['skillMCP','skillActive'])assert.equal(await loc('[data-field='+key+']').isChecked(),false)
   const picker=page.locator('[data-field=skillVariant]')
@@ -754,7 +754,8 @@ async function skills({page,loc,shot,settle,choose,action,set,errors,force}){
   else{
    assert.equal(await picker.inputValue(),'')
    const options=await picker.locator('option').evaluateAll(rows=>rows.map(row=>row.value))
-   assert.equal(options.length,17)
+   if(name==='irregular-building')assert.deepEqual(options,['','wedge','wave','terrace','twist'])
+   else assert.equal(options.length,18)
    for(const id of [...options.slice(1),'']){
     await picker.selectOption(id)
     assert.equal(await picker.inputValue(),id)

@@ -74,7 +74,7 @@ test('a validated assembly keeps IDs through atomic edits, save, detach, remove 
  assert.deepEqual((await call('list_objects')).entries.map(e=>e.id),placed.ids)
 })
 
-for(const [template,count] of [[name,17],['china-districts',8]])
+for(const [template,count] of [[name,18],['china-districts',9],['street-layout',4],['irregular-building',5]])
 test('all '+count+' '+template+' templates validate, apply and reopen with the original object order',async t=>{
  const call=await client(t,template)
  const {skills:[skill]}=await call('list_skills')

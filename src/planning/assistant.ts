@@ -148,7 +148,12 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  input.value=prompts[0]
  url.oninput=()=>{key.value='';keyHint()}
  $('planAssistant').oninput=()=>clear()
- $('planExample').onclick=()=>{clear();input.value=index?sparse:get('city.water').value==='new'?channel:normal;input.focus()}
+ $('planExample').onclick=()=>{
+  clear()
+  input.value=index?sparse:get('shaded').checked?'规划林荫商住街，沿主路建 12 栋商住楼，楼间距 1 格。':
+   get('city.water').value==='new'?channel:normal
+  input.focus()
+ }
  service.onclick=()=>expanded(drawer.hidden)
  local.onclick=()=>void understand(false)
  ask.onclick=()=>void understand(true)

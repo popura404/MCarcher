@@ -27,6 +27,7 @@ const cityEdit=obj({params:obj(city),lockIds:array(id,4096),unlockIds:array(id,4
  grades:array(obj({id,grade:one('L1','L2','L3','L4','L5','L6','L7')},['id','grade']),128)})
 const parameters={
  city:obj(city,['water']),revisit:id,
+ shaded:{...bool,description:'Plan a 林荫商住街 on one level east–west or north–south street. Use counts.residential for buildings with four shops each. Omit city and revisit. Use at most two connections, no standalone shops or warehouses, spacing 0, sidewalk 2–6 and setback 5–12. For adjustments, submit a full new spec with excludedLotIds.'},
  area,connections:array(obj({x,y,z,roadId:id},['x','y','z']),8),counts,
  seed,mainWidth:int(3,21),branchWidth:int(3,21),sidewalk:int(1,6),
  spacing:{...int(0,512),description:'Branch spacing in blocks, at least 24, or 0 to disable branches.'},

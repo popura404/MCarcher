@@ -188,7 +188,8 @@ function prepare(output){
   assert.equal((await features()).packs.some(p=>p.enabled),false)
   for(const id of bundled)await toggle(id)
   await shot('pack-restored')
-  console.log('All 5 built-in switches, persisted all-off state and 16 restored documents OK')
+  const restored=await page.locator('[data-doc]').count()
+  console.log('All 5 built-in switches, persisted all-off state and '+restored+' restored documents OK')
   assert.deepEqual(errors,[])
   console.log('Pack ZIP drop, folder, opt-in, provider fallback, grant revocation, search, model, state, preview and removal OK')
  }

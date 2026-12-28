@@ -24,7 +24,7 @@ test('发布包只包含随附清单及其文档，排除个人笔记、外部�
  }
  fs.mkdirSync(path.join(dir,'private'))
  for(const file of ['private/pack.json','profile.json','private.zip'])fs.writeFileSync(path.join(dir,file),'{}')
- assert.equal(expected.length,21)
+ assert.equal(expected.length,22)
  assert.deepEqual(await releasePackFiles(dir),expected)
  fs.unlinkSync(path.join(dir,expected[1]))
  await assert.rejects(releasePackFiles(dir))
@@ -35,7 +35,7 @@ test('扩展包场景归档须核实实际完成记录',()=>{
  for(const scene of ['packs','skills'])assert.throws(()=>checkPackScene(scene,'Viewport 1920x1080'))
  const removal='Pack ZIP drop, folder, opt-in, search, preview and removal OK'
  assert.throws(()=>checkPackScene('packs',removal))
- checkPackScene('packs',removal+'\nAll 5 built-in switches, persisted all-off state and 16 restored documents OK')
+ checkPackScene('packs',removal+'\nAll 5 built-in switches, persisted all-off state and 17 restored documents OK')
  checkPackScene('skills','Pack library, templates, review, AI references and removal OK')
 })
 

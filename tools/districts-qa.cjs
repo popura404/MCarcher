@@ -2,12 +2,54 @@
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict')
 const {gunzipSync}=require('node:zlib')
 
-module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
+module.exports=async({page,loc,shot,settle,action,errors,force,output,choose})=>{
+ if(process.argv.includes('--shaded')){
+  await action('file');await loc('#menu [data-do=new]').click()
+  await page.waitForFunction(()=>document.querySelector('#name').textContent==='未命名工程')
+  await settle()
+  await action('planDistrict')
+  await loc('#planning [data-field=shaded]').check()
+  await loc('#planRun').click()
+  await page.waitForFunction(()=>['ready','blocked','error'].includes(document.querySelector('#planning').dataset.state),null,{timeout:45000})
+  assert.equal(await loc('#planning').getAttribute('data-state'),'ready',await loc('#planIssues').innerText())
+  await loc('#planNext').click()
+  await loc('#planNext').click()
+  const summary=await loc('.planSummary').innerText()
+  console.log(summary)
+  assert.match(summary,/底商 48 间/)
+  await shot('plan-shaded')
+  await loc('#confirmPlan:enabled').click()
+  await loc('dialog').waitFor({state:'hidden'})
+  await settle()
+  await action('save')
+  await page.waitForFunction(()=>!document.title.startsWith('*'))
+  const saved=JSON.parse(gunzipSync(fs.readFileSync(path.join(output,'未命名工程.mcs'))))
+  assert.equal(saved.objects.filter(o=>o.kind==='building').length,12)
+  await action('skills')
+  await loc('[data-doc=china-districts]').click()
+  await loc('[data-skill=shaded]').click()
+  await loc('dialog').waitFor({state:'hidden'})
+  await settle()
+  if(process.env.MCARCHER_CLIENT_JAR){
+   await choose(process.env.MCARCHER_CLIENT_JAR)
+   await action('decorations')
+   await loc('dialog[open]').waitFor()
+   assert.equal(await loc('dialog h2').innerText(),'方块目录')
+   await action('accept')
+   await page.waitForFunction(()=>/· \d{3}/.test(document.querySelector('[data-do=decorations]').textContent),null,{timeout:30000})
+   await page.waitForFunction(()=>!document.querySelector('[data-do=decorations]').textContent.includes('…'))
+   await page.waitForTimeout(6500)
+   console.log(await loc('[data-do=decorations]').getAttribute('title'))
+   await shot('walk-shaded')
+  }
+  assert.deepEqual(errors,[])
+  return
+ }
  const expected=[
   ['','北苑会展城',12,6],['electronics','晶华电子街',16,7],
   ['workers','机电新村',18,7],['garden','晴岚花园',16,9],
   ['mill','江桥一棉',8,5],['industrial','海丰工业园',14,7],
-  ['middle','城南一中',8,6],['university','江湾理工',13,6]
+  ['middle','城南一中',8,6],['university','江湾理工',13,6],['shaded','榕荫路',16,4]
  ]
  for(const [variant,name,buildings,roads] of expected){
   await action('file');await loc('#menu [data-do=new]').click()
@@ -69,8 +111,8 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
  await open('all')
  assert.equal(await loc('dialog h2').innerText(),'保留当前工程？')
  await action('close')
- assert.equal(await loc('#name').textContent(),'江湾理工')
- for(const [key,title,count,n] of [['all','大陆街区全景',228,8],['nineties','九十年代街区',109,4],['millennium','千禧年街区',119,4]]){
+ assert.equal(await loc('#name').textContent(),expected.at(-1)[1])
+ for(const [key,title,count,n] of [['all','大陆街区全景',230,8],['nineties','九十年代街区',110,4],['millennium','千禧年街区',120,4]]){
   await open(key)
   if(key==='all')await action('discard')
   await loc('dialog').waitFor({state:'hidden'})
@@ -99,5 +141,12 @@ module.exports=async({page,loc,shot,settle,action,errors,force,output})=>{
   await settle()
   console.log(title,count,'objects and',n,'bookmarks')
  }
+ await open('shaded')
+ await loc('dialog').waitFor({state:'hidden'})
+ await settle()
+ assert.equal(await loc('#name').textContent(),'榕荫路')
+ assert.equal(await page.locator('[data-do^="visit:"]').count(),8)
+ assert.ok(await loc('[data-do="walk"]').evaluate(el=>el.classList.contains('on')))
+ await shot('city-shaded')
  assert.deepEqual(errors,[])
 }

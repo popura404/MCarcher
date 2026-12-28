@@ -19,7 +19,8 @@ const {fresh,design,parseProject,serialize,initialView,bounds,proposal,reviewPla
 `)
 const name='china-districts',doc=presets.find(d=>d.name===name)
 const origin={x:-149,y:71,z:247}
-const reference={convention:12,electronics:16,workers:18,garden:16,mill:8,industrial:14,middle:8,university:13}
+const joined={convention:12,electronics:16,workers:18,garden:16,mill:8,industrial:14,middle:8,university:13}
+const reference={...joined,shaded:16}
 
 // Prove a common ground-level route from the public pavement to every door.
 // Allow no jumps or shortcuts through buildings. The first two air cells
@@ -79,7 +80,7 @@ test('each sample is a portable project, framed at its saved camera angle',()=>{
   const {project:p,view:v,sites}=districtProject(key)
   assert.equal(p.world,undefined)
   assert.equal(p.catalog,undefined)
-  assert.equal(p.marks.length,sites.length)
+  assert.equal(p.marks.length,key==='shaded'?8:sites.length)
   const saved=serialize(p,v),opened=parseProject(saved)
   assert.equal(serialize(opened,opened.view),saved)
   const c=Math.cos(v.angle),s=Math.sin(v.angle)
@@ -96,12 +97,57 @@ test('each sample is a portable project, framed at its saved camera angle',()=>{
  }
 })
 
+test('shaded preserves both public walks, every storefront and a clear lane at a translated origin',async()=>{
+ const base=fresh()
+ base.ground=origin.y
+ const plan=proposal(exercise(doc,origin,'shaded'),base)
+ const report=reviewPlan(plan,base)
+ assert.ok(report.valid,report.issues.join())
+ assert.ok(report.generatedWrites<500000)
+ const {objects}=plan,buildings=objects.filter(o=>o.kind==='building')
+ assert.equal(buildings.length,16)
+ assert.equal(objects.filter(o=>o.kind==='road').length,4)
+ for(const b of buildings){
+  const audit=auditBuilding(b)
+  assert.equal(audit.reachableFloors,b.floors,b.name)
+  assert.deepEqual(audit.issues,[],b.name)
+ }
+ const district=await auditDistrict({project:{...base,objects},index:new SceneIndex(objects)},
+  {ids:buildings.map(b=>b.id),includePath:true})
+ assert.deepEqual(district.issues,[])
+ assert.equal(district.summary.pass,16)
+ const cells=new Map()
+ design(objects,(x,y,z,state)=>cells.set([x-origin.x,y-origin.y,z-origin.z].join(),state),{
+  minX:origin.x-55,maxX:origin.x+55,minY:origin.y,maxY:origin.y+4,minZ:origin.z-14,maxZ:origin.z+14})
+ const at=(x,y,z)=>cells.get([x,y,z].join())??'minecraft:air'
+ function clear(x,z,h){
+  assert.notEqual(at(x,0,z),'minecraft:air','missing pavement at '+[x,z])
+  for(let y=1;y<=h;y++)assert.equal(at(x,y,z),'minecraft:air','obstruction at '+[x,y,z])
+ }
+ for(let x=-55;x<=55;x++)for(let z=-5;z<=5;z++)clear(x,z,4)
+ for(const side of [-1,1]){
+  let trees=0
+  for(let x=-55;x<=55;x++){
+   for(const z of [7,8,9,10,11,12])clear(x,z*side,3)
+   if(at(x,0,6*side)==='minecraft:rooted_dirt')trees++
+  }
+  assert.equal(trees,10)
+  for(const mid of [-43,-18,18,43])for(const offset of [-10,-5,0,5,10]){
+   const x=mid-side*offset
+   assert.match(at(x,1,13*side),/_door\[.*half=lower/)
+   assert.match(at(x,2,13*side),/_door\[.*half=upper/)
+   clear(x,12*side,3)
+   clear(x,14*side,2)
+  }
+ }
+})
+
 test('all eight neighbourhoods share a continuous public road network and retain their entrances',async()=>{
  const {project,view,sites}=districtProject('all')
  const saved=serialize(project,view),p=parseProject(saved)
  assert.equal(serialize(p,p.view),saved)
  assert.equal(p.marks.length,8)
- assert.equal(p.objects.length,228)
+ assert.equal(p.objects.length,230)
  assert.equal(p.objects.filter(o=>o.kind==='road').length,53)
  assert.equal(p.objects.reduce((n,o)=>n+(o.floors??0),0),614)
  assert.equal(new Set(p.objects.map(o=>o.id)).size,p.objects.length)
@@ -146,9 +192,39 @@ test('all eight neighbourhoods share a continuous public road network and retain
  }
 })
 
+test('all eight frontages keep five wide footways, a full 11-block roadway and contained water',()=>{
+ const {project:p,sites}=districtProject('all')
+ const floor=new Map(),blocked=new Set(),lilies=[]
+ const key=(x,z)=>x*1024+z
+ design(p.objects,(x,y,z,s)=>{
+  const column=key(x,z)
+  if(y===p.ground)floor.set(column,s)
+  if(y>p.ground&&y<=p.ground+3&&s!=='minecraft:air')blocked.add(column)
+  if(s==='minecraft:lily_pad')lilies.push(column)
+ },{...itemsBounds(p.objects),maxY:p.ground+3})
+ const water='minecraft:water[level=0]'
+ assert.ok(lilies.length>=16)
+ for(const i of lilies)assert.equal(floor.get(i),water)
+ for(const [i,state] of floor)if(state===water)for(const step of [1,-1,1024,-1024]){
+  const shore=floor.get(i+step)
+  assert.ok(shore&&shore!=='minecraft:air','gap at water edge '+i)
+ }
+ for(const {origin:{x,z},id} of sites){
+  const pits=[0,0]
+  for(let u=-112;u<=111;u++)for(let v=-12;v<=12;v++){
+   const i=key(x+u,z+v)
+   assert.ok(floor.has(i)&&floor.get(i)!=='minecraft:air',id+' missing paving at '+[u,v])
+   if(Math.abs(v)===6){
+    if(floor.get(i)==='minecraft:rooted_dirt')pits[Number(v>0)]++
+   }else if(Math.abs(v)<=11)assert.ok(!blocked.has(i),id+' obstruction at '+[u,v])
+  }
+  assert.ok(pits.every(n=>n>=6),id+' missing avenue trees '+pits)
+ }
+})
+
 // Ground contacts, setbacks and roof details can be hard to see from a
 // thumbnail. Check the full occupied envelope of every block, not just doors.
-for(const [key,n] of Object.entries(reference))test(key+' keeps all storeys, streets and main entrances usable',async()=>{
+for(const [key,n] of Object.entries(joined))test(key+' keeps all storeys, streets and main entrances usable',async()=>{
  const base=fresh()
  base.ground=origin.y
  const text=exercise(doc,origin,key==='convention'?undefined:key)
@@ -197,8 +273,10 @@ for(const [key,n] of Object.entries(reference))test(key+' keeps all storeys, str
  design(p.objects.filter(o=>o.kind==='prefab'),(x,y,z,state)=>{
   if(y===origin.y&&sidewalks.has(x+','+z))assert.fail('sidewalk overpainted at '+[x-origin.x,z-origin.z,state])
   if(y<=origin.y||y>origin.y+3||!streets.has(x+','+z))return
-  // The only low structures in the public right of way are median railings.
-  assert.ok(z===origin.z&&y===origin.y+1&&/^minecraft:(iron_bars|polished_andesite)/.test(state),
+  // The two outer road cells form a service strip. Check both sides
+  // and all junctions separately from the 11 unobstructed traffic cells.
+  assert.ok(Math.abs(z-origin.z)===6&&Math.abs(x-origin.x-101)>6&&
+   /^minecraft:(?:(?:oak|jungle|dark_oak)_wood|calcite|polished_andesite|andesite_wall)/.test(state),
    'obstruction '+[x-origin.x,y-origin.y,z-origin.z,state])
  })
 })

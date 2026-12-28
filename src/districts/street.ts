@@ -1,55 +1,110 @@
-import {Layer,Site,frontage,depth,white,tile,stone,grey,red,blue,iron,slab,light,railX,railZ} from './site'
+import {Layer,Site,frontage,depth,white,tile,stone,grey,red,blue,iron,slab,light,railX,railZ,hedge} from './site'
+import {planTreeRows,streetTree} from './shaded-trees'
 
-// Every site includes its own piece of the public street network. The road
-// merger handles junctions, including coincident end caps on adjacent sites.
-export function street(s:Site,avenue:string,cross:string,gate:number,modern:boolean,drives:number[]=[]){
- s.road(avenue,[[-frontage/2,0],[frontage/2-1,0]],11,3,true,'gray_concrete')
- s.road(cross,[[101,-depth],[101,0]],7,2,true)
- const a=s.layer('公交站、过街线与路灯')
+// A compact plane between older broad crowns. Branches rise above the
+// street lights and lean towards traffic rather than the shop canopies.
+function plane(a:Layer,n:number,modern:boolean){
+ const k=n%2?1:-1,h=7+n%3,wood=modern?'jungle_wood':'oak_wood'
+ const leaves=(n%3?'oak':'birch')+'_leaves[persistent=true]'
+ const crown=modern?'jungle_leaves[persistent=true]':hedge
+ a.ground(-1,0,1,0,'chiseled_stone_bricks')
+ a.dot(0,0,0,'rooted_dirt')
+ a.box(-3,h+2,-1,3,h+3,2,leaves)
+ a.box(-2,h+2,-2,2,h+2,-2,leaves)
+ a.box(-4*k,h+1,0,-2*k,h+2,2,crown)
+ a.box(2*k,h+3,0,5*k,h+3,2,leaves)
+ a.box(k,h+4,0,4*k,h+4,1,crown)
+ a.box(-2,h+3,3,2,h+4,4,leaves)
+ a.box(-1,h+3,5,1,h+3,5,crown)
+ a.box(-2,h+4,-1,1,h+4,2,crown)
+ a.box(-1,h+5,0,1,h+5,1,leaves)
+ a.post(0,0,1,h+3,wood)
+ a.post(0,0,1,1+n%2,'calcite')
+ a.box(-k,h,0,-2*k,h,0,wood+'[axis=x]')
+ a.post(-2*k,0,h+1,h+2,wood)
+ a.box(k,h+1,0,2*k,h+1,0,wood+'[axis=x]')
+ a.post(2*k,0,h+2,h+3,wood)
+ a.box(0,h+1,1,0,h+1,2,wood+'[axis=z]')
+ a.box(0,h+2,2,0,h+2,3,wood+'[axis=z]')
+}
+
+// Two road-owned footway blocks join three paving blocks and a sill.
+export function street(s:Site,avenue:string,cross:string,gate:number,modern:boolean,drives:number[]=[],gateRadius=7,driveRadius=5){
+ s.road(avenue,[[-frontage/2,0],[frontage/2-1,0]],13,2,true,'gray_concrete')
+ s.road(cross,[[101,-depth],[101,12]],7,2,true)
+ const a=s.layer('行道树、灯臂、公交站与斑马线')
  const paint=modern?'cyan_concrete':'green_concrete',stop=gate<-36?33:-87
- const entrances=[gate,...drives]
- for(let x=-107;x<=89;x+=22){
-  for(const k of [-1,1]){
-   if(entrances.some(e=>Math.abs(x-e)<7))continue
-   if(k<0&&Math.abs(x-stop)<=10)continue
-   a.post(x,k*9,1,1,grey)
-   a.post(x,k*9,2,7,'polished_basalt[axis=y]')
-   a.box(x,7,k*9,x,7,k*5,iron)
-   a.box(x,7,k*5,x,7,k*4,light)
+ const entrances=[gate,...drives,89,101]
+ const mouths:[number,number][]=[[101,5]]
+ if(gateRadius)mouths.push([gate,gateRadius])
+ for(const x of drives)mouths.push([x,driveRadius])
+ for(const k of [-1,1]){
+  let from=-112
+  for(let x=-112;x<=112;x++){
+   if(x<112&&!mouths.some(([u,r])=>(k<0||u===101)&&Math.abs(x-u)<=r))continue
+   if(from<x){
+    // The rounded end of a 19-wide internal boulevard extends
+    // one block beyond the opposite footway, for seven cells.
+    const cap=k>0&&gateRadius===9&&from<gate&&x>gate
+    a.ground(from,(cap?10:9)*k,x-1,11*k,grey)
+    if(cap){
+     a.ground(from,9,gate-4,9,grey)
+     a.ground(gate+4,9,x-1,9,grey)
+    }
+    a.ground(from,12*k,x-1,12*k,modern?'polished_granite':'stone_bricks')
+    for(let u=from+6;u<x;u+=13)a.ground(u,(cap&&Math.abs(u-gate)<=3?10:9)*k,u,11*k,stone)
+   }
+   from=x+1
   }
+  for(let x=-111;x<93;x+=14){
+   if(entrances.some(e=>Math.abs(x-e)<12))continue
+   a.dot(x,0,k*6,'chiseled_stone_bricks')
+   if(x%3!==0)a.dot(x,0,k*5,'polished_basalt[axis=y]')
+  }
+ }
+ const lamps:{x:number,z:number,radius:number}[]=[]
+ for(const k of [-1,1]){
+  for(let x=k<0?-103:-89;x<87;x+=28){
+   if(entrances.some(e=>Math.abs(x-e)<12)||k<0&&Math.abs(x-stop)<14)continue
+   lamps.push({x,z:k*6,radius:2})
+   a.dot(x,1,k*6,grey)
+   a.post(x,k*6,2,6,'andesite_wall[up=true]')
+   a.box(x,7,k*6,x,7,k*3,slab)
+   a.dot(x,6,k*3,light)
+  }
+ }
+ const trees=planTreeRows({
+  start:[-111,0],end:[92,0],offset:6,spacing:12,margin:6,avoid:lamps,
+  seed:1999+gate*17,canPlant:({x,z})=>!entrances.some(e=>Math.abs(x-e)<12)&&
+   (z>0||Math.abs(x-stop)>13)
+ })
+ for(const [i,t] of trees.entries()){
+  const l=a.at(t.x,t.z,t.rotation)
+  if(i%3===0)streetTree(l,t.form,t.seed,t.form==='banyan')
+  else plane(l,i,modern)
  }
  for(let z=-171;z<-12;z+=22){
   s.green.post(107,z,1,5,grey);s.green.box(105,6,z,107,6,z,light)
  }
  for(const x of [gate,89]){
+  a.ground(x-6,-5,x+6,5,'gray_concrete')
   for(let i=-4;i<=4;i+=2)a.ground(x+i,-5,x+i,5,white)
   for(const k of [-1,1])a.ground(x+k*7,k>0?-5:1,x+k*7,k>0?-1:5,white)
  }
- // Single-storey sheltered bus stop, route plate, poster panels and seats.
+ // Keep five blocks clear in front of the shelter and timetable.
  const x=stop
- for(const j of [x-8,x,x+8])a.post(j,-11,1,3,iron)
+ for(const j of [x-8,x,x+8])a.post(j,-12,1,3,iron)
  a.box(x-8,4,-12,x+8,4,-9,paint)
  a.box(x-8,4,-9,x+8,4,-9,slab)
  for(const j of [x-4,x+4]){
-  a.box(j-3,1,-11,j+3,3,-11,white)
-  a.box(j-2,2,-11,j+2,2,-11,j>x?'orange_concrete':paint)
-  a.box(j-2,1,-10,j+2,1,-10,'spruce_slab')
+  a.box(j-3,1,-12,j+3,3,-12,white)
+  a.box(j-2,2,-12,j+2,2,-12,j>x?'orange_concrete':paint)
+  a.box(j-2,1,-12,j+2,1,-12,'spruce_slab')
+  a.dot(j,4,-10,light)
  }
- a.ground(x-9,-12,x+14,-9,stone)
- a.post(x+12,-10,1,4,grey)
- a.box(x+11,3,-10,x+13,4,-10,white)
- a.box(x+11,5,-10,x+13,5,-10,paint)
- // A broken central railing and directional arrows keep both crossings free.
- for(let j=-109;j<=79;j+=10){
-  if(entrances.some(e=>j+8>=e-6&&j<=e+6))continue
-  for(const i of [j,j+8])a.dot(i,1,0,grey)
-  a.box(j+1,1,0,j+7,1,0,railX)
- }
- for(let j=-90;j<80;j+=36)for(const k of [-1,1]){
-  if(Math.abs(j-gate)<12)continue
-  a.ground(j-3,k*3,j+3,k*3,white)
-  for(const i of [-1,1])a.ground(j+2*k,k*3+i,j+2*k,k*3+i,white)
- }
+ a.post(x+11,-12,1,4,grey)
+ a.box(x+10,3,-12,x+12,4,-12,white)
+ a.box(x+10,5,-12,x+12,5,-12,paint)
  return a
 }
 

@@ -3,7 +3,7 @@ import {cityIntent,type CityIntent} from '../city/intent'
 import {contacts,half,labels,type Site} from './intent-site'
 import {kinds,uses,type Suggestion} from './intent-reply'
 import {names,normalize,readWords,type Words} from './intent-words'
-import {DEFAULT_COUNTS,districtRevision,districtSpec} from './spec'
+import {DEFAULT_COUNTS,SHADED_COUNTS,shadedDefaults,districtRevision,districtSpec} from './spec'
 import type {Counts,DistrictRevision,DistrictStyles,Zoning} from './types'
 
 function compatible(words:Words,model:Suggestion){
@@ -95,8 +95,24 @@ export function understand(site:Site,m?:Suggestion){
   if(m?.commonStyle&&m.styles.warehouse?.id==='industrial-90s')
    m={...m,styles:{warehouse:m.styles.warehouse,road:m.styles.road}}
  }
- const words=readWords(site)
+ const shaded=site.spec.shaded||/林荫商住街|榕荫路/.test(normalize(site.prompt))
+ const words=readWords(shaded?{...site,prompt:site.prompt.replace(/商住楼/g,'住宅楼').replace(/(林荫商住街|榕荫路)(?:的)?风格/g,'$1')}:site)
  if(m)compatible(words,m)
+ if(shaded){
+  if(city||words.revise||m?.mode==='revise'||words.roadOnly||words.industrial||
+   /(?:不建|不要|不做|取消|不设|关闭)(?:林荫商住街|榕荫路)/.test(words.text))
+   throw Error('林荫商住街适用于「仅街区」的整片新规划。请单独设置沿街住宅数量。')
+  const {project,spec:base}=site
+  const requested={...m?.counts,...words.counts}
+  const counts={...(base.shaded?base.counts:SHADED_COUNTS),...requested}
+  const keepIds=[...new Set([...words.keepIds,...(m?.keepIds??[])])]
+  const roadIds=[...new Set([...words.roadIds,...(m?.roadIds??[])])]
+  const draft={...base,...(base.shaded?{}:shadedDefaults(base.sidewalk,base.setback)),...m?.settings,...words.settings,
+   shaded:true,counts,keepIds,zoning:{...base.zoning,...m?.zoning,...words.zoning}}
+  const spec=districtSpec(project,{...draft,connections:contacts(site,draft,roadIds)})
+  return {spec,summary:'林荫商住街 · 平直主路两侧共 '+counts.residential+' 栋商住楼，每栋含四间底商。楼距 '+
+   spec.gap+' 格，临街退距 '+spec.setback+' 格，沿街栽树，避开保护区与保留对象。'}
+ }
  if(words.revise||m?.mode==='revise'||city?.edit)return revision(site,words,m,city)
  const {project,spec:base}=site
  const roads=/(规划|建设|新建|铺设)(?:1条)?(?:路网|道路)|建路|修路|道路网络|铺路|主干路|主干道|支路|接入道路/.test(words.text)

@@ -86,6 +86,8 @@ async function inspectPackage(){
  for(const [,name] of page.matchAll(/(?:href|src)="([a-z0-9_./-]+\.(?:js|css))"/g))
   assert((await fs.stat(path.join(app,'dist',name))).size>0)
  const names=Object.keys(sums).filter(n=>n.startsWith('示例/'))
+ for(const file of ['v0.3-city.mcs','v0.9-shaded.mcs'])assert(names.includes('示例/'+file),file)
+ for(const file of ['MCarcher-Districts-1.20.1.zip','v0.9-shaded.zip'])assert(!names.includes('示例/'+file),file)
  const expected={'city-site.mcs':city.source,'city.mcs':city.finished,'city-sparse.mcs':city.changed,'city.zip':city.game,
   'scale-site.mcs':scale.geology.initial,'scale-site-r2.mcs':scale.source,'scale.mcs':scale.finished,
   'scale-sparse.mcs':scale.changed,'scale.zip':scale.game,'strata-source.zip':scale.geology.sample}
@@ -94,7 +96,7 @@ async function inspectPackage(){
  for(const name of projects)assert.equal((await project(path.basename(name))).world,undefined,name)
  const guide=preflight?source('使用说明.txt').toString('utf8'):await fs.readFile(source('使用说明.txt'),'utf8')
  assert(guide.includes(version)&&guide.includes(city.prompt))
- for(const [file] of guide.matchAll(/(?:v0\.[4-9]-[a-z0-9-]+\.(?:mcs|zip|json|png)|[a-z0-9.-]+\.jar)/g))
+ for(const [file] of guide.matchAll(/(?:v0\.[3-9]-[a-z0-9-]+\.(?:mcs|zip|json|png)|[a-z0-9.-]+\.jar)/g))
   assert(sums[(file.endsWith('.jar')?'Forge/':'示例/')+file],file)
  const screenshots=[]
  for(const key of Object.keys(sums))if(key.startsWith('截图/'))screenshots.push(await image(source(key)))
