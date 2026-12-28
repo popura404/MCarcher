@@ -187,7 +187,7 @@ function refreshPacks(parse,home){
 }
 if(typeof MCARCHER_RENDERER!=='undefined'||typeof MCARCHER_SERVER!=='undefined')installAdapters([])
 else if(typeof __dirname==='string'&&typeof process!=='undefined'&&process.versions?.node)refreshPacks()
-else installAdapters(require('../packs/rules.cjs').map(require('./packs.cjs').adapterOf))
+else installAdapters(require('../packs/builtins.cjs').map(require('./packs.cjs').adapterOf).filter(Boolean))
 function adapterWarnings(){return [...warnings]}
 function adapterSummary(){
  return {namespaces:active.packs.map(p=>p.namespace),warnings:warnings.length}

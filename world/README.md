@@ -134,11 +134,12 @@ async function saveDesign(parent, patch, useMods, catalog) {
 ```powershell
 node --test world/test/*.test.cjs
 node --test tests/patch-bundle.test.mjs
-node world/benchmark.cjs 'E:\path\to\closed-save'
+node world/benchmark.cjs
+node world/benchmark.cjs 'E:\path\to\closed-test-copy'
 node world/benchmark.cjs --stress
 ```
 
-Forge QA 存档和 TaCZ 模组各有一项真实文件测试，缺少对应资源时该项跳过。真实存档测试在读取后逐字节核对区域文件。压力测试在测试目录下临时创建 513 个区域文件，覆盖一个连续地块和 512 处相距较远的区块，完成后清理测试数据。
+无参数基准会生成并清理 4 个区域、81 个区块的超平坦测试样本。`MCARCHER_FORGE_WORLD` 指向关闭的 1.20.1 超平坦测试世界副本（原点 Y=-61 为草方块），`MCARCHER_TACZ_JAR` 指向 TaCZ 测试 JAR 或专用模组目录。缺少变量时跳过相应真实资源测试，路径错误则失败。真实存档测试在读取后逐字节核对区域文件。压力测试在测试目录下临时创建 513 个区域文件，覆盖一个连续地块和 512 处相距较远的区块，完成后清理测试数据。
 
 以下基准使用 Node.js 24.14.0，计时范围包括文件读取、解压、NBT 解析、方块与群系解码和返回值复制。文件读取可能命中系统缓存。MCP 端到端基准见[开发与构建](../docs/开发与构建.md)。
 

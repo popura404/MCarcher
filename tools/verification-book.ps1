@@ -1,8 +1,8 @@
 #requires -Version 7.2
-# Build a self-contained, read-only reference from the recorded evidence.
-# No browser script, network fetch or Markdown runtime is needed to view it.
+# Build the report without network access. -ArchiveImages can point at the
+# original docs/images folder to include the full v0.7 and v0.8 galleries.
 [CmdletBinding()]
-param([string]$OutputDirectory)
+param([string]$OutputDirectory, [string]$ArchiveImages)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
@@ -18,9 +18,9 @@ $chapters = [ordered]@{
     'verification/v0.9-game.md' = @('forge','游戏复核')
     'verification/v0.8.md' = @('roads','多级道路')
     'verification/v0.7.md' = @('land','地形复原')
-    '联合规划.md' = @('city-guide','规划教程')
-    '多级道路.md' = @('road-guide','道路教程')
-    '自然环境.md' = @('land-guide','地形教程')
+    '联合规划.md' = @('city-guide','规划操作')
+    '多级道路.md' = @('road-guide','道路操作')
+    '自然环境.md' = @('land-guide','地形操作')
 }
 $releases = foreach ($v in '0.9','0.8','0.7') {
     $r = Get-Content -Raw -LiteralPath (Join-Path $docs "verification/v$v.0.json") | ConvertFrom-Json
@@ -63,6 +63,16 @@ foreach ($sub in 'images','verification','examples') {
         }
     }
 }
+$archiveUrl = 'https://github.com/popura404/MCarcher/blob/b1a44f64afe6ec04e6cf22e975814c9af595045b/docs/images/'
+$archivePattern = '^'+[regex]::Escape($archiveUrl)+'(v0\.[78]-[a-z0-9-]+\.png)$'
+if ($ArchiveImages) {
+    foreach ($file in Get-ChildItem -LiteralPath $ArchiveImages -File) {
+        $key = 'images/'+$file.Name
+        if ($file.Name -cmatch '^v0\.[78]-[a-z0-9-]+\.png$' -and -not $assets.ContainsKey($key)) {
+            $assets.Add($key,$file.FullName)
+        }
+    }
+}
 foreach ($source in $chapters.Keys) { $assets[$source] = Join-Path $docs $source }
 foreach ($file in '开发计划.md','开发与构建.md','开发进度.md','桌面编辑器.md','MCP.md') {
     $assets[$file] = Join-Path $docs $file
@@ -81,8 +91,13 @@ function ConvertTo-ReportBody([string]$Name) {
         param($match)
         $url = [Uri]::UnescapeDataString($match.Groups[1].Value.Split('#')[0])
         $label = $match.Groups[2].Value
-        if ($url -match '^https?://' -or -not $url) { return $label }
-        $relative = [IO.Path]::GetRelativePath($docs,[IO.Path]::GetFullPath($url,$origin)).Replace('\','/')
+        if ($url -cmatch $archivePattern) {
+            $relative = 'images/'+$Matches[1]
+            if (-not $assets.ContainsKey($relative)) {
+                return '<a href="'+$url+'">'+$label+'（在线存档）</a>'
+            }
+        } elseif ($url -match '^https?://' -or -not $url) { return $label }
+        else { $relative = [IO.Path]::GetRelativePath($docs,[IO.Path]::GetFullPath($url,$origin)).Replace('\','/') }
         if ($pages.ContainsKey($relative)) { $link = $pages[$relative] }
         elseif ($assets.ContainsKey($relative)) { $link = 'docs/'+$relative }
         else { return '<span class="source" title="'+(ConvertTo-EscapedLabel $relative)+'">'+$label+'</span>' }
@@ -192,7 +207,7 @@ $html = @"
 <a href="docs/examples/v0.9-scale-site-r2.mcs">原场地</a> · <a href="docs/examples/v0.9-scale.mcs">自动规划</a> ·
 <a href="docs/examples/v0.9-scale-sparse.mcs">住宅疏化</a> · <a href="docs/examples/v0.9-scale.zip">纹层岩世界</a></p>
 <p>将工程副本放在自己的项目目录中，用 MCarcher 打开。世界 ZIP 请解压到独立游戏实例，松沙港另需 <a href="#forge">Forge 与纹层岩模组</a>。应用和模组随 Windows 便携包提供。<a href="docs/verification/v0.9-distribution.json">下载文件与校验值</a></p>
-<p class="small">报告、图像和示例均可离线查看。悬停在点状下划线处可查源码在仓库中的位置。游戏验证采用独立 Forge 服务端，地图和界面截图均来自编辑器或 MCP。</p>
+<p class="small">报告正文、图像索引和示例均可离线查看。标有“在线存档”的历史截图需联网打开。悬停在点状下划线处可查源码在仓库中的位置。游戏验证采用独立 Forge 服务端，地图和界面截图均来自编辑器或 MCP。</p>
 </section>
 $($articles -join [Environment]::NewLine)
 <section id="photos"><h1>图像索引</h1><p>共 $($photos.Count) 张。包括各版实际运行截图、规划预览与地貌对照。</p>$($groups -join '')
@@ -202,6 +217,7 @@ $($articles -join [Environment]::NewLine)
 if ($html -match '(?i)<script|[a-z]:[\\/]Users[\\/]|[a-z]:[\\/]qqqq') { throw 'Unexpected content in offline book' }
 foreach ($m in [regex]::Matches($html,'(?:href|src)="([^"]+)"')) {
     $link = $m.Groups[1].Value
+    if ($m.Value.StartsWith('href=') -and $link -cmatch $archivePattern) { continue }
     if ($link.StartsWith('#') -and $html.Contains('id="'+$link.Substring(1)+'"')) { continue }
     if ($link.StartsWith('docs/') -and $assets.ContainsKey($link.Substring(5))) { continue }
     throw "Bad link $link"

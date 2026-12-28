@@ -466,7 +466,7 @@
 
 ## 技能与材料
 
-独立 MCP 与桌面协作端均在 `studio_status.packs` 返回已启用的扩展包编号、版本和可选命名空间。旧字段 `adapters.namespaces` 和 `adapters.warnings` 继续提供当前材料规则和加载提示数。通过 `list_skills` 查询已分享的设计文档，`packId` 表示来源。安装[扩展包](扩展包.md)后独立服务需重启，新文档必须通过 `--skills` 明确授权。`search_blocks` 可按中文别名查找候选，使用 `registeredOnly: true` 核对注册状态。
+独立 MCP 与桌面协作端均在 `studio_status.packs` 返回已启用的扩展包编号、版本和可选命名空间。提供 `namespace` 的包还返回 `rulesLoaded`，只有当前实际选中的材料规则来源为 `true`。启用包后即使其材料规则未被选中，仍可按授权使用设计文档。旧字段 `adapters.namespaces` 和 `adapters.warnings` 继续提供当前材料规则和加载提示数。通过 `list_skills` 查询已分享的设计文档，`packId` 表示来源。安装[扩展包](扩展包.md)后独立服务需重启，新文档必须通过 `--skills` 明确授权。`search_blocks` 可按中文别名查找候选，使用 `registeredOnly: true` 核对注册状态。
 
 独立服务内置 16 份技能，默认启用 13 份。下列三份建筑预设默认关闭。`--skills facade-depth,china-millennium,china-districts` 仅启用这三份预设。该选项替换默认列表，同时启用的其他技能需在同一列表中指定。
 

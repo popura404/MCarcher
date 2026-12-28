@@ -1,5 +1,12 @@
 * text=auto
 *.jar binary
+*.mcs binary
+*.png binary
+*.jpg binary
+*.zip binary
+# Verification compares exact bytes of the published terrain recipes.
+docs/examples/*.json text eol=lf
+docs/verification/*.json text eol=lf
 forge/gradlew text eol=lf
 forge/gradlew.bat text eol=crlf
 mcp/stdio.cjs text eol=lf

@@ -3,13 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const {createReadStream} = require('node:fs');
+const {createHash} = require('node:crypto');
 const path = require('node:path');
 const {openWorld, blockAt, WorldReadError, colorForBlock} = require('../index.cjs');
 const {decodeChunk} = require('../chunk.cjs');
-const {world, metadata, region, chunk, section} = require('./fixtures.cjs');
+const {world, superflat, metadata, region, chunk, section} = require('./fixtures.cjs');
 
 const air = 'minecraft:air', stone = 'minecraft:stone';
-const source = path.resolve(__dirname, '../../.qa/fixtures/forge-world');
 
 async function fixture(t, dimension, options) {
   const dir = await world(t);
@@ -221,25 +222,50 @@ test('malformed sectors, external data, codecs and IDs do not become air', async
   await assert.rejects(openWorld(f.dir),{code:'LEGACY'});
 });
 
-test('real Forge fixture read-only smoke test (when available)', async t => {
-  if (!(await fs.stat(path.join(source,'level.dat')).catch(()=>null))) return t.skip('local Forge QA world unavailable');
-  const folder=path.join(source,'region');
-  const files=(await fs.readdir(folder)).filter(s=>s.endsWith('.mca')).sort();
-  const before=await Promise.all(files.map(async n=>fs.readFile(path.join(folder,n))));
+async function snapshot(source) {
+  const files=(await fs.readdir(path.join(source,'region'))).filter(s=>s.endsWith('.mca')||s.endsWith('.mcc')).sort();
+  const hashes=[];
+  for (const file of ['level.dat',...files.map(n=>path.join('region',n))]) {
+    const hash=createHash('sha256');
+    for await (const bytes of createReadStream(path.join(source,file))) hash.update(bytes);
+    hashes.push([file,hash.digest('hex')]);
+  }
+  return hashes;
+}
+
+async function checkSuperflat(source) {
+  const before=await snapshot(source);
   const w=await openWorld(source);
+  let complete=0;
   try {
-    const coords=[];
     for(const [rx,rz] of w.regions()){
+      const coords=[];
       const mask=await w.regionMask(rx,rz);
       for(let i=0;i<1024;i++)if(mask[i]===1)coords.push([rx*32+i%32,rz*32+(i>>5)]);
+      for(let i=0;i<coords.length;i+=32){
+        const batch=await w.getChunks(coords.slice(i,i+32),true);
+        complete+=batch.filter(c=>c&&!c.partial).length;
+      }
     }
-    const all=await w.getChunks(coords,true);
-    assert.ok(all.some(c=>c&&!c.partial));
+    assert.ok(complete>0);
     const c=await w.getChunk(0,0,true);
+    assert.ok(c,'expected a superflat fixture containing chunk 0,0');
     assert.equal(c.dataVersion,3465);
     assert.equal(blockAt(c,0,c.heights[0],0),c.palette[c.top[0]]);
     assert.equal(c.heights[0],-61);
     assert.equal(c.palette[c.top[0]],'minecraft:grass_block[snowy=false]');
   } finally {await w.close();}
-  for(const [i,name] of files.entries())assert.deepEqual(await fs.readFile(path.join(folder,name)),before[i]);
+  assert.deepEqual(await snapshot(source),before);
+  return complete;
+}
+
+test('synthetic 1.20.1 superflat fixture reads 81 complete chunks without changing disk contents', async t => {
+  const {dir,cleanup}=await superflat();
+  t.after(cleanup);
+  assert.equal(await checkSuperflat(dir),81);
+});
+
+test('real Forge fixture read-only smoke test (when available)', async t => {
+  if(!process.env.MCARCHER_FORGE_WORLD)return t.skip('set MCARCHER_FORGE_WORLD to an offline 1.20.1 superflat test world copy');
+  await checkSuperflat(path.resolve(process.env.MCARCHER_FORGE_WORLD));
 });

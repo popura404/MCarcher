@@ -1,4 +1,5 @@
 'use strict'
+require('./isolate-profile.cjs')
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs/promises')
@@ -39,7 +40,7 @@ async function fixture(t,isolated=false){
  async function session(selection,run,environment={}){
   const args=selection?['--skills',selection]:[]
   const workerData=options(['--workspace',root,...args])
-  if(!selection)delete workerData.enabled // Ignore the developer's MCARCHER_SKILLS.
+  if(!selection)assert.equal(workerData.enabled,undefined)
   const env={...process.env,MCARCHER_PACK_HOME:home,MCARCHER_PACK_DIR:extra,MCARCHER_ADAPTER_DIR:'',...environment}
   const worker=new Worker(runtime,{workerData,env})
   let serial=0
@@ -123,14 +124,54 @@ test('disabled legacy override restores the bundled namespace instead of removin
  const rule={format:'mcarcher-adapter-1',namespace:'yuushya',title:'自定名称',lessons:[]}
  await fs.writeFile(path.join(dir,'legacy.adapter.json'),JSON.stringify(rule))
  const env={MCARCHER_ADAPTER_DIR:dir}
- await session(null,async call=>assert.ok((await call('studio_status')).packs.some(p=>p.id==='legacy-yuushya')),env)
+ await session(null,async call=>{
+  const {packs}=await call('studio_status')
+  assert.deepEqual(packs.filter(p=>p.namespace==='yuushya'&&p.rulesLoaded).map(p=>p.id),['legacy-yuushya'])
+  assert.equal(packs.find(p=>p.id==='yuushya').rulesLoaded,false)
+ },env)
  await setPackEnabled(home,'legacy-yuushya',false)
  await session(null,async call=>{
   const status=await call('studio_status')
   assert.ok(status.adapters.namespaces.includes('yuushya'))
+  assert.equal(status.packs.find(p=>p.id==='yuushya').rulesLoaded,true)
   assert.ok(!status.packs.some(p=>p.id==='legacy-yuushya'))
   assert.ok((await call('list_skills',{query:'像素小镇'})).total>0)
  },env)
+})
+
+test('only the selected material source is marked loaded across profiles, identical rules and toggles',async t=>{
+ const {session,source,dir,home}=await fixture(t)
+ await source()
+ const profile=path.join(dir,'external','profile.json')
+ const local={...manifest,id:'local-quay',documents:[]}
+ await installPack(home,{manifest:local,files:{}})
+ await installPack(home,{manifest:{...local,id:'versioned-quay',versions:['2.0']},files:{}})
+ const check=(winner,count=3)=>session(name,async call=>{
+  const {packs,adapters}=await call('studio_status')
+  const rules=packs.filter(p=>p.namespace==='quay')
+  assert.equal(rules.length,count)
+  for(const p of rules)assert.equal(p.rulesLoaded,p.id===winner,p.id)
+  assert.equal(adapters.namespaces.includes('quay'),!!winner)
+  assert.equal((await call('read_skill',{name})).packId,manifest.id)
+ })
+ await check(manifest.id)
+ await fs.writeFile(profile,JSON.stringify({versions:{quay:'2.0'}}))
+ await check('versioned-quay')
+ await setPackEnabled(home,'versioned-quay',false)
+ await check(manifest.id,2)
+ await setPackEnabled(home,'versioned-quay',true)
+ await check('versioned-quay')
+ await fs.writeFile(profile,JSON.stringify({versions:{quay:'2.0'},disabled:['quay']}))
+ await check(undefined)
+ await fs.writeFile(profile,JSON.stringify({versions:{quay:'2.1'}}))
+ await check(manifest.id)
+ await setPackEnabled(home,manifest.id,false)
+ await session(name,async call=>{
+  const {packs}=await call('studio_status')
+  assert.equal(packs.find(p=>p.id==='local-quay').rulesLoaded,true)
+  assert.ok(!packs.some(p=>p.id===manifest.id))
+  await assert.rejects(call('read_skill',{name}),/未启用/)
+ })
 })
 
 test('installed pack activation, disabling and removal update the next worker only',async t=>{

@@ -41,6 +41,7 @@ let installed
 function setPacks(packs){installed=packs}
 function packList(){return installed}
 function packSummary(){
- return (installed??[]).filter(p=>p.enabled).map(({manifest:{id,version,namespace}})=>({id,version,namespace}))
+ return (installed??[]).filter(p=>p.enabled).map(({manifest:{id,version,namespace},rulesLoaded})=>
+  namespace?{id,version,namespace,rulesLoaded}:{id,version,namespace})
 }
 module.exports={format,adapterOf,validateManifest,setPacks,packList,packSummary}

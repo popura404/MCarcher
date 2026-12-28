@@ -73,7 +73,7 @@ async function installWorker(){
  const bytes=existsSync(wasm)?readFileSync(wasm).toString('base64'):''
  const code=buildSync({absWorkingDir:root,entryPoints:['src/planning/worker.ts'],write:false,
   bundle:true,loader:{'.md':'text'},platform:'browser',format:'iife',target:'chrome130',
-  minify:true,define:{WASM_BYTES:JSON.stringify(bytes)},legalComments:'eof'}).outputFiles[0].text
+  minify:true,define:{MCARCHER_RENDERER:'true',WASM_BYTES:JSON.stringify(bytes)},legalComments:'eof'}).outputFiles[0].text
  let current
  globalThis.Worker=class {
   constructor(path){

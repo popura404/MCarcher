@@ -6,7 +6,8 @@ const fs=require('node:fs/promises')
 const assert=require('node:assert/strict')
 const pkg=require('../desktop/package.json')
 const root=path.resolve(__dirname,'..')
-const runtime=path.dirname(require('../desktop/node_modules/electron'))
+const builtins=require('../packs/builtins.cjs')
+const {readPack}=require('../world/pack-files.cjs')
 const name='MCarcher-'+pkg.version+'-win-'+process.arch
 const trial=process.argv.find(s=>s.startsWith('--trial'))
 if(trial)assert.match(trial,/^--trial=\d+$/,'试装目录编号须为数字')
@@ -65,7 +66,21 @@ function guide(withForge){
  ].join('\r\n')+'\r\n'
 }
 
+// Only explicitly shipped documents belong in the package. Never copy
+// a developer's extra packs, local version overrides or loose notes.
+async function releasePackFiles(dir){
+ const files=[]
+ for(const expected of builtins){
+  assert.match(expected.id,/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+  const {manifest,files:docs}=await readPack(path.join(dir,expected.id))
+  assert.deepEqual(manifest,expected,'内置扩展包清单与构建输入不一致 '+expected.id)
+  for(const file of ['pack.json',...Object.keys(docs)])files.push(expected.id+'/'+file)
+ }
+ return files
+}
+
 async function distribution(requireForge=false){
+ const runtime=path.dirname(require('../desktop/node_modules/electron'))
  assert.equal(process.platform,'win32','请在已安装 Windows 版 Electron 的环境运行')
  assert.equal(require('../package.json').version,pkg.version,'桌面和主程序版本不一致')
  assert.equal((await fs.readFile(path.join(runtime,'version'),'utf8')).trim(),pkg.devDependencies.electron)
@@ -99,11 +114,8 @@ async function distribution(requireForge=false){
  await group('desktop',/^(agent|main|preload|project-file|io-worker|pack-manager)\.cjs$/)
  await group('mcp',/^[a-z-]+\.cjs$/)
  await group('world',/^(?!benchmark)[a-z-]+\.cjs$|^SessionLock\.java$/)
- for(const e of await fs.readdir(path.join(root,'packs'),{withFileTypes:true})){
-  if(e.isDirectory())await group('packs/'+e.name,/^pack\.json$|\.md$/i)
- }
- await group('packs',/^profile\.json$|\.zip$/i)
- if(await fs.stat(path.join(root,'adapters')).catch(()=>null))await group('adapters',/\.adapter\.json$|^profile\.json$/)
+ for(const file of ['builtins.cjs',...await releasePackFiles(path.join(root,'packs'))])
+  add('resources/app/packs/'+file,path.join(root,'packs',file))
  await group('data',/^(blocks|biomes)-1\.20\.1\.json$/)
  await group('dist',/^(index\.html|session\.cjs|pack-parser\.cjs|app\.js|[a-z-]+-worker\.js|[a-z-]+\.css)$/)
  await group('dist/terrain-ui',/^recipe\.css$/)
@@ -149,4 +161,4 @@ async function assemble(){
  console.log(path.join(folder,'MCarcher.exe'))
 }
 if(require.main===module)assemble().catch(e=>{console.error(e.message);process.exitCode=1})
-module.exports={folder,trial,distribution,mods}
+module.exports={folder,trial,distribution,mods,releasePackFiles}

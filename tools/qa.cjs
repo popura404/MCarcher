@@ -6,7 +6,8 @@ const desktop=path.join(root,'desktop')
 const buildDir=path.resolve(process.env.STUDIO_BUILD_DIR||root)
 const output=path.resolve(process.env.STUDIO_QA||path.join(buildDir,buildDir===root?'.qa':'qa'))
 const examples=path.resolve(process.env.STUDIO_EXAMPLES||path.join(root,'workspace','示例'))
-const hasStreet=fs.existsSync(path.join(examples,'方块小镇与末日装饰.mcs'))
+const modProject='方块小镇与末日装饰.mcs'
+const hasStreet=fs.existsSync(path.join(examples,modProject))
 const mode=process.argv.includes('--smoke')
 fs.mkdirSync(path.join(output,'profile'),{recursive:true})
 const temp=path.resolve(output,'temp')
@@ -27,7 +28,8 @@ async function main(){
   executablePath:electronPath,
   args:[...(packaged?[]:[desktop]),'--user-data-dir='+path.join(output,'profile'),'--no-first-run','--disable-background-timer-throttling',
    ...(packaged&&mode?[path.join(packageDir,'示例','v0.6-eastbank.mcs')]:[])],
-  env:{...process.env,STUDIO_TEST_HOME:path.join(output,'profile'),MCARCHER_PACK_HOME:path.join(output,'profile'),STUDIO_EXAMPLES:examples},
+  env:{...process.env,STUDIO_TEST_HOME:path.join(output,'profile'),MCARCHER_PACK_HOME:path.join(output,'profile'),
+   MCARCHER_PACK_DIR:'',MCARCHER_ADAPTER_DIR:'',STUDIO_EXAMPLES:examples},
   timeout:30000
  })
  try{
@@ -461,11 +463,15 @@ async function testAI({loc,page,action,shot,settle}){
 }
 async function mods({page,loc,shot,settle,choose,action,set,errors}){
  const dir=process.env.STUDIO_MODS
- assert(dir&&fs.existsSync(dir),'Set STUDIO_MODS to the folder containing both mod JARs')
+ const jars=[
+  process.env.MCARCHER_YUUSHYA_JAR||(dir&&path.join(dir,'yuushya-1.20.1-forge-2.3.0.jar')),
+  process.env.MCARCHER_DOOMSDAY_JAR||(dir&&path.join(dir,'doomsday_decoration-1.1.3-forge-1.20.1.jar'))
+ ]
+ assert(jars.every(f=>f&&fs.existsSync(f)),'请设置 MCARCHER_YUUSHYA_JAR 与 MCARCHER_DOOMSDAY_JAR，或指定 STUDIO_MODS')
  const modCatalog=process.env.STUDIO_CATALOG||path.join(root,'forge/build/verification/mods-sample/host/config/mapstudio/catalog.json')
  const hasReal=fs.existsSync(modCatalog)
  const useModels=process.argv.includes('--models')
- const fixture='方块小镇与末日装饰'
+ const fixture=path.parse(modProject).name
  // Even a verified Forge catalog must not reclassify a document or change
  // the author's explicit sharing state. Compare every preset before and
  // after both JAR scans and again after reopening the saved project.
@@ -491,14 +497,13 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
  const beforeSkills=await skillState(true)
  await action('rename');await loc('dialog [data-field=name]').fill(fixture);await action('accept')
  await action('library')
- for(const jar of ['yuushya-1.20.1-forge-2.3.0.jar','doomsday_decoration-1.1.3-forge-1.20.1.jar']){
-  const f=path.join(dir,jar)
-  assert(fs.existsSync(f))
-  await choose(f)
+ for(const [i,f] of jars.entries()){
+  const jar=['yuushya','doomsday_decoration'][i]
+  await choose(path.resolve(f))
   await action('jar')
   await loc('dialog[open]').waitFor({timeout:30000})
   console.log(jar,(await loc('dialog').innerText()).slice(0,100))
-  await shot(jar.split('-')[0]+'-import')
+  await shot(jar+'-import')
   await action('accept')
  }
  if(hasReal){
@@ -574,14 +579,15 @@ async function mods({page,loc,shot,settle,choose,action,set,errors}){
 }
 async function street({page,loc,shot,settle,choose,action,set,errors,force}){
  const example=process.argv.includes('--example')
- const f=example?path.join(examples,'方块小镇与末日装饰.mcs'):path.join(output,'街区试装.mcs')
- assert(fs.existsSync(f))
+ const f=path.join(example?examples:output,modProject)
+ assert(fs.existsSync(f),example?'请设置 STUDIO_EXAMPLES 指向已施工街区示例目录':
+  '请用同一 STUDIO_QA 运行 node tools/qa.cjs --mods --models 生成 '+modProject)
  await choose(f);await action('file');await loc('#menu [data-do=project]').click()
  await page.waitForFunction(()=>document.title.includes('方块小镇'))
  await settle()
  const count=async()=>{
   if(!await loc('[data-do=decorations]').evaluate(el=>el.classList.contains('on')))await action('decorations')
-  await page.waitForFunction(()=>/· [1-9][0-9]+$/.test(document.querySelector('[data-do=decorations]').textContent),undefined,{timeout:22000})
+  await page.waitForFunction(()=>/^已加载 [1-9]\d* 种本机模型/.test(document.querySelector('[data-do=decorations]').title),undefined,{timeout:22000})
   await settle()
   console.log('street',await loc('[data-do=decorations]').getAttribute('title'),await loc('footer').innerText())
  }

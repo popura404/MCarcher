@@ -1,5 +1,5 @@
 import {$,escapeHtml as esc,invoke,errorText} from './api'
-import {adapterWarnings,getAdapter,installAdapters,type Adapter} from '../world/adapters.cjs'
+import {adapterWarnings,installAdapters,type Adapter} from '../world/adapters.cjs'
 import {setPacks,type Pack,type Manifest} from '../world/packs.cjs'
 import {blockIndex} from './registry'
 import {check,dialog,fail,icon,input,modal,select,field,pair} from './ui'
@@ -123,6 +123,9 @@ async function save(list:SkillDoc[]){
  }finally{saving=false}
 }
 
+function ruleSource(namespace:string){
+ return groups.find(g=>g.rulesLoaded&&g.manifest.namespace===namespace)?.manifest.id
+}
 // References are hints from the document, not load requirements. Distinguish
 // spelling support from actual registrations in the current project.
 function materialSummary(doc:SkillDoc,project:Project){
@@ -133,12 +136,15 @@ function materialSummary(doc:SkillDoc,project:Project){
   return {id,status,ok:!!block&&!block.blockEntity}
  })
  const count=rows.filter(r=>r.ok).length
- const tags=doc.mods.map(ns=>esc(ns)+' · '+(getAdapter(ns)?'已加载材料规则':'通用规则'))
+ const tags=doc.mods.map(ns=>{
+  const source=ruleSource(ns)
+  return esc(ns)+' · '+(!source?'通用规则':source===doc.packId?'已加载材料规则':'采用 '+esc(source)+' 的材料规则')
+ })
  return '<section class="skInspect"><h4>当前工程</h4>'+
   (tags.length?'<p>'+tags.join('　')+'</p>':'')+
   (rows.length?'<details><summary>查看引用的方块 ID　'+count+' / '+rows.length+' 项在目录中且无方块实体</summary>'+
    rows.sort((a,b)=>Number(a.ok)-Number(b.ok)).map(r=>'<div><code>'+esc(r.id)+'</code><span>'+r.status+'</span></div>').join('')+'</details>':
-   '<p>技能说明中未列出具体方块。</p>')+
+   '<p>设计文档中未列出具体方块。</p>')+
   '<small>分享仅允许读取这份文档。提交的设计仍需在地图上复核。</small>'+
   '</section>'
 }
@@ -146,9 +152,11 @@ function materialSummary(doc:SkillDoc,project:Project){
 function packHeader(group:Shelf,project:Project){
  const m=group.manifest,ns=m.namespace
  const registered=ns?(project.catalog?.blocks??[]).filter(b=>b.id.startsWith(ns+':')).length:0
- const status=ns?(group.enabled&&getAdapter(ns)?' · 材料规则已加载':' · 材料规则未加载')+' · 目录收录 '+registered+' 种方块':''
+ const other=ns&&!group.rulesLoaded&&ruleSource(ns)
+ const status=ns?(group.rulesLoaded?' · 材料规则已加载':' · 材料规则未加载'+(other?'，当前采用 '+esc(other):''))+
+  ' · 目录收录 '+registered+' 种方块':''
  return '<section class="packHeader"><div><strong>'+esc(m.title)+'</strong>'+
-  '<small>'+[origins[group.origin],m.version,ns??m.id].filter(Boolean).map(esc).join(' · ')+status+'</small></div>'+
+  '<small>'+[origins[group.origin],m.id,m.version,ns!==m.id?ns:''].filter(Boolean).map(esc).join(' · ')+status+'</small></div>'+
   '<div class="row">'+(group.origin==='local'?button('uninstall','卸载','','danger'):'')+
   button('togglePack',group.enabled?'停用扩展包':'启用扩展包','',group.enabled?'bordered':'primary')+'</div></section>'
 }
@@ -207,8 +215,9 @@ export async function showSkills(actions:Actions){
     const rows=docs.filter(d=>matchesSkill(d,hit?'':query,category,mod)&&
      (filter==='ai'?enabled.has(d.name):filter==='shared'?isShared(d):filter==='off'?!enabled.has(d.name)&&!isShared(d):true))
     if(!rows.length&&(!group||!hit||category||mod||['shared','ai','off'].includes(filter)))return ''
+    const status=!group?.enabled?'已停用':group.rulesLoaded===false?'规则未加载':group.rulesLoaded?'规则已加载':'已启用'
     const header=group?'<button class="packLink'+(selected===group?' chosen':'')+'" data-pack="'+esc(id)+'" type="button"><b>'+esc(title)+
-     '</b><span>'+(group.enabled?group.docs.length?'已启用 · '+group.docs.length:'材料规则':'已停用')+'</span></button>':'<h4>'+title+'</h4>'
+     '</b><span>'+status+(docs.length?' · '+docs.length:'')+'</span></button>':'<h4>'+title+'</h4>'
     return header+rows.map(d=>{
      const state=[isShared(d)?'MCP':'',enabled.has(d.name)?'助手':''].filter(Boolean).join(' · ')
      return '<button type="button" class="skEntry '+(doc===d?'chosen':'')+'" data-doc="'+d.name+'" aria-pressed="'+(doc===d)+'"><strong>'+esc(d.title)+'</strong><small><span>'+esc(modLabel(d))+'</span><em class="'+(state?'live':'')+'">'+(state||'未分享')+'</em></small></button>'

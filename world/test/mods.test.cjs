@@ -1,4 +1,5 @@
 'use strict';
+require('../../tests/isolate-profile.cjs');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -54,12 +55,37 @@ test('folder scan skips corrupt archives, oversize JSON and duplicate IDs', asyn
   await assert.rejects(scanMods(path.join(dir,'level.dat')),{code:'MOD_FILE'});
 });
 
-test('real TaCZ 1.20.1 test resources (when available)',async t=>{
-  const dir=path.resolve(__dirname,'../../.qa/fixtures/tacz/mods');
-  if(!await fs.stat(dir).catch(()=>null))return t.skip('local Forge mods unavailable');
-  const {blocks}=await scanMods(dir);
+async function checkWorkshop(source){
+  const {blocks}=await scanMods(source);
   assert.ok(blocks.some(b=>b.id==='tacz:gun_smith_table'&&b.name==='枪械工作台'));
   assert.ok(blocks.some(b=>b.id==='tacz:target'));
+  return blocks;
+}
+
+test('synthetic workshop labels stay within their own JAR in a multi-mod scan',async t=>{
+  const dir=await world(t);
+  const file=path.join(dir,'workshop.jar');
+  const assets=archive([
+    ['assets/tacz/blockstates/gun_smith_table.json',{variants:{'':{model:'tacz:block/workbench'}}}],
+    ['assets/tacz/blockstates/target.json',{multipart:[{apply:{model:'tacz:block/target'}}]}],
+    ['assets/tacz/lang/en_us.json',{'block.tacz.gun_smith_table':'Test workbench'}],
+    ['assets/tacz/lang/zh_cn.json',{'block.tacz.gun_smith_table':'枪械工作台'},0]
+  ]);
+  await fs.writeFile(file,assets);
+  await fs.writeFile(path.join(dir,'second.jar'),archive([
+    ['assets/tacz/blockstates/lamp.json',{}],
+    ['assets/tacz/lang/zh_cn.json',{'block.tacz.lamp':'路灯','block.tacz.target':'外部标签'}]
+  ]));
+  assert.equal((await checkWorkshop(file)).length,2);
+  const blocks=await checkWorkshop(dir);
+  assert.equal(blocks.find(b=>b.id==='tacz:target').name,undefined);
+  assert.equal(blocks.find(b=>b.id==='tacz:lamp').name,'路灯');
+  assert.deepEqual(await fs.readFile(file),assets);
+});
+
+test('real TaCZ 1.20.1 test resources (when available)',async t=>{
+  if(!process.env.MCARCHER_TACZ_JAR)return t.skip('set MCARCHER_TACZ_JAR to a TaCZ JAR or dedicated test mods directory');
+  await checkWorkshop(path.resolve(process.env.MCARCHER_TACZ_JAR));
 });
 
 test('Yuushya declaration files provide search labels for existing blockstates only',async t=>{
@@ -152,14 +178,11 @@ test('Doomsday decoration preserves direct en_us labels while adding separate Ch
   ]);
 });
 
-for(const [file,total,original,source] of [
-  ['yuushya-1.20.1-forge-2.3.0.jar',5773,1331,'zh_cn'],
-  ['doomsday_decoration-1.1.3-forge-1.20.1.jar',1143,1143,'en_us']
-]){
+for(const {key,file,jar,total,original,source} of require('./optional-jars.cjs')){
   test('static Chinese search coverage for '+file+' (when available)',async t=>{
-    const jar=require('./optional-jars.cjs')(file);
-    const before=await fs.stat(jar).catch(()=>null);
-    if(!before)return t.skip('local JAR unavailable');
+    if(!jar)return t.skip('set '+key+' to a local '+file);
+    const before=await fs.stat(jar);
+    assert.ok(before.isFile(),'Expected a local JAR file');
     const {blocks}=await scanMods(jar);
     assert.equal(blocks.length,total);
     assert.equal(new Set(blocks.map(b=>b.id)).size,total);

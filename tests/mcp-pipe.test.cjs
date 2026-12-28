@@ -1,4 +1,5 @@
 'use strict';
+require('./isolate-profile.cjs');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -82,7 +83,7 @@ test('an independent Node client discovers the same profile and cannot start a s
   assert.notEqual(result.origin,process.pid);
   assert.equal(duplicate,true);
   assert.equal(requests,1);
-  if (!process.env.MAP_STUDIO_PROFILE) assert.throws(defaultDir,/MAP_STUDIO_PROFILE/);
+  assert.throws(defaultDir,/MAP_STUDIO_PROFILE/);
 });
 
 async function editorRpc(dir,...requests) {

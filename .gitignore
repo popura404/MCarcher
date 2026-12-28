@@ -10,6 +10,7 @@ release/
 .mcarcher-*.tmp
 /workspace/
 /out/
+/world/test/.anvil-fixture-*/
 forge/.gradle/
 forge/build/
 forge/run/

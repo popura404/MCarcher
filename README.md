@@ -1,5 +1,7 @@
 # 方域 MCarcher
 
+当前源码已在 v0.9.0 发布后加入 [5 个内置扩展包](packs/)与 21 个桌面 MCP 工具。请按[构建说明](docs/开发与构建.md#构建和回归)运行新版。原 v0.9.0 便携包仍保留旧面板和 22 个桌面工具，历史验收数据对应原包。
+
 **v0.9.0** · [地貌与城市联合规划](docs/联合规划.md) · [南汀机厂工程](docs/examples/v0.9-city.mcs) · [松沙港工程](docs/examples/v0.9-scale.mcs) · [世界与模组](docs/verification/v0.9-game.md) · [验收报告](docs/verification/v0.9.md)
 
 **v0.8** · [多级道路入门](docs/多级道路.md) · [七级图册](docs/examples/v0.8-atlas.mcs) · [岚江桥隧](docs/examples/v0.8-crossing.mcs) · [青湾路网](docs/examples/v0.8-network.mcs) · [完整世界](docs/examples/v0.8-network.zip) · [验收报告](docs/verification/v0.8.md)
@@ -124,9 +126,9 @@ npm run desktop
 
 ## 扩展包与设计模板
 
-在左侧 **扩展包** 中拖入 ZIP 或包含 `pack.json` 的文件夹。选中设计文档并勾选 **启用 MCP 分享** 后，AI 可按需读取知识并提交设计。人在地图上核对材料和变更范围，按需微调后确认。[说明与格式](docs/扩展包.md) · [市政设施示例](docs/examples/civic/)
+在左侧 **扩展包** 中拖入 ZIP 或包含 `pack.json` 的文件夹。选中设计文档并勾选 **启用 MCP 分享** 后，AI 可按需读取知识并提交设计。人在地图上核对材料和变更范围，可逐项接受或退回，接受后可在草稿里微调。[说明与格式](docs/扩展包.md) · [市政设施示例](docs/examples/civic/)
 
-[5 个内置扩展包](packs/)包含 16 份设计文档，14 份提供共 37 个模板。可按类别和模组筛选。安装时不会自动分享新文档。`list_skills` 返回获准读取的文档，`read_skill` 可按章节或模板编号读取。
+[5 个内置扩展包](packs/)包含 16 份设计文档，14 份提供共 37 个模板。可按类别和模组筛选，选中包后可独立启停，设置在本机保存。安装时不会自动分享新文档。`list_skills` 返回获准读取的文档，`read_skill` 可按章节或模板编号读取。
 
 [外墙凹凸](packs/architecture/facade-depth.md)、[中国大陆千禧年建筑](packs/china-city/china-millennium.md)和[大陆街区](packs/china-city/china-districts.md)默认不向独立服务分享。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
 

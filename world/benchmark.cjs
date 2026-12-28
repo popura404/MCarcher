@@ -1,7 +1,7 @@
 'use strict';
 
-// Read-only local timing. Pass an existing save path or --stress to construct
-// a disposable sparse fixture under world/test. No Electron/GPU work is timed.
+// Read-only timing. Default to a disposable superflat fixture, or use --stress
+// for a sparse fixture. Only read a saved world if explicitly passed a path.
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const {performance} = require('node:perf_hooks');
@@ -38,10 +38,11 @@ async function visit(w, coords, detail, step = 32) {
   return {ms:ms(now()-t),requested:coords.length,loaded,full,verified,sections};
 }
 
-async function benchmark(dir, stress) {
+async function benchmark(dir, mode) {
+  const stress=mode==='sparse-synthetic';
   const t=now();
   const w=await openWorld(dir,'minecraft:overworld',{regionLimit:16,cacheMiB:stress?12:96,concurrency:5});
-  const result={mode:stress?'sparse-synthetic':'local-read-only',openMs:ms(now()-t),node:process.version,regions:w.info.regionCount};
+  const result={mode,openMs:ms(now()-t),node:process.version,regions:w.info.regionCount};
   try {
     const x=stress?7:Math.floor(w.info.spawn.x/16),z=stress?7:Math.floor(w.info.spawn.z/16);
     const view=area(x,z,4);
@@ -104,16 +105,20 @@ async function stress() {
       }
       await Promise.all(tasks);
     }
-    return await benchmark(temp.dir,true);
+    return await benchmark(temp.dir,'sparse-synthetic');
   } finally {await temp.cleanup();}
 }
 
 async function main(){
   const args=process.argv.slice(2);
   const custom=args.find(v=>!v.startsWith('--'));
-  const real=custom?path.resolve(custom):path.resolve(__dirname,'../.qa/fixtures/forge-world');
-  if(custom||(!args.includes('--stress')&&await fs.stat(path.join(real,'level.dat')).catch(()=>false))){
-    console.log(JSON.stringify(await benchmark(real,false),null,2));
+  if(custom){
+    console.log(JSON.stringify(await benchmark(path.resolve(custom),'local-read-only'),null,2));
+  } else if(!args.length) {
+    const temp=await require('./test/fixtures.cjs').superflat();
+    try {
+      console.log(JSON.stringify(await benchmark(temp.dir,'superflat-synthetic'),null,2));
+    } finally {await temp.cleanup();}
   } else if(!args.includes('--stress')) {
     throw Error('请指定已有存档的完整目录，或传 --stress 运行稀疏区块测试。');
   }

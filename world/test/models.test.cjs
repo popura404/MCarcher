@@ -1,4 +1,5 @@
 'use strict';
+require('../../tests/isolate-profile.cjs');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -417,10 +418,12 @@ test('aggregate resource cap limits otherwise valid parent chains and resets bet
 });
 
 test('local Yuushya and Doomsday examples resolve complete textured geometry in four directions',async t=>{
-  const files = ['yuushya-1.20.1-forge-2.3.0.jar','doomsday_decoration-1.1.3-forge-1.20.1.jar']
-    .map(require('./optional-jars.cjs'));
-  const before = await Promise.all(files.map(f=>fs.stat(f).catch(()=>null)));
-  if (!before.every(s=>s?.isFile())) return t.skip('local JARs unavailable');
+  const resources = require('./optional-jars.cjs');
+  const missing = resources.filter(resource=>!resource.jar);
+  if (missing.length) return t.skip('set '+missing.map(resource=>resource.key).join(' and '));
+  const files = resources.map(resource=>resource.jar);
+  const before = await Promise.all(files.map(f=>fs.stat(f)));
+  assert.ok(before.every(s=>s.isFile()),'Expected two local JAR files');
   const repo = new ModelRepository();
   for (const f of files) assert.equal((await repo.add(f)).added,1);
   for (const id of ['yuushya:bicycle_black_concrete','doomsday_decoration:wheelchair']) {

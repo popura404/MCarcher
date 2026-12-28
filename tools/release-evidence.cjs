@@ -15,7 +15,7 @@ const exampleHash=name=>fileHash(path.join(root,'docs/examples',name))
 const encode=value=>JSON.stringify(value,null,2)+'\n'
 
 // Old summaries retain their original command sets and field names.
-function requiredCommands(version){
+function requiredCommands(version,{legacy=false}={}){
  const commands=['check','build','test','smoke','desktop-check','desktop-build','desktop-test',
   'forge-build','forge-town','forge-mcp','qa-quick-start','qa-flat','qa-selection','qa-districts',
   'qa-city-world','qa-mcp','qa-patch-review','qa-planning','qa-styles','qa-ai-planning']
@@ -23,10 +23,11 @@ function requiredCommands(version){
  if(major||minor>=7)commands.push('forge-terrain','forge-linked-bundle','qa-terrain','qa-biomes','qa-bundle')
  if(major||minor>=8)commands.push('qa-road-network')
  if(major||minor>=9)commands.push('qa-city-planning','forge-city')
+ if(major||minor>=10||(minor===9&&!legacy))commands.push('qa-packs','qa-skills')
  return commands
 }
 
-function checkCommands(version,commands){
+function checkCommands(version,commands,options){
  const names=new Set()
  for(const c of commands){
   assert.match(c.name,/^[a-z]+(?:-[a-z]+)*$/)
@@ -34,10 +35,18 @@ function checkCommands(version,commands){
   names.add(c.name)
   assert.equal(c.exit,0,c.name)
   assert(Number.isFinite(c.milliseconds)&&c.milliseconds>0,c.name)
-  if(c.name==='qa-city-planning')assert.equal(c.command,'node tools/qa.cjs --city-planning')
+  if(['qa-city-planning','qa-packs','qa-skills'].includes(c.name))assert.equal(c.command,'node tools/qa.cjs --'+c.name.slice(3))
   if(c.name==='forge-city')assert.match(c.command,/^\.\\gradlew\.bat --no-daemon (?:--offline )?verifyCity$/)
  }
- for(const name of requiredCommands(version))assert(names.has(name),'Missing '+name)
+ for(const name of requiredCommands(version,options))assert(names.has(name),'Missing '+name)
+}
+
+function checkPackScene(name,log){
+ if(name==='packs'){
+  assert.match(log,/Pack ZIP drop, folder, opt-in, .*preview and removal OK/)
+  assert.match(log,/All 5 built-in switches, persisted all-off state and 16 restored documents OK/)
+ }
+ if(name==='skills')assert.match(log,/Pack library, templates, .*AI references and removal OK/)
 }
 
 // Local test runs can omit optional client assets. Only a complete, unskipped
@@ -359,6 +368,7 @@ function archive(directory){
   const key=c.name.startsWith('qa-')?'scenes':c.name.startsWith('desktop-')?'desktop':c.name.startsWith('forge-')?'forge':'core'
   report[key].push(c)
   const content=log(c.name)
+  if(key==='scenes')checkPackScene(c.name.slice(3),content)
   if(['test','smoke','desktop-test'].includes(c.name))report.tests[c.name]=testCounts(content,c.name,{strict:true})
   if(key==='forge')assert(content.includes('BUILD SUCCESSFUL'),c.name)
  }
@@ -387,7 +397,7 @@ function archive(directory){
  console.log(version,commands.length,'commands,',report.distinctPassed,'tests plus desktop scenarios and Forge')
 }
 
-module.exports={requiredCommands,checkCommands,testCounts,cityScreens,checkCity,cityRecords,phases,strataReadback,packetChunks}
+module.exports={requiredCommands,checkCommands,checkPackScene,testCounts,cityScreens,checkCity,cityRecords,phases,strataReadback,packetChunks}
 if(require.main===module){
  if(process.argv[2]==='--city-log'){
   const log=read(process.argv[3])

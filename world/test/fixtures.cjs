@@ -132,6 +132,29 @@ async function world(t) {
   return tmp.dir;
 }
 
+// The 9×9 view around spawn (-1,14) crosses both region boundaries.
+async function superflat() {
+  const temp = await temporary();
+  try {
+    await fs.writeFile(path.join(temp.dir,'level.dat'),metadata('Synthetic superflat'));
+    const ground = section(-4,[
+      'minecraft:air','minecraft:bedrock','minecraft:dirt',
+      {name:'minecraft:grass_block',props:{snowy:'false'}}
+    ],i => [1,2,2,3][i >> 8] ?? 0);
+    for (const rx of [-1,0]) for (const rz of [-1,0]) {
+      const chunks = [];
+      for (let cx=-5;cx<=3;cx++) for (let cz=-4;cz<=4;cz++) {
+        if ((cx >> 5)===rx && (cz >> 5)===rz) chunks.push({cx,cz,raw:chunk(cx,cz,[ground])});
+      }
+      await region(path.join(temp.dir,'region'),rx,rz,chunks);
+    }
+    return temp;
+  } catch (error) {
+    await temp.cleanup();
+    throw error;
+  }
+}
+
 function archive(entries, comment = '') {
   const files = [], index = [];
   let offset = 0;
@@ -167,4 +190,4 @@ function archive(entries, comment = '') {
   return cat([...files, body, trailer, Buffer.from(comment)]);
 }
 
-module.exports = {temporary, world, metadata, region, chunk, section, biomeSection, archive};
+module.exports = {temporary, world, superflat, metadata, region, chunk, section, biomeSection, archive};

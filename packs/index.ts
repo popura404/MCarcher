@@ -1,9 +1,5 @@
 // Hostless bundles use only the trusted documents included at build time.
-import architecture from './architecture/pack.json'
-import siteDesign from './site-design/pack.json'
-import yuushya from './yuushya/pack.json'
-import doomsday from './doomsday-decoration/pack.json'
-import chinaCity from './china-city/pack.json'
+import manifests from './builtins.cjs'
 import building from './architecture/building-design.md'
 import facade from './architecture/facade-design.md'
 import floor from './architecture/floor-design.md'
@@ -33,7 +29,7 @@ export const skillSources:ReadonlyMap<string,string>=new Map([
 ])
 
 // Resolve files by their document IDs so both indexes use the same sources.
-export const builtInPacks=[architecture,siteDesign,yuushya,doomsday,chinaCity].map(manifest=>{
+export const builtInPacks=manifests.map(manifest=>{
  const files:Record<string,string>={}
  for(const file of manifest.documents){
   const text=skillSources.get(file.slice(0,-3))

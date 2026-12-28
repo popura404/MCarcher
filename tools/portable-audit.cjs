@@ -7,6 +7,7 @@ const {createReadStream}=require('node:fs'),{createHash}=require('node:crypto'),
 const {spawn,spawnSync}=require('node:child_process'),{createInterface}=require('node:readline'),{once}=require('node:events')
 const {centralDir,readRaw}=require('../world/jar.cjs')
 const {folder,trial,mods,distribution}=require('./portable.cjs')
+const {checkPackScene}=require('./release-evidence.cjs')
 const city=require('../docs/verification/v0.9-city.json'),scale=require('../docs/verification/v0.9-scale.json')
 const root=path.join(__dirname,'..'),version=require('../package.json').version
 const preflight=process.argv.includes('--preflight')
@@ -108,7 +109,9 @@ async function inspectPackage(){
 async function standalone(){
  const entry=path.join(app,'mcp/stdio.cjs')
  const child=spawn(process.execPath,[entry,'--workspace',samples,'--project','v0.7-mixed.mcs','--skills','none'],
-  {cwd:preflight?root:folder,windowsHide:true})
+  {cwd:preflight?root:folder,windowsHide:true,env:{...process.env,
+   MCARCHER_PACK_HOME:path.join(root,'.qa','audit-'+require('node:crypto').randomUUID()),
+   MCARCHER_PACK_DIR:'',MCARCHER_ADAPTER_DIR:''}})
  const closed=once(child,'close')
  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
  const send=(method,params,id)=>child.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n')
@@ -133,6 +136,9 @@ async function standalone(){
   assert.deepEqual(tools.map(t=>t.name),require('../mcp/tools.cjs').tools.map(t=>t.name))
   const call=async(name,args={})=>(await request('tools/call',{name,arguments:args})).structuredContent
   const result=await call('studio_status')
+  assert.deepEqual(result.packs.map(p=>p.id).sort(),require('../packs/builtins.cjs').map(m=>m.id).sort())
+  assert.equal(result.adapters.warnings,0)
+  assert(result.packs.filter(p=>p.namespace).every(p=>p.rulesLoaded))
   assert.equal(result.objects,11)
   const {column}=await call('inspect_terrain',{revision:result.revision,area:{minX:-1,maxX:1,minY:52,maxY:111,minZ:-1,maxZ:1},inspect:{kind:'column',at:{x:0,z:0}}})
   assert(column.runs.length>1)
@@ -149,6 +155,8 @@ async function standalone(){
   assert.deepEqual(layers,['y','z','x'].map(a=>'mcarcher_strata:banded_stone[axis='+a+']'))
 
   const site=await open(large.revision,'v0.9-city-site.mcs')
+  const before=await call('studio_status')
+  assert.deepEqual(before,{...site,packs:result.packs,adapters:result.adapters})
   const {revision}=site,{area,counts}=city.automatic.spec
   const intent=await call('interpret_district',{revision,prompt:city.prompt,base:{area,counts}})
   assert.deepEqual(intent.questions,[])
@@ -167,7 +175,7 @@ async function standalone(){
    assert.equal(c.city.stages.length,7)
    assert.equal((await call('cancel_district',{revision,districtId:c.districtId})).cancelled,true)
   }
-  assert.deepEqual(await call('studio_status'),site)
+  assert.deepEqual(await call('studio_status'),before)
   return {tools:tools.length,loaded:result.project,objects:result.objects,columnRuns:column.runs.length,
    city:{access:full.access.passed,routes:full.city.routes.length,sparseAccess:sparse.access.passed,unchanged:true},
    scale:{objects:large.objects,savedObjects:saved.objects,layers}}
@@ -203,6 +211,9 @@ async function inspectScene(name,output,text){
   return info
  }
  await shot('home')
+ checkPackScene(name,text)
+ if(name==='packs')for(const tag of ['pack-install','pack-sources','pack-review','pack-off','pack-restored'])await shot(tag)
+ if(name==='skills')for(const tag of ['skills','skills-ai'])await shot(tag)
  // qa.cjs itself checks the opened project name after the renderer settles.
  // The earlier boot log can still contain the splash title.
  if(name==='smoke')await shot('first')
@@ -267,7 +278,7 @@ async function check(){
   assert(path.isAbsolute(relative)||relative.split(path.sep)[0]==='..','验收目录须位于便携包以外')
   await fs.mkdir(base)
   report.desktop={}
-  for(const name of ['smoke','road-network','mcp','city-planning']){
+  for(const name of ['smoke','road-network','mcp','city-planning','packs','skills']){
    console.error('便携包验收 '+name)
    report.desktop[name]=await desktop(name,base)
   }

@@ -8,6 +8,37 @@ const proofs=['city','scale','strata','strata-source','bundle'].map(k=>
  require('../docs/verification/v0.9-'+k+'-forge.json'))
 const bundle=proofs.at(-1)
 
+test('发布包只包含随附清单及其文档，排除个人笔记、外部包和本机版本设置',async t=>{
+ const path=require('node:path')
+ const {releasePackFiles}=require('../tools/portable.cjs')
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pack-release-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const expected=[]
+ for(const {id,documents} of require('../packs/builtins.cjs')){
+  fs.mkdirSync(path.join(dir,id))
+  for(const file of ['pack.json',...documents]){
+   fs.copyFileSync(path.join(__dirname,'../packs',id,file),path.join(dir,id,file))
+   expected.push(id+'/'+file)
+  }
+  fs.writeFileSync(path.join(dir,id,'notes.md'),'private')
+ }
+ fs.mkdirSync(path.join(dir,'private'))
+ for(const file of ['private/pack.json','profile.json','private.zip'])fs.writeFileSync(path.join(dir,file),'{}')
+ assert.equal(expected.length,21)
+ assert.deepEqual(await releasePackFiles(dir),expected)
+ fs.unlinkSync(path.join(dir,expected[1]))
+ await assert.rejects(releasePackFiles(dir))
+})
+
+test('扩展包场景归档须核实实际完成记录',()=>{
+ const {checkPackScene}=require('../tools/release-evidence.cjs')
+ for(const scene of ['packs','skills'])assert.throws(()=>checkPackScene(scene,'Viewport 1920x1080'))
+ const removal='Pack ZIP drop, folder, opt-in, search, preview and removal OK'
+ assert.throws(()=>checkPackScene('packs',removal))
+ checkPackScene('packs',removal+'\nAll 5 built-in switches, persisted all-off state and 16 restored documents OK')
+ checkPackScene('skills','Pack library, templates, review, AI references and removal OK')
+})
+
 test('发布核验保留 v0.6 至 v0.8 的历史命令，v0.9 明确增加联合规划桌面和 Forge 验证',()=>{
  for(const [version,total] of [['0.6.0',20],['0.7.0',25],['0.8.0',26]]){
   const prior=require('../docs/verification/v'+version+'.json')
@@ -16,10 +47,19 @@ test('发布核验保留 v0.6 至 v0.8 的历史命令，v0.9 明确增加联合
   checkCommands(version,commands)
   if(version==='0.8.0')assert.throws(()=>checkCommands('0.9.0',commands),/Missing qa-city-planning/)
  }
+ const prior=require('../docs/verification/v0.9.0.json')
+ const historical=[...prior.core,...prior.desktop,...prior.scenes,...prior.forge]
+  .filter(c=>!['qa-packs','qa-skills'].includes(c.name))
+ checkCommands('0.9.0',historical,{legacy:true})
+ assert.throws(()=>checkCommands('0.9.0',historical),/Missing qa-packs/)
+ const scenesNow=['packs','skills'].map(name=>({name:'qa-'+name,command:'node tools/qa.cjs --'+name,exit:0,milliseconds:1}))
+ checkCommands('0.9.0',[...historical,...scenesNow])
+ assert.throws(()=>checkCommands('0.9.0',[...historical,scenesNow[0]]),/Missing qa-skills/)
  const script=fs.readFileSync(require.resolve('../tools/verify-release.ps1'),'utf8')
  const scenes=script.match(/\$Scenes = @\(([^)]*)\)/)[1].split(',').map(s=>'qa-'+s.trim().replaceAll("'",''))
  assert.deepEqual(scenes,requiredCommands('0.9.0').filter(s=>s.startsWith('qa-')))
- assert.equal(requiredCommands('0.9.0').length,28)
+ assert.equal(requiredCommands('0.9.0').length,30)
+ assert.equal(requiredCommands('0.9.0',{legacy:true}).length,28)
  assert.match(script,/\$env:MAP_STUDIO_WORLD_LIMIT_TEST = '1'\s+Invoke-ReleaseCheck test /)
  assert.match(script,/Invoke-ReleaseCheck forge-city \.\\gradlew\.bat \(\$flags \+ 'verifyCity'\)/)
 })
