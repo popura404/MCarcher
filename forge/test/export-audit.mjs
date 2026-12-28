@@ -29,7 +29,7 @@ export async function extractExample(name,dir){
   }finally{await src.close()}
 }
 
-async function coordinates(world){
+export async function coordinates(world){
   const coords=[]
   for(const [rx,rz] of world.regions()){
     const mask=await world.regionMask(rx,rz)

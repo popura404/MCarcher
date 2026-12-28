@@ -11,13 +11,18 @@ import {root,java,cp,launchGameTest} from './forge-runtime.mjs'
 import {writeExpectations,compareWorld,extractExample} from './export-audit.mjs'
 import {compileLinked,verifyLinked} from './linked-packets.mjs'
 
+const started=performance.now()
 const verification=path.join(root,'build/verification')
 const temp=await fs.mkdtemp(path.join(verification,'terrain-'))
 const classes=path.join(temp,'classes'),host=path.join(temp,'game'),world=path.join(host,'world')
 const config=path.join(host,'config/mapstudio')
 const original=path.join(temp,'original')
-const bundleMode=process.argv[2]==='--bundle'
-const example=bundleMode?undefined:process.argv[2]
+const cityBundle=process.argv[2]==='--city-bundle'
+const bundleMode=process.argv[2]==='--bundle'||cityBundle
+const cityCatalog=process.argv[2]==='--strata-catalog'
+const example=bundleMode||cityCatalog?undefined:process.argv[2]
+const strata=cityCatalog||cityBundle||example==='v0.9-scale.zip'||example==='v0.9-strata-source.zip'
+const cityEdition=strata||example==='v0.9-city.zip'
 const write=(name,obj)=>fs.writeFile(name,typeof obj==='string'?obj:JSON.stringify(obj))
 const read=async file=>JSON.parse(await fs.readFile(file,'utf8'))
 const wetland='mapstudio:fixture_wetland'
@@ -41,12 +46,13 @@ let linked
 
 async function setup(){
   console.log('Forge export test in '+temp)
-  await fs.cp(path.join(verification,'exploded'),classes,{recursive:true,errorOnExist:true,force:false})
+  await fs.cp(path.join(verification,'exploded'),classes,{recursive:true,errorOnExist:true,force:false,
+    filter:src=>!cityEdition||!/^StudioGameTests.*\.class$/.test(path.basename(src))})
   // This fixture is provided only by the matching test instance. The release
   // jar contains neither the beam nor this datapack biome.
   const biomes=path.join(classes,'data/mapstudio/worldgen/biome')
   await fs.mkdir(biomes,{recursive:true})
-  await write(path.join(biomes,'fixture_wetland.json'),{
+  if(!cityEdition)await write(path.join(biomes,'fixture_wetland.json'),{
     has_precipitation:true,temperature:0.8,downfall:0.9,
     effects:{fog_color:12638463,water_color:4159204,water_fog_color:329011,sky_color:7907327},
     spawners:{},spawn_costs:{},carvers:{},features:[]
@@ -242,7 +248,11 @@ async function archiveHash(name){
   }finally{await handle.close()}
   return digest.digest('hex')
 }
-if(example){
+if(cityCatalog){
+  const info=await writer.createFlatWorld({parent:temp,folder:'original',name:'MCarcher Strata QA',ground:64,
+    spawn:{x:0,y:65,z:0},spawnRadius:1,patch:fresh(['minecraft:stone'],[[0,60,0,0,-1]])})
+  input={name:info.name,ground:info.ground}
+}else if(example){
   archiveSHA256=await archiveHash(example)
   await extractExample(example,original)
   const world=await storage.openWorld(original)
@@ -252,6 +262,13 @@ if(example){
     const layers=data.WorldGenSettings.dimensions['minecraft:overworld'].generator.settings.layers
     input={name:world.info.name,ground:layers.reduce((n,layer)=>n+layer.height,0)-65}
   }finally{await world.close()}
+}else if(cityBundle){
+  const {createCityBundle}=await import('./city-bundle.mjs')
+  archiveSHA256=await archiveHash('v0.9-city.zip')
+  const prepared=await createCityBundle(temp,original,config)
+  input=prepared.input
+  linked=prepared.linked
+  await verifyLinked(original,linked,false)
 }else if(bundleMode){
   const {createBundle}=await import('./bundle.mjs')
   const catalog=await read(path.join(verification,'game/config/mapstudio/catalog.json'))
@@ -267,17 +284,40 @@ await write(path.join(host,'fixture.json'),fixture)
 const sha256=await sourceHash()
 await fs.cp(original,world,{recursive:true,errorOnExist:true,force:false})
 const phases=[]
-for(const phase of example?['example']:bundleMode?['bundleApply','bundleUndo']:['interrupt','apply','undo']){
+const sequence=cityCatalog?['cityCatalog']:example?['example']:
+  cityBundle?['bundleCheck','bundleApply','bundleUndo']:bundleMode?['bundleApply','bundleUndo']:['interrupt','apply','undo']
+for(const phase of sequence){
   await write(path.join(host,'phase.txt'),phase)
   const {x,y,z}=fixture.spawn
-  await launchGameTest({host,classes,modId:'mapstudio',namespace:'mapstudio_terrain',spawn:[x,y,z]})
+  await launchGameTest({host,classes,modId:'mapstudio',namespace:'mapstudio_terrain',spawn:[x,y,z],strata})
   const result=await read(path.join(host,phase+'.json'))
   assert.equal(result.phase,phase)
   for(const key of ['chunks','blocks','biomeCells'])assert.equal(result[key],fixture[key])
-  const checkpoint=example?undefined:await verifyHistory(phase,result)
+  const checkOnly=phase==='bundleCheck'
+  const checkpoint=example||cityCatalog||checkOnly?undefined:await verifyHistory(phase,result)
+  if(strata&&(!cityBundle||checkOnly))registry=await checkStrata(result)
   const applied=phase==='apply'||phase==='bundleApply'
   const changed=phase==='interrupt'?[prefix(interrupt,result.interrupted)]:applied?Object.values(bundleMode?linked.packets:packets):[]
   const postSave=await compareWorld(original,world,changed)
+  let cityReadback
+  if(cityBundle){
+    const names=Object.keys(linked.packets)
+    for(const name of names)assert.equal(result[name+'Preflight'],true)
+    assert.deepEqual(Object.keys(result.journals),checkOnly?[]:applied?names:names.reverse())
+    const commands=names.flatMap(name=>{
+      const inspect='/mapstudio check '+name,apply='/mapstudio apply '+name+' confirm'
+      if(checkOnly)return [inspect]
+      if(applied)return [inspect,apply]
+      const undo='/mapstudio undo '+phases.at(-1).game.journals[name]
+      return [apply,undo,undo+' confirm']
+    })
+    assert.deepEqual(result.commands,commands)
+    if(!checkOnly){
+      for(const field of ['chunks','blocks','biomeCells'])assert.equal(result.cityReadback[field],fixture.city[field])
+      assert.equal(result.cityReadback.mismatches,0)
+    }
+    if(applied)cityReadback=await compareWorld(path.join(temp,'city'),world,[])
+  }
   if(phase==='interrupt'){
     registry=await createPackets()
     legacyReader=await oldContract()
@@ -286,10 +326,48 @@ for(const phase of example?['example']:bundleMode?['bundleApply','bundleUndo']:[
   assert.equal(await sourceHash(),sha256,'original save was modified')
   const harnessRestored=await read(path.join(host,'harness-'+phase+'.json'))
   assert(harnessRestored[1]>0&&harnessRestored[1]<=11,'unexpected success beacon size')
-  phases.push({game:result,checkpoint,postSave,history,harnessRestored})
+  phases.push({game:result,checkpoint,postSave,history,harnessRestored,cityReadback})
   console.log('Post-save '+phase,postSave)
 }
 if(example)assert.equal(await archiveHash(example),archiveSHA256,'example ZIP changed during verification')
-const result={example:example??(bundleMode?'linked bundle':'T4 T8 T10 T11'),fixture,registry,legacyReader,archiveSHA256,sourceSHA256:sha256,sourceUnchanged:true,phases}
+if(cityBundle)assert.equal(await archiveHash('v0.9-city.zip'),archiveSHA256,'city ZIP changed during verification')
+const label=example??(cityCatalog?'strata catalog':cityBundle?'linked city bundle':bundleMode?'linked bundle':'T4 T8 T10 T11')
+const result={example:label,fixture,registry,legacyReader,archiveSHA256,sourceSHA256:sha256,sourceUnchanged:true,phases}
+if(cityEdition)result.elapsedMs=Math.round(performance.now()-started)
 await write(path.join(temp,'verified.json'),JSON.stringify(result,null,2)+'\n')
 console.log('Forge export report '+path.join(temp,'verified.json'))
+
+async function checkStrata(result){
+  const id='mcarcher_strata:banded_stone'
+  if(cityCatalog){
+    assert.equal(result.item,id)
+    assert.equal(result.rotations,2)
+    assert.equal(result.miningStates,3)
+  }
+  const captured=path.join(root,'src/strata/catalog.json')
+  let catalog
+  if(cityCatalog||cityBundle){
+    const full=await read(path.join(config,'catalog.json'))
+    assert.deepEqual(full.blocks.filter(b=>!b.id.startsWith('minecraft:')).map(b=>b.id),[id])
+    assert.deepEqual(full.biomes,await read(path.join(root,'../data/biomes-1.20.1.json')))
+    // Keep the add-on record only. All shipped vanilla definitions and
+    // biomes are provided by the editor. Do not export any GameTest IDs.
+    catalog={format:full.format,minecraft:full.minecraft,dataVersion:full.dataVersion,
+      blocks:full.blocks.filter(b=>b.id===id)}
+  }else catalog=await read(captured)
+  assert.equal(catalog.blocks.length,1)
+  const [rock]=catalog.blocks
+  assert.equal(rock.id,id)
+  for(const axis of ['x','y','z']){
+    const name=id+'[axis='+axis+']'
+    assert.equal(rock.physics[name].support,true)
+    assert.equal(rock.physics[name].paintable,true)
+    if(!cityCatalog&&!cityBundle)assert.ok(result.modded[name]>0,'missing '+name+' in exported world')
+    if(example==='v0.9-strata-source.zip')assert.equal(result.modded[name],1024)
+  }
+  if(cityCatalog||cityBundle){
+    if(cityCatalog&&process.argv.includes('--save'))await write(captured,JSON.stringify(catalog,null,2)+'\n')
+    assert.deepEqual(catalog,await read(captured))
+  }
+  return {mod:'mcarcher_strata',version:'0.1.0',block:rock}
+}

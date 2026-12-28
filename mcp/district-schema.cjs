@@ -15,7 +15,18 @@ const position=one('any','west','east','north','south','main')
 const palettes={warehouse:ref,residential:ref,shop:ref}
 const counts=obj({warehouse:int(0,128),residential:int(0,128),shop:int(0,128)})
 const seed=int(0,2147483647),gap=int(1,32),excludedLotIds=array(id,512)
+const bool={type:'boolean'}
+const city={
+ water:one('new','existing','none'),river:array(obj({x,z},['x','z']),64),
+ minWidth:int(2,96),maxWidth:int(2,96),waterY:y,depth:int(1,32),bank:int(1,16),
+ hills:int(0,64),trees:int(0,100),beach:bool,biomes:bool,waterBiome:id,bankBiome:id,hillBiome:id,
+ boulevard:one('L2','L3'),street:one('L3','L4','L5'),walk:bool,required:bool,
+ source:obj({id,revision:int(1,Number.MAX_SAFE_INTEGER),recipeId:id,recipeRevision:int(1,Number.MAX_SAFE_INTEGER)},['id','revision'])
+}
+const cityEdit=obj({params:obj(city),lockIds:array(id,4096),unlockIds:array(id,4096),
+ grades:array(obj({id,grade:one('L1','L2','L3','L4','L5','L6','L7')},['id','grade']),128)})
 const parameters={
+ city:obj(city,['water']),revisit:id,
  area,connections:array(obj({x,y,z,roadId:id},['x','y','z']),8),counts,
  seed,mainWidth:int(3,21),branchWidth:int(3,21),sidewalk:int(1,6),
  spacing:{...int(0,512),description:'Branch spacing in blocks, at least 24, or 0 to disable branches.'},
@@ -27,6 +38,7 @@ const parameters={
 }
 const intent={prompt:text(4096),base:obj(parameters),reply:text(16384)}
 const edit=obj({
+ city:cityEdit,
  area,uses:array(one('warehouse','residential','shop'),3,1),
  lockLotIds:array(id,512),lockAreas:array(area,64),removeRoadIds:array(id,512),
  rebuildAffected:{type:'boolean'},counts,gap,seed,excludedLotIds,styles:obj(palettes)

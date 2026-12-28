@@ -1,12 +1,14 @@
 # MCarcher MCP 工具契约
 
-[项目首页](../README.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
+[项目首页](../README.md) · [联合规划教程](联合规划.md) · [v0.9 验收](verification/v0.9.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)的 22 个工具连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
+**MCarcher v0.9.0**　[独立服务的 42 个工具](../mcp/tools.cjs)读写本进程的工程草稿。[桌面协作的 22 个工具](../mcp/editor-tools.cjs)连接作者当前分享的工程，设计变更须经作者复核。两端都支持[自然地貌与城市联合规划](#自然地貌与城市联合规划)。使用前先核对 `studio_status`，两个进程的版本号、候选和提案编号不能互用。
 
 ## 连接与状态
 
 独立服务入口为 `node mcp/stdio.cjs`，通信采用换行分隔的 JSON-RPC。标准输出仅传输协议消息。客户端配置直接指定 Node.js 可执行文件和脚本路径，可避免 npm 启动信息混入协议流。工具参数以 `tools/list` 返回的定义为准。
+
+[桌面协作](桌面编辑器.md#与-agent-协作)使用 `node mcp/editor.cjs`，配置从编辑器的“MCP 连接”面板复制。两端标准输入每行上限为 2 MiB。桌面端与编辑器之间的[本机连接](../mcp/pipe.cjs)另限制请求为 512 KiB、响应为 6 MiB，均按 UTF-8 字节计。下文的 JSON 均为工具参数，调用时由客户端封装为 `tools/call`。
 
 | 启动项 | 作用 |
 | --- | --- |
@@ -28,7 +30,7 @@ MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 | 工具 | 调用约定 |
 | --- | --- |
-| `studio_status` | 返回版本、未保存状态、工程路径、对象数、投影数、世界出生点、维度、区域数、区块范围、缓存统计和区块写入权限 `chunkEdits` |
+| `studio_status` | 返回版本、未保存状态、工程路径、对象数、投影数、世界出生点、维度、区域数、区块范围、缓存统计和区块写入权限 `chunkEdits`。两端均可从 `cityPlans` 查找能[原位续编](#重开工程与原位续编)的规划 |
 | `open_project` | `mode=new` 新建平地工程，可指定 `name` 和 `ground`。`open` 按 `path` 续编 `.mcs`，`world` 按 `path` 关联世界。`refresh` 重读关联世界，保留草稿并重置撤销和重做历史 |
 | `save_project` | 首次保存需指定 `path`。后续省略路径时更新当前文件，指定新路径时另存。服务拒绝覆盖其他文件或已被外部修改的工程 |
 | `manage_design` | `action` 支持 `undo`、`redo`、`remove`、`detach_group`、`protect` 和 `unprotect`。删除对象需指定 `ids` 数组，联动组只传主体 ID。解除整组关联传任一成员 `id`。保护区域需指定 `area`，可附加 `name`。解除保护需指定区域 `id` |
@@ -81,7 +83,7 @@ MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 | 工具 | 参数和结果 |
 | --- | --- |
-| `inspect_terrain` | 提供 `area` 或已通过的 `terrainId`。默认 `inspect.kind=map`，可选剖切高度 `y`。以 `offset`、`limit` 分页。单柱用 `column` 和 `at:{x,z}`，任意断面用 `section` 和 `start`、`end`，取样配方用 `extract` 和 `options`，目录用 `biomes` |
+| `inspect_terrain` | 提供 `area` 或已通过的 `terrainId`。默认 `inspect.kind=map`，可选剖切高度 `y`。单柱用 `column` 和 `at:{x,z}`，任意断面用 `section` 和 `start`、`end`，取样配方用 `extract` 和 `options`，目录用 `biomes`。地图和断面用 `offset`、`limit` 分页，每页至多 128 条，若有 `next` 则将它用作下一页的 `offset` |
 | `preview_terrain` | 传 `area`、`spec`，可选 `name`。修改已有层需传 `replaceId`。返回 `ready`、`terrainId`、挖填统计、缺失项和首个冲突坐标。无工程写入 |
 | `apply_terrain` | 传 `terrainId` 和 `confirm=true`。重读实际取样区块，拒绝过期候选。成功写入一个可撤销图层，另行保存工程 |
 | `cancel_terrain` | 传 `terrainId`，丢弃候选。长任务也可以通过 MCP 取消请求 |
@@ -105,7 +107,42 @@ MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 在空白场地可将 `spec` 设为 `{"kind":"brush","mode":"raise","path":[{"x":0,"z":0}],"radius":6,"hardness":1,"amount":4,"seed":1997}`。沿河绘制用 `river`、`level`、`points`，湖泊和海湾用 `lake` 或 `coast` 加 `boundary` 和 `origin`。岸带用 `shore`，植被用 `plants`。群系用 `{"kind":"biome","id":"minecraft:river","mode":"column"}`，改动范围按 4³ 采样。参数详见[工具类型](../src/terrain/tool-types.ts)与[来源类型](../src/terrain/source-types.ts)。
 
-桌面协作用 `inspect_terrain` 和 `submit_terrain`，限当前选区，禁止文件路径。提案必须由作者在桌面确认，外部进程不能借此写入存档。
+桌面协作用 `inspect_terrain` 和 `submit_terrain`，禁止传文件路径。已有选区时，取样、替换的原图层和目标范围必须在选区内。大图请在编辑器中导入。提案必须由作者在桌面确认，外部进程不能借此写入存档。
+
+### 核对地层材料替换
+
+将[松沙港初始场地](examples/v0.9-scale-site.mcs)、[高度图](examples/v0.9-scale-heightmap.png)和[修订 2 配方](examples/v0.9-scale-recipe-r2.json)复制到独立工作区。打开场地副本，向独立服务的 `preview_terrain` 发送以下参数。`replaceId` 指向现有可见、未锁定的自然图层，重算须沿用原图层类型。用原范围可避免改变已建对象的基础覆盖范围。
+
+```json
+{
+  "revision":"<revision>",
+  "replaceId":"city-banded-ground",
+  "name":"北岭 · 高程与纹层岩",
+  "area":{"minX":-320,"maxX":319,"minY":36,"maxY":155,"minZ":-256,"maxZ":255},
+  "spec":{"kind":"heightmap","baseY":58,"field":{"min":0,"max":255,"sampling":"nearest"}},
+  "heightPath":"v0.9-scale-heightmap.png",
+  "recipePath":"v0.9-scale-recipe-r2.json"
+}
+```
+
+在原位重算 `heightmap` 或 `strata` 并生成候选图层后，查看 [`replacement`](../src/terrain/replacement.ts)。它比较同一底图上的新旧图层。`stats.changed` 统计本次图层生成量，不能用它推算两版材料的差异。
+
+| 返回字段 | 检查内容 |
+| --- | --- |
+| `before`、`after`，可选 `recipeBefore`、`recipeAfter` | 图层和配方各自的修订号，与工程 `revision` 分开 |
+| `changedColumns`、`changedBlocks`、`surfaceColumns`、`first` | 变化列数、方块状态差异格数、地表信息变化列数及首处差异坐标。无差异时可省略 `first` |
+| `neighbourhood` | 变化列及周围一格的去重列数，可能超出选区边缘 |
+| `foundations`、`entrances`、`waterways` | 触发地基复查的建筑数、触发入口复查的建筑数和复查的关联水系数。出现问题时看 `stats.problems` 的 `reason`、`point` 和 `fatal` |
+
+本例的图层和配方均从修订 1 变为 2。两条接入路保护了 372 列，实际变化 **327,308 列、654,616 格**，`surfaceColumns=0`。交付的[修订 2 场地](examples/v0.9-scale-site-r2.mcs)先换配方再铺接入路，路下地层也采用修订 2。复现交付的[松沙港城区](examples/v0.9-scale.mcs)时请从该修订 2 场地开始。
+
+用 `inspect_terrain` 核对候选的一列。下例在 Y61、60、59 依次读到 `mcarcher_strata:banded_stone` 的 `axis=y`、`axis=z`、`axis=x`。
+
+```json
+{"revision":"<revision>","terrainId":"<terrainId>","inspect":{"kind":"column","at":{"x":-320,"z":-256}}}
+```
+
+`retained` 列出保留在上方且与重算范围相交的前 128 个对象编号，`retainedCount` 给出总数。`stats.materials` 和 `stats.rules` 各按数量降序保留前 128 项。确认换材后，原街区候选随工程版本变化而失效。对已确认的城区，重新勘测会读取同一地层来源的最新修订，再核对入口、地基和水系。仅试读时可用 `cancel_terrain` 丢弃候选。
 
 ## 多级道路与交通
 
@@ -142,7 +179,7 @@ MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进
 | `read_object` | 按 `id` 读取对象参数。道路节点、投影调色板和建筑楼层覆盖项支持 `offset` 和 `limit` 分页 |
 | `inspect_road` | 按 `id` 检查道路。`maxSlope` 为高差与水平距离的比值，默认 0.125。指定 `offset` 或 `limit` 时返回纵断面。最多采样 1,024 个点和 128 个区块，仅按中心线估算净空与路基 |
 | `inspect_building` | 按 `id` 检查建筑。省略 `level` 时返回巡检概览，指定从 0 起的层号时返回该层 ASCII 平面、门、楼梯和家具 |
-| `inspect_district` | 按 `ids` 或 `area` 在组合场景检查主入口和到人行道的通路。必填 `revision`，独立服务可传 `planId` 巡检候选方案 |
+| `inspect_district` | 按 `ids` 或 `area` 在组合场景检查主入口和到人行道的通路。必填 `revision`。独立服务可附普通设计的 `planId` 或街区的 `districtId` |
 | `search_blocks` | `query` 支持名称或 ID，可按 `namespace` 和 `registeredOnly` 筛选。施工前需核对 `registered`、`blockEntity`、`properties` 和 `defaultState` |
 
 ## 离线规划街区
@@ -165,7 +202,7 @@ MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进
 - `counts` 省略时默认仓库 6、住宅 4、商铺 2。提供时未列出的用途为 0。仅规划路网可传空对象。`setback` 是道路外缘到建筑之间的退距，`gap` 是楼间净距，`waterBuffer` 是水面外再退让的格数。
 - `noBuild` 为额外禁建范围数组，`keepIds` 为保留对象编号。保护区和锁定对象始终保留。没有可用空间时会列出缺额。查看 `lots` 后把不想使用的地块编号放入 `excludedLotIds`，再用同一版本试算。
 - 返回的 `districtId` 绑定当前工程和本次试算结果。对象的 `objectId` 可供 `inspect_district` 使用，传入 `revision`、`districtId`、`ids` 和 `includePath: true` 核对主入口到人行道的通路。地块和道路的局部编号只用于本次规划关系。查看 `issues`、`access`、`shortfall` 和 `ready` 后再决定是否接受。
-- 放弃时调用 `cancel_district` 并提供 `revision`、`districtId`。接受时调用 `apply_district`，除上述两个参数外还必须明确传入 `confirm: true`。每个会话仅暂存最近 4 个街区候选，版本变化或重启即失效。普通设计的 `planId` 不可混用。
+- 放弃时调用 `cancel_district` 并提供 `revision`、`districtId`。接受时调用 `apply_district`，除上述两个参数外还必须明确传入 `confirm: true`。每个会话最多暂存 4 个街区候选，满额时优先移除最早未通过复核的一份，否则移除最早的一份。版本变化或重启后候选失效。普通设计的 `planId` 不可混用。
 - 确认时重读参与分析的原始区块，数据变化则重新试算。整片只产生一条撤销记录。用 `manage_design` 的 `undo` 或 `redo` 回退或恢复，`save_project` 另行保存。对关联世界仍需独立预检、导出施工包及游戏内确认。
 
 ## 自然语言与局部重算
@@ -200,9 +237,133 @@ MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进
 5. 调整范围和锁框以地块为单位，Y 的上下界必须和原选区相同。`counts` 是整片目标，包含保留的建筑。`lockLotIds` 使用 `lots[].id`，省略锁定参数会继承上次的锁，传空数组可清空对应锁。可局部更改 `gap`、`seed`、`styles` 或 `excludedLotIds`。`removeRoadIds` 使用 `roads[].id`。涉及依赖时先读 `diff.affected`，经作者同意后在**上一份合格方案**重试并指定 `rebuildAffected: true`。必要主干路、锁定或越界的依赖仍不得移除。
 6. 使用新 `districtId` 核对 `diff.added/changed/removed/retained` 和整片通行。`apply_district` 需要 `confirm: true`。一次 `manage_design` 的 `undo` 可恢复规划前状态。不要用多次 `apply_design` 拼接。打开原工程时建议用新路径 `save_project`。平地导出 `export_design` 时可传 `"format":"world","spawn":{"x":0,"z":4}`，仅用于生成新世界。
 
-最多规划 128 栋新建筑。每批含联动展开最多 32 项、预计 100 万格、试写 125 万次。先在私有草稿叠加，再分组巡检入口，全部通过后才可提交。缺少地形、过期版本、缺失材料、失败或取消不能保留已完成批次。锁、地块编号及未确认候选只在当前复核期间存在。
+最多规划 128 栋新建筑。每批含联动展开最多 32 项、预计 100 万格、试写 125 万次。先在私有草稿叠加，再分组巡检入口，全部通过后才可提交。缺少地形、过期版本、缺失材料、失败或取消不能保留已完成批次。候选编号和本轮设置的锁仅在复核期间有效。已确认的联合规划可随工程保存地块、局部参数和依赖关系。
 
-桌面协作端也支持 `interpret_district`，可使用当前选区。`submit_district` 的参数为 `revision`、`title` 和完整 `spec` 对象。工具返回待审提案，作者在编辑器试算、调整或拒绝，客户端通过 `proposal_status` 查看处理结果。桌面协作端不提供直接确认或施工命令。
+## 自然地貌与城市联合规划
+
+### 从原场地试算
+
+以[南汀机厂原场地](examples/v0.9-city-site.mcs)的副本为例。独立服务通过 `open_project` 打开工程，桌面端由作者打开并分享。可向任一端的 `interpret_district` 提交以下参数。
+
+```json
+{
+  "revision":"<revision>",
+  "prompt":"北边做低缓山丘。让一条宽窄变化的河从西北流向东南，内弯留沙滩。沿河修滨河大道和步道，南侧建九十年代工业区。主干道接外部公路，支路通到厂门。住宅之间留小巷和绿化，保留旧厂房与现有入口。",
+  "base":{
+    "area":{"minX":-224,"maxX":223,"minY":36,"maxY":155,"minZ":-144,"maxZ":143},
+    "counts":{"warehouse":18,"residential":10,"shop":4}
+  }
+}
+```
+
+先看 `questions`、`summary` 和 `defaults`。要求保留原河但找不到贯通水系、同时要求保留和开挖、同名道路无法区分或新河缺少出入口时，先澄清再重新理解。两端均可离线运行。`prompt` 最多 4,096 个字符，可选的 `reply` 为最多 16,384 个字符的模型建议 JSON 字符串。模型可建议[水位、河宽、群系及道路等级等参数](../src/city/intent-params.ts)，不能指定河道坐标、来源图层、对象锁或写入指令。
+
+独立服务将理解结果的 `spec` 展开，与 `revision` 并列传给 `plan_district`。以下手填请求可直接复现同一方案。接点引用原工程的两条接入路，`keepIds` 保留旧厂房。
+
+```json
+{
+  "revision":"<revision>",
+  "area":{"minX":-224,"maxX":223,"minY":36,"maxY":155,"minZ":-144,"maxZ":143},
+  "connections":[{"x":13,"y":64,"z":-132,"roadId":"north"},{"x":-212,"y":64,"z":82,"roadId":"west"}],
+  "counts":{"warehouse":18,"residential":10,"shop":4},
+  "keepIds":["old-building"],
+  "seed":1997,
+  "zoning":{"warehouse":"west","residential":"east","shop":"main"},
+  "styles":{"warehouse":{"id":"industrial-90s","revision":1},"road":{"id":"industrial-90s","revision":1}},
+  "city":{
+    "water":"new","minWidth":12,"maxWidth":24,"waterY":62,"depth":4,"bank":5,
+    "hills":12,"trees":22,"beach":true,"biomes":true,
+    "boulevard":"L2","street":"L4","walk":true,"required":true
+  }
+}
+```
+
+省略 `city` 沿用普通街区规划。使用 `city` 时按[参数定义](../mcp/district-schema.cjs)和[场地校验](../src/city/spec.ts)选择以下字段。
+
+| 字段 | 用法 |
+| --- | --- |
+| `water`、`river` | `water` 必填。`new` 新建，`existing` 保留现有河床及水源，`none` 不安排水系。新河可省略 `river` 使用默认控制线，或手填 2–64 个选区内的 `{x,z}`。X 严格递增，首尾分别在西、东边界。其余模式不填控制线 |
+| `minWidth`、`maxWidth`、`waterY`、`depth`、`bank` | 新河宽 2–96 格，最大值不低于最小值，水位在选区 Y 范围内，深度 1–32 格，岸宽 1–16 格 |
+| `hills`、`trees`、`beach`、`biomes` | 低丘相对高度 0–64 格，树冠目标覆盖率 0–100%，0 关闭对应生成。沙滩、群系分别开关。`waterBiome`、`bankBiome`、`hillBiome` 须在当前群系目录内 |
+| `boulevard`、`street`、`walk`、`required` | 滨河大道选 L2 或 L3，街道选 L3–L5，`walk` 控制步道。`required` 默认开启，未达到建筑目标时阻止确认 |
+| `source` | 选区内仅有一个可见高度图或地层时自动绑定。可显式引用来源及配方修订，如松沙港的 `{"id":"city-banded-ground","revision":2,"recipeId":"city-banded","recipeRevision":2}`。修订必须和当前图层一致 |
+
+### 核对候选
+
+南汀机厂的自动方案共 29 批、68 个新增对象。`access.passed=33` 含旧厂房，`city.routes` 的 37 条货运、步行等路线均可达。确认前检查 `ready`、`shortfall`、`access`、`construction` 和 `issues`。[独立服务的报告](../mcp/district.ts)按以下方式截取明细，不传出完整区块、地貌栅格或图层调色板。
+
+| 结果 | 复核要点 |
+| --- | --- |
+| `city.stages`、`city.before`、`survey`、`city.layers` | `site → land → banks → network → lots → buildings → finish` 对应场地、地貌、岸带、道路、地块、建筑和最终复核。比较原场地和设计后勘测数据。图层含编号、变化量、群系、区块及批次数 |
+| `city.scores`、`city.decisions`、`city.variant` | 逐项查看备选布局及同序的[取舍说明](../src/city/comparison.ts)。`selected` 标记选中项，`variant` 从 0 起算。每个备选的 `reasons` 最多列出 16 条错误 |
+| `city.routes` | 最多列出 256 条路线，每条最多列出 64 个经过的道路编号。结合 `mode` 和 `reachable` 检查货运与步行通路 |
+| `roads`、`city.dependencies` | 每条分级道路的 `points` 最多列出 64 个控制点，`controls` 为总数，`spans` 最多列出 32 段。依赖最多列出 512 项，每项 `needs` 最多 32 个编号，`total` 为该项依赖总数 |
+| `issueCount`、`issues` | 问题按错误优先取前 128 条。结合 `stage`、`id`、`point`、`message` 和 `suggestion` 定位问题。截取后的数组长度不能替代总数或 `ready` |
+
+例如向独立服务的 `inspect_district` 提交以下参数，可查旧厂房和第一栋新仓库的入口路径。该请求不改变工程版本。
+
+```json
+{"revision":"<revision>","districtId":"<districtId>","ids":["old-building","urban-lot-s--45-60-64"],"radius":32,"includePath":true}
+```
+
+### 重开工程与原位续编
+
+从[南汀机厂自动方案](examples/v0.9-city.mcs)继续编辑，或在独立服务运行 `apply_district` 并 `save_project` 另存后，再用 `open_project` 打开。调用 `studio_status`，从 `cityPlans` 选取一条记录。两端最多列出最近 16 条含地块明细与对象摘要的记录，每条含 `revisit`、`area`、`seed` 和 `objects`。旧工程没有这些明细时仍可打开，需要回到原场地重新规划。
+
+1. **重勘原址。** 将记录中的 `revisit` 和完整三维 `area` 连同当前 `revision` 传给独立服务的 `plan_district`。下面是南汀机厂的实际值。不同工程可能使用相同的首对象编号，请从当前工程读取。此步不能夹带数量、改级、替换对象清单或旧的候选编号。
+
+```json
+{
+  "revision":"<revision>",
+  "revisit":"city-hills-west",
+  "area":{"minX":-224,"maxX":223,"minY":36,"maxY":155,"minZ":-144,"maxZ":143}
+}
+```
+
+2. **取得新候选。** `revisit` 只定位保存的规划。重勘会重新读取来源、复核依赖和通路。未经修改的示例应通过 33 个入口，`diff.retained` 有 68 项，变化 0 项。用返回的 `districtId` 进行局部重算。也可在原场地首次试算通过后直接使用该次的 `districtId`。
+
+3. **疏化东侧住宅。** 调用 `replan_district`。下例锁定西侧和一栋指定仓库，复现[疏化版](examples/v0.9-city-sparse.mcs)。要锁定全部 18 栋新仓库，可先用 `interpret_district` 传同一 `revision`、`districtId` 和 `prompt: "锁定仓库和西侧区域，只把东侧住宅从 10 栋减至 7 栋、楼距改为 8 格。"`，核对返回的 `edit.city.lockIds`，再将整份 `edit` 交给 `replan_district`。
+
+```json
+{
+  "revision":"<revision>",
+  "districtId":"<districtId>",
+  "edit":{
+    "area":{"minX":0,"maxX":223,"minY":36,"maxY":155,"minZ":-144,"maxZ":143},
+    "uses":["residential"],"counts":{"residential":7},"gap":8,
+    "lockAreas":[{"minX":-224,"maxX":-1,"minY":36,"maxY":155,"minZ":-144,"maxZ":143}],
+    "city":{"lockIds":["urban-lot-s--45-60-64"]}
+  }
+}
+```
+
+4. **复核和保存。** 本例保留 44 项、变化 9 项、移除 15 项、新增 2 项，余下 30 个入口均可达。取得作者确认后，用**局部重算返回的新编号**调用 `apply_district`，传 `{"revision":"<revision>","districtId":"<newDistrictId>","confirm":true}`。本次返回 `reviewed=55`、`added=2`、`removed=15` 和 `saveRequired=true`。原街区在原位置更新，保留其他对象和书签。将响应中的新 `revision` 传给 `save_project`，可指定新路径另存。一次撤销可恢复原来的 72 个工程对象。
+
+### 锁定与手工修改
+
+- **候选内的锁**　`edit.city.lockIds` 和 `unlockIds` 分别追加和解除对象锁，各最多 4,096 个候选对象编号。同一编号不能同时出现在两组中。省略时沿用原锁，当前集合见 `city.locks`。另用 `lockLotIds` 锁地块、`lockAreas` 锁范围。侵犯锁区或越出局部范围会报告 `CITY_LOCK`。
+- **水系和道路调整**　`edit.city.params` 只填待调整的联合规划参数。将 `{"city":{"params":{"waterY":65}}}` 作为南汀机厂的 `edit`，会返回 `city-water` 错误并阻止确认。单独改级用 `{"city":{"grades":[{"id":"city-main","grade":"L5"}]}}`，每次至多 128 条，同一道路不能同时移除和改级。复核失败时检查 `diff.affected`，从上一份 `ready=true` 的候选重试。
+- **确认后的手工修改**　系统保留手改的路面材料和单栋楼参数。若再次改级或重新分配地块将覆盖这些修改，`CITY_MANUAL` 会指出对象和坐标，且 `ready=false`。手改保护随工程重开继续生效，候选的 `unlockIds` 不能解除它。
+- **须先核对工程的情况**　原规划成员已删除、隐藏、锁定、手工拆分或顺序变化，后加可见图层与街区水平范围重叠，或原地层来源缺失、隐藏时，重勘会报错，原工程保持不变。先在副本中核对图层，再决定恢复改动或从原场地另建方案。详见[重勘保护用例](../tests/city-revisit.test.mjs)。
+
+### 桌面协作端提交
+
+桌面端 `studio_status` 的 `mode` 为 `review-only`。`interpret_district` 可沿用编辑器当前选区，也可在 `base.area` 指定范围。作者已框选时，规划范围须落在选区内。`submit_district` 要求 `revision`、`title` 和嵌套的 `spec`。新建时传完整规划参数，重勘时按下例仅在 `spec` 中放 `area` 和 `revisit`。
+
+```json
+{
+  "revision":"<revision>",
+  "title":"南汀机厂 · 重勘原址",
+  "spec":{
+    "revisit":"city-hills-west",
+    "area":{"minX":-224,"maxX":223,"minY":36,"maxY":155,"minZ":-144,"maxZ":143}
+  }
+}
+```
+
+提案返回 `proposalId`，用 `proposal_status` 查询处理结果。各类待审提案合计最多 3 份，同一份待审街区参数再次提交会返回原回执。作者在编辑器内试算、局部调整、确认或拒绝。工程或选区变化后，待审提案会标记为 `stale`。切换工程或断开连接会清空待审队列。
+
+桌面端不接收独立服务的 `districtId`，也没有 `plan_district`、`replan_district`、`apply_district`、`cancel_district` 或文件保存、导出与施工工具。`inspect_district` 仅检查当前草稿。作者接受后重新读取 `studio_status` 并核对实际对象，再进行下一步。
 
 ## 管理工程风格
 
@@ -243,7 +404,7 @@ MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进
 }
 ```
 
-- 省略 `planId` 检查当前草稿。巡检不会消费计划或改变版本。版本过期、计划被淘汰需重新试算。桌面 MCP 只读当前草稿，候选在编辑器复核面板中检查。
+- 独立服务指定 `planId` 或 `districtId` 其一来检查候选，两者均省略时检查当前草稿。巡检不会消费计划或改变版本。版本过期、计划被淘汰需重新试算。桌面 MCP 只读当前草稿，候选在编辑器复核面板中检查。
 - `ids` 接受 1–32 个可见对象编号，联动子项解析到主体并去重。也可改用六个坐标字段的 `area`，框选正门或门外第一格。框内没有参数化入口时可列出命中的独立投影。空结果不代表通行。
 - `radius` 为 4–64，默认 16。每个门外落脚点向外扩展搜索，脚部高差最多 ±4 格。目标为道路合并后仍归属道路的人行道。按四邻域取最短路，支持常规实心方块、可开木门及有净空的直楼梯，禁止跳墙和斜穿。距离从门外第一格算起，已位于目标时为 0。可选 `includePath` 返回最多 64 个转折与端点。
 - `scope` 为 `draft` 或 `candidate`。`buildings` 按建筑返回 `entry`、`start`、`target`、`roadId`、`distance` 和采样 `bounds`。`issues` 提供坐标 `at`、状态 `state`、来源 `source`、责任对象 `blockerId` 和建议。覆盖入口时可附 `previousId`。最多返回 32 条问题，详见 `issueCount` 与 `truncated`。

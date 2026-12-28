@@ -1,5 +1,6 @@
 package dev.mapstudio;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.commands.CommandSourceStack;
@@ -9,17 +10,24 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -46,6 +54,7 @@ public final class TerrainGameTests {
     private final ArrayDeque<Runnable> queue = new ArrayDeque<>();
     private final JsonObject report = new JsonObject();
     private final JsonObject journals = new JsonObject();
+    private final JsonArray commands = new JsonArray();
     private final String phase;
     private String partial;
 
@@ -139,7 +148,12 @@ public final class TerrainGameTests {
             }
             case "apply" -> apply();
             case "undo" -> undo();
-            case "bundleApply", "bundleUndo" -> bundle();
+            case "bundleCheck", "bundleApply", "bundleUndo" -> bundle();
+            case "cityCatalog" -> {
+                checkStrata();
+                queue.add(() -> compare(false));
+                queue.add(() -> catalog(new Work.Catalog(source)));
+            }
             case "example" -> queue.add(() -> compare(false));
             default -> throw new IllegalArgumentException("unexpected test phase " + phase);
         }
@@ -147,6 +161,7 @@ public final class TerrainGameTests {
             try {
                 level.save(null, true, false);
                 report.add("journals", journals);
+                if (commands.size() != 0) report.add("commands", commands);
                 Files.writeString(Path.of(phase + ".json"), report.toString());
             } catch (IOException e) { h.fail(e.toString()); }
             System.out.println("MCarcher terrain " + report);
@@ -159,6 +174,30 @@ public final class TerrainGameTests {
         try { world.compare(report, inspect); }
         catch (IOException e) { h.fail(e.toString()); }
         proceed();
+    }
+
+    // Use the separate content mod exactly as loaded by Forge. No block or
+    // item registration is performed by the city tests or construction JAR.
+    private void checkStrata() {
+        String id = "mcarcher_strata:banded_stone";
+        var item = ForgeRegistries.ITEMS.getValue(States.key(id));
+        var vertical = States.parse(id);
+        h.assertTrue(item instanceof BlockItem block && block.getBlock() == vertical.getBlock(),
+                "missing banded stone block item");
+        h.assertTrue(States.name(vertical).equals(id + "[axis=y]"), "unexpected default state");
+        var x = States.parse(id + "[axis=x]");
+        var z = States.parse(id + "[axis=z]");
+        h.assertTrue(x.rotate(Rotation.CLOCKWISE_90) == z && z.rotate(Rotation.CLOCKWISE_90) == x,
+                "band normals did not rotate with the block");
+        for (var state : List.of(x, vertical, z)) {
+            h.assertTrue(state.is(BlockTags.MINEABLE_WITH_PICKAXE), "missing mining tag");
+            var drops = Block.getDrops(state, level, level.getSharedSpawnPos(), null, null, new ItemStack(Items.IRON_PICKAXE));
+            h.assertTrue(drops.size() == 1 && drops.get(0).is(item) && drops.get(0).getCount() == 1,
+                    "banded stone did not drop its block item");
+        }
+        report.addProperty("item", id);
+        report.addProperty("rotations", 2);
+        report.addProperty("miningStates", 3);
     }
 
     private void proceed() {
@@ -203,26 +242,72 @@ public final class TerrainGameTests {
         queue.add(() -> step(new PatchJob(source, name.get(), undo, write, undo && write), success, after));
     }
 
+    // Dispatch real, authorized server console commands for the city. Observe
+    // the job created by the command without exposing test hooks in the mod.
+    // Only MapStudio's production tick handler is allowed to advance it.
+    private void bundleCommand(boolean city, String name, boolean undo, boolean write, Consumer<PatchJob> after) {
+        if (!city) {
+            submit(() -> name, undo, write, true, after);
+            return;
+        }
+        queue.add(() -> {
+            String verb = undo ? "undo" : write ? "apply" : "check";
+            String command = "mapstudio " + verb + " " + name + (write ? " confirm" : "");
+            int accepted = source.getServer().getCommands().performPrefixedCommand(source, command);
+            h.assertTrue(accepted == 1, "command rejected " + command);
+            commands.add("/" + command);
+            try {
+                var mod = ModList.get().getModContainerById(MapStudio.ID).orElseThrow().getMod();
+                var field = MapStudio.class.getDeclaredField("active");
+                h.assertTrue(field.trySetAccessible(), "cannot observe server command");
+                var job = (PatchJob) field.get(mod);
+                h.assertTrue(job != null, "missing job after " + command);
+                observeCommand(job, after);
+            } catch (ReflectiveOperationException e) { h.fail(e.toString()); }
+        });
+    }
+
+    private void observeCommand(PatchJob job, Consumer<PatchJob> after) {
+        if (!job.done()) {
+            h.runAfterDelay(1, () -> observeCommand(job, after));
+            return;
+        }
+        h.assertTrue(job.success(), job.result());
+        after.accept(job);
+        proceed();
+    }
+
     private void bundle() throws IOException {
         boolean undo = phase.equals("bundleUndo");
-        var sizes = json("fixture.json").getAsJsonObject("bundle");
+        var fixture = json("fixture.json");
+        boolean city = fixture.has("city");
+        boolean check = phase.equals("bundleCheck");
+        var sizes = fixture.getAsJsonObject("bundle");
         var names = new ArrayList<>(sizes.keySet());
-        h.assertTrue(names.size() == 2, "expected two linked packages");
+        h.assertTrue(city ? names.size() >= 2 : names.size() == 2, "expected a split linked design");
         var prior = undo ? json("bundleApply.json").getAsJsonObject("journals") : null;
-        if (undo) Collections.reverse(names);
-        else queue.add(() -> compare(false));
+        if (undo) {
+            Collections.reverse(names);
+            if (city) queue.add(this::compareCity);
+        } else queue.add(() -> compare(false));
+        if (check) queue.add(() -> catalog(new Work.Catalog(source)));
         for (var name : names) {
             var expected = sizes.getAsJsonObject(name);
             var command = undo ? prior.get(name).getAsString() : name;
             if (undo) {
                 // Check persisted changes before touching the first row.
-                submit(() -> name, false, true, true, job -> {
+                bundleCommand(city, name, false, true, job -> {
                     readOnly(job);
                     assertPacket(name, true);
                 });
             }
-            submit(() -> command, undo, false, true, this::readOnly);
-            submit(() -> command, undo, true, true, job -> {
+            bundleCommand(city, command, undo, false, job -> {
+                readOnly(job);
+                if (check) assertPacket(name, false);
+                report.addProperty(name + "Preflight", true);
+            });
+            if (check) continue;
+            bundleCommand(city, command, undo, true, job -> {
                 h.assertTrue(job.journal() != null && job.modified() == expected.get("count").getAsInt()
                         && job.biomeWritten() == expected.get("biomeCount").getAsInt(),
                         "wrong package count " + name);
@@ -232,7 +317,18 @@ public final class TerrainGameTests {
                 assertPacket(name, !undo);
             });
         }
-        if (undo) queue.add(() -> compare(false));
+        if (undo || check) queue.add(() -> compare(false));
+        else if (city) queue.add(this::compareCity);
+    }
+
+    // The staged linked design also contains an independent geology strip.
+    // Verify the complete city against the actual ZIP, not packet expectations.
+    private void compareCity() {
+        var city = new JsonObject();
+        try { world.compare(city, false, Path.of("city-expected.bin")); }
+        catch (IOException e) { h.fail(e.toString()); }
+        report.add("cityReadback", city);
+        proceed();
     }
 
     private void catalog(Work.Catalog task) {

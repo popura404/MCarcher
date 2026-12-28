@@ -136,6 +136,7 @@ MCP 工具路径均相对于服务工作区。`studio_status` 返回当前工程
 .\gradlew.bat -PmcpQa verifyMcpPatch
 .\gradlew.bat verifyTerrain
 .\gradlew.bat verifyLinkedBundle
+.\gradlew.bat strataJar verifyCity
 ```
 
 `build` 生成经过重映射的发布 JAR，排除测试类。集成测试需 Node.js 22.13 及以上版本。**测试会修改 `build/verification/` 下的独立 Forge GameTest 世界，该目录不得存放真实存档。**
@@ -149,3 +150,23 @@ MCP 工具路径均相对于服务工作区。`studio_status` 返回当前工程
 已归档的[游戏端验收数据](../docs/verification/v0.7-forge.json)列出旧包兼容性、区块读回、回退日志、水沙更新及独立世界 ZIP 核对结果。GameTest 使用真实游戏服务端和存档接口，未检查图形客户端显示效果。
 
 在双包用例中，首包施工 499,722 项，次包施工 24,576 项。两次停服后分别核对全部 289 个区块、28,409,856 个方块和 443,904 个群系采样单元。第一次核对时共 524,290 个方块和 8 个群系采样发生预期变化，施工记录全部生效。重载后，重复施工跳过已生效项，逆序回退后原世界与副本的上述数据完全一致。
+
+### v0.9 联合规划
+
+[MCarcher Strata](src/strata/README.md) 是取样世界和 640 × 512 大型示例使用的可选内容模组。可用 `strataJar` 单独编译。普通施工模组仍使用 0.2.0 协议，不注册纹层岩。此版本的城区测试排除了旧版 GameTest 专用的方块和群系。
+
+`verifyCity` 依次使用新建的独立测试目录，运行下列五项验证。也可单独执行任一项。
+
+| Gradle 任务 | 检查内容 |
+| --- | --- |
+| [`verifyStrataCatalog`](../docs/verification/v0.9-strata-forge.json) | 比对实际 Forge 目录和示例内的三轴物性记录，检查物品、轴向和开采掉落 |
+| [`verifyStrataSource`](../docs/verification/v0.9-strata-source-forge.json) | 打开取样世界 ZIP，三个轴向各应有 1,024 格 |
+| [`verifyCityWorld`](../docs/verification/v0.9-city-forge.json) | 逐格复核原版 448 × 288 城区 ZIP 及所有群系单元 |
+| [`verifyScaleWorld`](../docs/verification/v0.9-scale-forge.json) | 加载可选内容模组并逐格复核 640 × 512 城区 ZIP，包括全部纹层岩状态 |
+| [`verifyCityBundle`](../docs/verification/v0.9-bundle-forge.json) | 将原城区场地重新生成为独立关联存档，在三个 JVM 中分别只读预检、逐包确认施工、重载复查并逆序回退 |
+
+关联用例在原场地保留旧厂房和对外道路，将 32 栋新建筑及完整联合规划结果作为施工目标。为实际触发单包 50 万项限制，同时取大型示例的修订 2 配方与北部 640 × 102 高度图样带，将样带向北平移 64 格，避开城区及原有道路。两个区域由同一次分包编译生成，城区部分在施工后和重新加载时还会单独与交付 ZIP 比较。
+
+测试通过游戏服务端控制台执行 `/mapstudio check`、`/mapstudio apply … confirm`、`/mapstudio undo` 和 `/mapstudio undo … confirm`。生产模组在游戏刻内推进任务，测试观察执行结果，停服后再核对关联工程历史、逆向日志和存档。每项测试输出一个 `verified.json`，完整路径见该项日志末尾。
+
+详见 [v0.9 游戏验收](../docs/verification/v0.9-game.md)，含两种模组的安装条件、交付存档、实测数据及复跑命令。

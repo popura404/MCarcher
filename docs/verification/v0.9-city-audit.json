@@ -1,0 +1,74 @@
+[
+  {
+    "name": "city",
+    "sparse": {
+      "retainedWestTreeBlocks": 19186,
+      "retainedObjects": 35
+    },
+    "newWrites": 518611,
+    "newBiomes": 3068,
+    "exteriorRoadCells": 526,
+    "protectedWrites": 0,
+    "outsideWrites": 0,
+    "surfaces": {
+      "pavement": 25874,
+      "foundation": 111747,
+      "bearings": 39,
+      "fixtures": 2257,
+      "canopy": 35112,
+      "trunks": 3391,
+      "posts": 20
+    },
+    "journeys": {
+      "trips": 38,
+      "doors": 33,
+      "freight": 19,
+      "steps": 10210,
+      "crossingSteps": 257
+    },
+    "game": {
+      "chunks": 504,
+      "blocks": 906479,
+      "biomes": 241920,
+      "protectedBlocks": 74520,
+      "blockDifferences": 0,
+      "biomeDifferences": 0
+    }
+  },
+  {
+    "name": "scale",
+    "sparse": {
+      "retainedWestTreeBlocks": 57250,
+      "retainedObjects": 77
+    },
+    "newWrites": 1528415,
+    "newBiomes": 6599,
+    "exteriorRoadCells": 526,
+    "protectedWrites": 0,
+    "outsideWrites": 0,
+    "surfaces": {
+      "pavement": 50899,
+      "foundation": 285690,
+      "bearings": 39,
+      "fixtures": 13672,
+      "canopy": 100716,
+      "trunks": 9909,
+      "posts": 52
+    },
+    "journeys": {
+      "trips": 133,
+      "doors": 128,
+      "freight": 48,
+      "steps": 69784,
+      "crossingSteps": 1745
+    },
+    "game": {
+      "chunks": 1280,
+      "blocks": 2274126,
+      "biomes": 614400,
+      "protectedBlocks": 0,
+      "blockDifferences": 0,
+      "biomeDifferences": 0
+    }
+  }
+]

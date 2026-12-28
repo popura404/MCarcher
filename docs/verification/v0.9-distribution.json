@@ -1,0 +1,24 @@
+{
+  "version": "0.9.0",
+  "target": "MCarcher-0.9.0-win-x64",
+  "filesCompared": 221,
+  "unpackedBytes": 408587968,
+  "filesSHA256": "1128e3ec0a4719faf2d33b3e2c453dcce3f8c0709978a185af36d3ce465d8b2f",
+  "downloads": [
+    {
+      "name": "MCarcher-0.9.0-win-x64.zip",
+      "bytes": 187751888,
+      "sha256": "22797c2d6a8bbdda422ad9d438c5e32469716073a6b7db034963434fdade15f7"
+    },
+    {
+      "name": "mapstudio-forge-1.20.1-0.2.0.jar",
+      "bytes": 60905,
+      "sha256": "5f7b5ca50cdf746c8c0d756422a8dacf64390760b7b5a03b4fbfe42b7b22b310"
+    },
+    {
+      "name": "mcarcher-strata-1.20.1-0.1.0.jar",
+      "bytes": 10035,
+      "sha256": "4cc95e9287e4be55b202f38319117c22d06e4e8ead6a8e39118cfbbf806395f2"
+    }
+  ]
+}

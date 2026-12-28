@@ -26,7 +26,7 @@ export function sourceStamp(project:Project,extra?:unknown){
   }
  }
  const {format,world,ground,zones,objects,patches,stylePresets,catalog}=project
- value([format,world,ground,zones,stylePresets,objects.length,patches.length,catalog?.blocks.length,catalog?.biomes])
+ value([format,world,ground,zones,stylePresets,project.cityPlans,objects.length,patches.length,catalog?.blocks.length,catalog?.biomes])
  for(const o of objects){
   if(o.kind==='terrain'){
    const {heights,...rest}=o

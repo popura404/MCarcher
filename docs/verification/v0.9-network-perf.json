@@ -1,0 +1,570 @@
+{
+  "version": "0.9.0",
+  "command": "node tools/network-bench.mjs",
+  "utc": "2026-12-28T13:22:49.551Z",
+  "environment": {
+    "node": "v24.14.0",
+    "os": "Windows_NT 10.0.26300",
+    "arch": "x64",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "logicalProcessors": 20,
+    "ramGiB": 23.64
+  },
+  "seed": 1997,
+  "coldRuns": 1,
+  "warmRuns": 20,
+  "cancelRuns": 1,
+  "retries": 1,
+  "method": [
+    "每个场景和执行方式使用独立 Node 进程。加载工程和构建代码后首次试算为冷运行，同进程再运行 20 次。",
+    "algorithm 直接调用 previewNetwork。planningWorker 使用 networkInWorker 和实际规划 Worker，以 Node 线程适配浏览器消息端口，每次新建线程，包含启动和传输。均不计桌面绘制、磁盘和验证断言。",
+    "阶段按调用端收到的进度消息分界，start 到首条进度，transfer 从最后进度到收到结果。routes 含入口复核。",
+    "单位毫秒。热运行 P50 取排序后第 10、11 项均值，P95 取第 19 项。RSS 峰值取子进程生命周期的操作系统高水位，含初始化、线程及校验。",
+    "取消发生在最终路基检查中，延迟取调用方拒绝和线程退出的较晚值。取消和后续重试不计入冷热统计。",
+    "完整复核结果、输入工程和参数逐次比较 SHA-256。只读山水巡检包含一次预期不通的逆行检查，不生成施工批次。"
+  ],
+  "scenarios": {
+    "sevenGrades": {
+      "area": {
+        "minX": -160,
+        "maxX": 159,
+        "minZ": -80,
+        "maxZ": 159,
+        "minY": 32,
+        "maxY": 150
+      },
+      "result": {
+        "algorithm": "corridors-1",
+        "roads": 12,
+        "grades": [
+          "L1",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L6",
+          "L7"
+        ],
+        "nodes": 19,
+        "edges": 36,
+        "profile": 833,
+        "piers": 0,
+        "workIntervals": 0,
+        "structuralVoxels": 0,
+        "cut": 0,
+        "fill": 0,
+        "alternatives": 4,
+        "batches": 1,
+        "writes": 97439,
+        "routes": [
+          {
+            "id": "external",
+            "mode": "vehicle",
+            "length": 268,
+            "reachable": true,
+            "issues": []
+          },
+          {
+            "id": "gate-0",
+            "mode": "freight",
+            "length": 284,
+            "reachable": true,
+            "issues": []
+          },
+          {
+            "id": "gate-3",
+            "mode": "vehicle",
+            "length": 234,
+            "reachable": true,
+            "issues": []
+          },
+          {
+            "id": "walk-1",
+            "mode": "walk",
+            "length": 311,
+            "reachable": true,
+            "issues": []
+          },
+          {
+            "id": "walk-2",
+            "mode": "walk",
+            "length": 86,
+            "reachable": true,
+            "issues": []
+          }
+        ]
+      },
+      "sourceSHA256": "a0cfbcc8d6cc40b97b0c51ca36166d372ac7b1700920b8cf1056135ba79e49d7",
+      "reviewSHA256": "68da276daa001bf8eb98be0829407680677e8c8fdcc349153fc8e7cd6cc9beab",
+      "algorithm": {
+        "elapsedMs": {
+          "cold": 378.76,
+          "p50": 188.44,
+          "p95": 237.96,
+          "max": 238.57,
+          "warm": [
+            238.57,
+            237.96,
+            187.42,
+            205.86,
+            152.74,
+            193.07,
+            199.42,
+            180.71,
+            177.83,
+            214.83,
+            162.04,
+            168.79,
+            199.33,
+            178.42,
+            166.62,
+            192.71,
+            186.48,
+            165.9,
+            195.83,
+            189.47
+          ]
+        },
+        "phasesMs": {
+          "start": {
+            "cold": 1.1,
+            "p50": 0.1,
+            "p95": 0.15,
+            "max": 0.25
+          },
+          "prepare": {
+            "cold": 4.23,
+            "p50": 0.32,
+            "p95": 1.06,
+            "max": 2.48
+          },
+          "corridors": {
+            "cold": 111.08,
+            "p50": 67.8,
+            "p95": 83.6,
+            "max": 89.56
+          },
+          "connect": {
+            "cold": 3.76,
+            "p50": 0.59,
+            "p95": 1.01,
+            "max": 1.07
+          },
+          "topology": {
+            "cold": 8.21,
+            "p50": 0.3,
+            "p95": 0.38,
+            "max": 0.47
+          },
+          "structures": {
+            "cold": 120.97,
+            "p50": 45.62,
+            "p95": 61.15,
+            "max": 65.42
+          },
+          "routes": {
+            "cold": 103.7,
+            "p50": 54.68,
+            "p95": 76.21,
+            "max": 80.46
+          },
+          "batches": {
+            "cold": 25.71,
+            "p50": 10.77,
+            "p95": 13.13,
+            "max": 13.49
+          },
+          "transfer": {
+            "cold": 0.01,
+            "p50": 0.01,
+            "p95": 0.01,
+            "max": 0.01
+          }
+        },
+        "baseRssMiB": 65.21,
+        "peakRssMiB": 406.25,
+        "cancel": {
+          "trigger": {
+            "stage": "检查路基、净空和挖填",
+            "done": 2048,
+            "total": 15069
+          },
+          "requestedAfterMs": 99.89,
+          "rejectMs": 0.55,
+          "latencyMs": 0.55,
+          "rejection": "AbortError",
+          "acceptedResults": 0,
+          "retryMs": 192.78
+        },
+        "matchingPreviews": 22,
+        "inputUnchanged": true
+      },
+      "planningWorker": {
+        "elapsedMs": {
+          "cold": 430.31,
+          "p50": 378.02,
+          "p95": 394.82,
+          "max": 400.95,
+          "warm": [
+            387.01,
+            378.75,
+            377.59,
+            352.17,
+            382.71,
+            381.47,
+            371.31,
+            367.18,
+            378.45,
+            400.95,
+            394.82,
+            374.21,
+            388.42,
+            372.97,
+            370.28,
+            382.87,
+            371,
+            372.48,
+            385.42,
+            375.33
+          ]
+        },
+        "phasesMs": {
+          "start": {
+            "cold": 52.9,
+            "p50": 43.05,
+            "p95": 44.74,
+            "max": 45.69
+          },
+          "prepare": {
+            "cold": 3.56,
+            "p50": 3.36,
+            "p95": 4.07,
+            "max": 4.3
+          },
+          "corridors": {
+            "cold": 111.35,
+            "p50": 99.81,
+            "p95": 110.93,
+            "max": 116.85
+          },
+          "connect": {
+            "cold": 3.39,
+            "p50": 3.41,
+            "p95": 3.82,
+            "max": 4.12
+          },
+          "topology": {
+            "cold": 7.94,
+            "p50": 1.45,
+            "p95": 1.69,
+            "max": 2.17
+          },
+          "structures": {
+            "cold": 127.19,
+            "p50": 113.48,
+            "p95": 117.49,
+            "max": 131.16
+          },
+          "routes": {
+            "cold": 103.33,
+            "p50": 91.81,
+            "p95": 100.49,
+            "max": 101.58
+          },
+          "batches": {
+            "cold": 18.75,
+            "p50": 18.27,
+            "p95": 20.76,
+            "max": 22.55
+          },
+          "transfer": {
+            "cold": 1.9,
+            "p50": 1.68,
+            "p95": 2.2,
+            "max": 3.44
+          }
+        },
+        "baseRssMiB": 68.84,
+        "peakRssMiB": 316.07,
+        "cancel": {
+          "trigger": {
+            "stage": "检查路基、净空和挖填",
+            "done": 2048,
+            "total": 15069
+          },
+          "requestedAfterMs": 193.07,
+          "rejectMs": 0.33,
+          "threadExitedMs": 3.09,
+          "workerResults": 0,
+          "latencyMs": 3.09,
+          "rejection": "AbortError",
+          "acceptedResults": 0,
+          "retryMs": 370.31
+        },
+        "matchingPreviews": 22,
+        "inputUnchanged": true
+      }
+    },
+    "crossing": {
+      "area": {
+        "minX": -160,
+        "maxX": 159,
+        "minZ": -96,
+        "maxZ": 95,
+        "minY": 56,
+        "maxY": 119
+      },
+      "archiveSHA256": "645d05e338b6866c013cb5fc30e5af5561203620eacb1c531404e761bbb2c550",
+      "result": {
+        "algorithm": "corridors-1",
+        "roads": 3,
+        "grades": [
+          "L3",
+          "L4",
+          "L5"
+        ],
+        "nodes": 6,
+        "edges": 10,
+        "profile": 544,
+        "piers": 13,
+        "workIntervals": 6516,
+        "structuralVoxels": 8520,
+        "cut": 4800,
+        "fill": 0,
+        "alternatives": 0,
+        "batches": 0,
+        "writes": 0,
+        "routes": [
+          {
+            "id": "west-east",
+            "mode": "vehicle",
+            "length": 264,
+            "reachable": true,
+            "issues": []
+          },
+          {
+            "id": "north-south",
+            "mode": "vehicle",
+            "length": 140,
+            "reachable": true,
+            "issues": []
+          },
+          {
+            "id": "entry",
+            "mode": "vehicle",
+            "length": 180,
+            "reachable": true,
+            "issues": []
+          },
+          {
+            "id": "backwards",
+            "mode": "vehicle",
+            "length": 0,
+            "reachable": false,
+            "issues": [
+              "ROAD_DIRECTION"
+            ]
+          }
+        ]
+      },
+      "sourceSHA256": "4495ab0b4bd18062ea3159fbbd003c7ccc657f7841282bfee09a8e3955b3e065",
+      "reviewSHA256": "c6122839e269db83ea0c34516a12ded8fb010eda8bc72a0dc8fbff208a0a46d1",
+      "algorithm": {
+        "elapsedMs": {
+          "cold": 193.55,
+          "p50": 113.26,
+          "p95": 165.5,
+          "max": 168.81,
+          "warm": [
+            168.81,
+            154.81,
+            139.38,
+            110.5,
+            127.66,
+            115.01,
+            111.52,
+            102.08,
+            102.81,
+            100.44,
+            102.42,
+            165.5,
+            111.02,
+            99.86,
+            111.17,
+            125.46,
+            129.52,
+            138.56,
+            117.19,
+            108.38
+          ]
+        },
+        "phasesMs": {
+          "start": {
+            "cold": 0.91,
+            "p50": 0.12,
+            "p95": 0.17,
+            "max": 0.19
+          },
+          "prepare": {
+            "cold": 2.63,
+            "p50": 0.21,
+            "p95": 0.64,
+            "max": 1.19
+          },
+          "topology": {
+            "cold": 8.11,
+            "p50": 0.14,
+            "p95": 0.22,
+            "max": 0.34
+          },
+          "structures": {
+            "cold": 107.02,
+            "p50": 62.76,
+            "p95": 82.19,
+            "max": 99.9
+          },
+          "routes": {
+            "cold": 74.87,
+            "p50": 50.34,
+            "p95": 76.71,
+            "max": 90.01
+          },
+          "transfer": {
+            "cold": 0.01,
+            "p50": 0.01,
+            "p95": 0.01,
+            "max": 0.02
+          }
+        },
+        "baseRssMiB": 175.75,
+        "peakRssMiB": 422.23,
+        "cancel": {
+          "trigger": {
+            "stage": "检查路基、净空和挖填",
+            "done": 2048,
+            "total": 6590
+          },
+          "requestedAfterMs": 27.04,
+          "rejectMs": 0.39,
+          "latencyMs": 0.39,
+          "rejection": "AbortError",
+          "acceptedResults": 0,
+          "retryMs": 118.19
+        },
+        "matchingPreviews": 22,
+        "inputUnchanged": true
+      },
+      "planningWorker": {
+        "elapsedMs": {
+          "cold": 277.24,
+          "p50": 237.42,
+          "p95": 272.61,
+          "max": 363.18,
+          "warm": [
+            247.71,
+            250.62,
+            240.5,
+            241.98,
+            236.59,
+            234.4,
+            238.25,
+            228.43,
+            243.89,
+            363.18,
+            272.61,
+            259.09,
+            236.47,
+            240.51,
+            220.53,
+            222.88,
+            216.27,
+            225.88,
+            220.66,
+            222.9
+          ]
+        },
+        "phasesMs": {
+          "start": {
+            "cold": 62.88,
+            "p50": 52.03,
+            "p95": 58.12,
+            "max": 71.76
+          },
+          "prepare": {
+            "cold": 3.44,
+            "p50": 3.7,
+            "p95": 4.22,
+            "max": 4.27
+          },
+          "topology": {
+            "cold": 7.52,
+            "p50": 1.62,
+            "p95": 1.96,
+            "max": 3.54
+          },
+          "structures": {
+            "cold": 113.29,
+            "p50": 106.08,
+            "p95": 124.97,
+            "max": 185.48
+          },
+          "routes": {
+            "cold": 89.2,
+            "p50": 70.59,
+            "p95": 83.22,
+            "max": 97.27
+          },
+          "transfer": {
+            "cold": 0.92,
+            "p50": 0.84,
+            "p95": 1.2,
+            "max": 1.43
+          }
+        },
+        "baseRssMiB": 146.7,
+        "peakRssMiB": 334.97,
+        "cancel": {
+          "trigger": {
+            "stage": "检查路基、净空和挖填",
+            "done": 2048,
+            "total": 6590
+          },
+          "requestedAfterMs": 113.42,
+          "rejectMs": 0.38,
+          "threadExitedMs": 1.98,
+          "workerResults": 0,
+          "latencyMs": 1.98,
+          "rejection": "AbortError",
+          "acceptedResults": 0,
+          "retryMs": 222.58
+        },
+        "matchingPreviews": 22,
+        "inputUnchanged": true
+      },
+      "supportAudit": {
+        "columns": {
+          "deck": 2910,
+          "ledge": 577,
+          "rail": 577,
+          "abutment": 110,
+          "tunnel-floor": 1088,
+          "portal": 51,
+          "roof": 907,
+          "light": 8,
+          "drain": 128,
+          "lining": 122,
+          "pier": 38
+        },
+        "structuralVoxels": 8520,
+        "twoLayerBearingSamples": 2472,
+        "dryBearingColumns": 148,
+        "beamContacts": 148,
+        "pavementAndHeadroomCells": 37447,
+        "overlaps": 0,
+        "intrusions": 0,
+        "materialDifferences": 0,
+        "unsupported": 0
+      }
+    }
+  }
+}

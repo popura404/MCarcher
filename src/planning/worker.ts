@@ -63,6 +63,7 @@ async function plan({project,world,op}:Start){
   return
  }
  const options:PlanOptions={
+  relief:true,
   onProgress,
   onSurvey(survey){
    const {minX,minZ,maxX,maxZ}=(op.kind==='plan'?op.spec:op.previous.spec).area

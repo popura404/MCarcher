@@ -1,0 +1,81 @@
+{
+  "format": "mc-terrain-recipe-1",
+  "id": "city-banded",
+  "name": "北岭 · 纹层岩",
+  "revision": 2,
+  "seed": 1997,
+  "layers": [
+    {
+      "id": "sample-0",
+      "role": "surface",
+      "material": [
+        {
+          "state": "minecraft:grass_block[snowy=false]",
+          "weight": 1024
+        }
+      ],
+      "thickness": 1
+    },
+    {
+      "id": "sample-1",
+      "role": "soil",
+      "material": [
+        {
+          "state": "minecraft:dirt",
+          "weight": 1024
+        }
+      ],
+      "thickness": 2
+    },
+    {
+      "id": "sample-3",
+      "role": "rock",
+      "material": [
+        {
+          "state": "mcarcher_strata:banded_stone[axis=y]",
+          "weight": 1024
+        }
+      ],
+      "thickness": 1
+    },
+    {
+      "id": "sample-4",
+      "role": "rock",
+      "material": [
+        {
+          "state": "mcarcher_strata:banded_stone[axis=z]",
+          "weight": 1024
+        }
+      ],
+      "thickness": 1
+    },
+    {
+      "id": "sample-5",
+      "role": "rock",
+      "material": [
+        {
+          "state": "mcarcher_strata:banded_stone[axis=x]",
+          "weight": 1024
+        }
+      ],
+      "thickness": 1
+    },
+    {
+      "id": "sample-6",
+      "role": "rock",
+      "material": [
+        {
+          "state": "minecraft:stone",
+          "weight": 1024
+        }
+      ],
+      "thickness": "base"
+    }
+  ],
+  "dependencies": [
+    "mcarcher_strata:banded_stone",
+    "minecraft:dirt",
+    "minecraft:grass_block",
+    "minecraft:stone"
+  ]
+}

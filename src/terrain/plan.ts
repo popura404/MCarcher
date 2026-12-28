@@ -11,6 +11,7 @@ import {applyNatureTool,validateNatureTool,type NatureTool,type NatureReport} fr
 import {defaultRecipe} from './recipes'
 import {readGrid,inspectGrid,raster,type Inspection} from './inspect'
 import {createGrid} from './grid'
+import {reviewReplacement,type ReplacementStats} from './replacement'
 import {stageLayer} from './stage'
 import type {NatureStats} from './types'
 
@@ -25,6 +26,7 @@ export interface NatureRequest {
 export interface NaturePreview {
  item?:Terrain
  stats:NatureStats
+ replacement?:ReplacementStats
  report:SourceReport|NatureReport
  retained:string[]
  replaceId?:string
@@ -72,7 +74,7 @@ function withLayer(p:Project,c:Pick<NaturePreview,'item'|'independent'|'replaceI
 }
 function reviewed(p:Project,c:Omit<NaturePreview,'stamp'>){
  return JSON.stringify([sourceStamp(p),sourceStamp({...fresh(),objects:c.item?[c.item]:[]}),
-  c.replaceId,c.independent,c.stats,c.evidence,c.ready])
+  c.replaceId,c.independent,c.stats,c.replacement,c.evidence,c.ready])
 }
 
 export async function previewNature(source:SamplingContext,raw:unknown,options:PlanOptions={}):Promise<NaturePreview>{
@@ -111,9 +113,14 @@ export async function previewNature(source:SamplingContext,raw:unknown,options:P
     p.objects.some(o=>o.kind!=='terrain'&&touches(bounds(o),b)))
    throw Error('重算范围变化会影响已有对象的地基，请保留原范围或先移动受影响对象')
  }
- if(result.item&&!independent&&result.stats.changed&&p.objects.some(o=>o.kind==='building'&&!o.hidden)){
+ let replacement:ReplacementStats|undefined
+ const replacing=old?.nature&&(spec.kind==='heightmap'||spec.kind==='strata')
+ if(result.item&&!independent&&(replacing||result.stats.changed&&p.objects.some(o=>o.kind==='building'&&!o.hidden))){
   const issues:PlanIssue[]=[]
-  await checkChangedAccess(ctx,withLayer(p,{item:result.item,replaceId,independent:false}).objects,issues,options)
+  const objects=withLayer(p,{item:result.item,replaceId,independent:false}).objects
+  const delta=replacing?await reviewReplacement(ctx,objects,target,old,result.item,issues,options):undefined
+  replacement=delta?.stats
+  await checkChangedAccess(ctx,objects,issues,options,delta?.entries)
   for(const issue of issues){
    if(issue.level==='error')result.ready=false
    result.stats.problems.push({reason:issue.message,point:issue.point??{x:area.minX,y:area.minY,z:area.minZ},
@@ -121,7 +128,7 @@ export async function previewNature(source:SamplingContext,raw:unknown,options:P
   }
  }
  check()
- const candidate={...result,report,retained,replaceId,independent:!!independent,evidence:watched.evidence()}
+ const candidate={...result,report,retained,...(replacement?{replacement}:{}),replaceId,independent:!!independent,evidence:watched.evidence()}
  return {...candidate,stamp:reviewed(p,candidate)}
 }
 

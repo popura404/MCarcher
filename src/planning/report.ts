@@ -1,8 +1,10 @@
 import {$,escapeHtml as esc} from '../api'
 import {bounds,center,type Item} from '../model'
 import {icon} from '../ui'
-import type {DistrictCandidate} from '../urban/types'
-import {uses} from './diagram'
+import {choiceNotes} from '../city/comparison'
+import {forecast} from './impact'
+import type {DistrictCandidate,DistrictRevision} from '../urban/types'
+import {lotLabel,uses} from './diagram'
 import type {planningMap} from './map'
 import {purposes} from './choices'
 
@@ -12,6 +14,8 @@ const num=(n:number)=>n.toLocaleString('zh-CN')
 const categories={affected:'受影响',changed:'修改',added:'新增',removed:'移除',retained:'保留'}
 const compared=(c:DistrictCandidate)=>{
  const d=c.diff!
+ if(c.city&&!c.ready&&!c.items.length)return '试算未完成 · 受影响 '+d.affected.length+' 项 · 保留原方案'
+ if(c.spec.revisit&&!d.accessBefore)return '原址复核 '+c.items.length+' 项　可达 '+c.access.passed+'　变化 '+(d.added.length+d.changed.length+d.removed.length)+' 项'
  const counts=purposes.filter(k=>c.placed[k]!==d.before[k]).map(k=>uses[k]+' '+change(d.before[k],c.placed[k]))
  return [...counts,'楼距 '+change(d.gapBefore,d.gapAfter),'可达 '+change(d.accessBefore,d.accessAfter),
   '保留 '+d.retained.length,'受影响 '+d.affected.length].join('　')
@@ -23,7 +27,7 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
   report.hidden=false
   const {diff,construction,access,batches,survey}=c
   const owners=new Map([...original,...(previous?.items??[]),...c.items].map(o=>[o.id,o]))
-  const count=batches.length+' 批 · '+batches.reduce((n,b)=>n+b.ids.length,0)+' 项'
+  const count=batches.length+' 批 · '+c.items.length+' 项'
   const total=construction?.writes??batches.reduce((n,b)=>n+b.writes,0)
   metrics.textContent=diff?compared(c):count+'　已试写 '+num(total)+' 次　可用 '+num(survey.available)+' 格'
   metrics.title=metrics.textContent;metrics.classList.toggle('warn',!!diff?.affected.length)
@@ -34,28 +38,66 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
   const stats='<p>入口可达 '+access.passed+'　阻断 '+access.failed+'　未知 '+access.unknown+'　无资料 '+access.notApplicable+'　未完成 '+access.incomplete+'</p>'
   const status={pass:'通过',unknown:'未知',fail:'阻断',not_applicable:'无入口资料'}
   const problems=access.buildings.filter(b=>b.status!=='pass').map(b=>'<span>'+status[b.status]+locate(b.id)+'</span>').join('')
-  const changes=diff?Object.entries(categories).map(([k,label])=>{
+  const halted=c.city&&!c.ready&&!c.items.length
+  const changes=diff?Object.entries(categories).filter(([k])=>!halted||k==='affected').map(([k,label])=>{
    const ids=diff[k as keyof typeof categories]
    return '<details><summary>'+label+' '+ids.length+' 项</summary>'+ids.map(locate).join('')+'</details>'
   }).join(''):''
   const goals=purposes.map(k=>uses[k]+' '+c.placed[k]+'/'+c.spec.counts[k]+' · 缺 '+c.shortfall[k]).join('　')
-  const costs=batches.map((b,i)=>'<p>第 '+(i+1)+' 批　'+b.ids.length+' 项 · 估算 '+num(b.estimated)+' 格 · 试写 '+num(b.writes)+' 次</p>').join('')
+  const costs=batches.map((b,i)=>'<p>第 '+(i+1)+' 批　'+(b.tiles?locate(b.ids[0])+' '+b.tiles.count+' 个区块':b.ids.length+' 项')+' · 估算 '+num(b.estimated)+' 格 · 试写 '+num(b.writes)+' 次</p>').join('')
   const terrain='已读 '+num(survey.chunks)+' 区块　可用 '+num(survey.available)+' 格　水面 '+num(survey.water)+' 格　未知 '+num(survey.unknown)+' 格'
-  const work=construction?'<p>路面挖方 '+num(construction.cut)+' 格 · 填方 '+num(construction.fill)+' 格 · 道路 '+num(construction.roadColumns)+' 列 · 建筑 '+num(construction.footprintColumns)+' 列</p>':''
+  const work=construction?'<p>'+(c.city?'总挖方 ':'路面挖方 ')+num(construction.cut)+' 格 · 填方 '+num(construction.fill)+' 格 · 道路 '+num(construction.roadColumns)+' 列 · 建筑 '+num(construction.footprintColumns)+' 列</p>':''
   const routes=c.alternatives?'<details><summary>路网比较 · '+c.alternatives.length+' 组</summary>'+
    (c.spec.excludedLotIds.length?'<p>按选路时的完整地块比较，选定后再排除指定地块。</p>':'')+
    c.alternatives.map((r,i)=>'<p>第 '+(i+1)+' 组 · '+(r.selected?'已选':r.ready?'备选':'未通过')+' · '+
     (r.connected?'连通':'未连通')+' · 可达 '+r.passed+' · 少建 '+r.missing+' · 挖填 '+num(r.earthwork)+
     ' 格 · 可用地块 '+num(r.usable)+' 格</p>').join('')+'</details>':''
-  body.innerHTML=(diff?'<p>'+esc(compared(c))+'</p>':'')+'<p>'+goals+'</p>'+stats+problems+changes+
-   '<p>'+terrain+'</p>'+work+routes+'<p>'+count+'　共试写 '+num(total)+' 次</p>'+costs+
+  const decisions=c.city?choiceNotes(c.city.scores):[]
+  const environment=c.city?'<details><summary>联合方案比较 · '+c.city.scores.length+' 组</summary>'+
+   c.city.scores.map((s,i)=>'<p>第 '+(s.variant+1)+' 组 · '+(s.selected?'当前方案':s.ready?'备选':'淘汰')+
+    ' · 可达 '+s.passed+' · 少建 '+s.missing+' · 步行绕行 '+num(s.walkDetour)+' 格 · 挖填 '+num(s.earthwork)+
+    ' 格 · 桥 '+s.bridge+' 格 · 隧道 '+s.tunnel+' 格 · 墩 '+s.piers+' 组 · 绿地占用 '+num(s.greenLoss)+' 格</p>'+
+    '<p>'+esc(decisions[i])+'</p>'+s.reasons.map(i=>'<p class="warn">'+esc(i.message)+'</p>').join('')).join('')+'</details>'+
+   '<p>已核实货运 '+c.city.routes.filter(r=>r.mode==='freight'&&r.reachable).length+' 条 · 步行 '+
+   c.city.routes.filter(r=>r.mode==='walk'&&r.reachable).length+' 条 · 保护 '+survey.protected+' 格</p>':routes
+  body.innerHTML=halted?'<p>冲突中止了试算，未生成可提交结果。</p>'+changes+'<p>'+terrain+'</p>':(diff?'<p>'+esc(compared(c))+'</p>':'')+'<p>'+goals+'</p>'+stats+problems+changes+
+   '<p>'+terrain+'</p>'+work+environment+'<p>'+count+'　共试写 '+num(total)+' 次</p>'+costs+
    '<p>试算仅在临时草稿中进行。确认整片后，仍需单独导出或进行施工预检。</p>'
   body.scrollTop=0
   body.onclick=e=>{
    const id=(e.target as Element).closest<HTMLElement>('[data-reference]')?.dataset.reference
    const o=id&&owners.get(id)
    if(o)map.locate(o.kind==='road'?o.points[Math.floor(o.points.length/2)]:center(bounds(o)))
+   else if(id){
+    const lot=c.lots.find(l=>l.id===id)??previous?.lots.find(l=>l.id===id)
+    if(lot)map.locate(lot.entry)
+   }
   }
  }
- return {clear,show}
+ function pending(c:DistrictCandidate,read:()=>DistrictRevision){
+  const owners=new Map(c.items.map(o=>[o.id,o]))
+  const vacant=new Map(c.lots.map((l,i)=>[l.id,'空地 · '+lotLabel(i)]))
+  body.querySelector('[data-estimate]')?.remove()
+  let estimate
+  try{estimate=forecast(c,read())}
+  catch{
+   metrics.textContent='调整待复核 · 请补全参数或完成框选'
+   metrics.title=metrics.textContent
+   return
+  }
+  const {all,outside,locked,routes}=estimate
+  const group=(value:string,ids:string[])=>!ids.length?'':'<details><summary>'+value+' '+ids.length+' 项</summary>'+
+   ids.map(id=>'<button type="button" data-reference="'+esc(id)+'">'+icon('LocateFixed')+
+    esc(owners.get(id)?.name??vacant.get(id)??id)+'</button>').join('')+'</details>'
+  metrics.textContent=all.length?'预计复查 '+all.length+' 项 · 跨界 '+outside.length+' · 涉及锁定 '+locked.length+' · 通路 '+routes:'调整待试算 · 将复核新地块和通路'
+  metrics.title=metrics.textContent
+  metrics.classList.toggle('warn',!!(outside.length||locked.length))
+  const notice=document.createElement('section')
+  notice.dataset.estimate=''
+  notice.innerHTML='<p>按上次依赖估算。跨界或锁定项只复查，实际更改在试算后列出。</p>'+
+   group('跨界依赖',outside)+group('涉及锁定',locked)+group('预计复查',all)+'<p>上次结果</p>'
+  body.prepend(notice)
+  body.scrollTop=0
+ }
+ return {clear,show,pending}
 }

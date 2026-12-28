@@ -1,3 +1,5 @@
+import {revisitSpec} from '../city/revisit'
+import {citySpec,cityEdit} from '../city/spec'
 import {EDGE} from '../design-limits'
 import type {Bounds,Project} from '../model'
 import {resolveStyle} from '../styles/presets'
@@ -65,8 +67,17 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- const a=fields(raw,['area','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
  const area=box(a.area,'规划选区')
+ const revisit=a.revisit
+ if(revisit!==undefined){
+  if(typeof revisit!=='string'||!revisit)throw Error('需指定已确认街区的首个对象编号')
+  const restored=revisitSpec(project,revisit,area)
+  if(a.city===undefined){
+   if(Object.keys(a).some(k=>k!=='revisit'&&k!=='area'))throw Error('先重新勘测已确认街区，再进行局部重算')
+   a={...restored}
+  }
+ }
  const w=area.maxX-area.minX+1,d=area.maxZ-area.minZ+1
  if(w>1024||d>1024||w*d>DISTRICT_LIMIT)throw Error('规划选区每边最多 1024 格，水平面积最多 393216 格，请缩小选区')
  const c=fields(a.counts===undefined?DEFAULT_COUNTS:a.counts,Object.keys(DEFAULT_COUNTS),'建筑目标')
@@ -90,6 +101,8 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  const spacing=n('spacing',0,512,'支路间距')
  if(spacing&&spacing<24)throw Error('支路间距至少 24 格。填写 0 可仅生成主干路')
  return {
+  ...(revisit?{revisit}:{}),
+  ...(a.city===undefined?{}:{city:citySpec(project,area,a.city)}),
   area,connections,counts,seed:n('seed',0,2147483647,'随机种子'),mainWidth,branchWidth,spacing,
   sidewalk:n('sidewalk',1,6,'人行道宽度'),maxSlope:n('maxSlope',2,32,'每升降一格的水平距离'),
   setback:n('setback',1,14,'退距'),gap:n('gap',1,32,'楼距'),waterBuffer:n('waterBuffer',0,32,'水岸退避距离'),
@@ -104,7 +117,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  * water setbacks, existing objects or protections. */
 export function districtRevision(project:Project,previous:DistrictCandidate,raw:unknown){
  const base=districtSpec(project,previous.spec)
- const input=fields(raw,['area','uses','lockLotIds','lockAreas','removeRoadIds','rebuildAffected','counts','gap','seed','excludedLotIds','styles'],'局部重算参数')
+ const input=fields(raw,['area','uses','lockLotIds','lockAreas','removeRoadIds','rebuildAffected','counts','gap','seed','excludedLotIds','styles','city'],'局部重算参数')
  if(input.rebuildAffected!==undefined&&typeof input.rebuildAffected!=='boolean')throw Error('请明确是否允许重排受影响的建筑')
  if(!Object.keys(input).length)throw Error('请指定重算区域、用途或要调整的参数')
  function inside(raw:unknown){
@@ -125,7 +138,9 @@ export function districtRevision(project:Project,previous:DistrictCandidate,raw:
  if(!selected.length||selected.length!==requested.length)throw Error('重算用途为空、重复或无效')
  const counts=input.counts===undefined?{}:fields(input.counts,selected,'局部数量')
  const palettes=input.styles===undefined?{}:styles(project,fields(input.styles,selected,'局部风格'))
+ const joint=input.city===undefined?undefined:cityEdit(project,previous,input.city)
  const edit:DistrictRevision={
+  ...(joint?{city:joint.edit}:{}),
   uses:selected,
   ...(input.area===undefined?{}:{area:inside(input.area)}),
   lockLotIds:known(input.lockLotIds??previous.lockLotIds,'锁定地块',previous.lots),
@@ -141,7 +156,7 @@ export function districtRevision(project:Project,previous:DistrictCandidate,raw:
  // Styles belong to the edited lots only. Keep the original presets for
  // other plots of the same use and future changes outside this area.
  const spec=districtSpec(project,{
-  ...base,counts:{...base.counts,...counts},gap:edit.gap??base.gap,seed:edit.seed??base.seed,
+  ...base,...(joint?{city:joint.updated}:{}),counts:{...base.counts,...counts},gap:edit.gap??base.gap,seed:edit.seed??base.seed,
   excludedLotIds:edit.excludedLotIds??base.excludedLotIds
  })
  if(input.counts!==undefined)edit.counts=Object.fromEntries(Object.keys(counts).map(k=>[k,spec.counts[k as Use]]))

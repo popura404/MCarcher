@@ -1,13 +1,13 @@
 import {roadPath,type Point} from '../../engine/model.ts'
-import {normals} from '../district-walk'
 import type {Building} from '../model'
 import {carries,xyz} from './graph-access'
 import {buildingAccess,nearDoor,waypoint,type Landing} from './graph-entry'
-import {fault,suitable,type RouteSite} from './graph-site'
+import {fault,suitable,type Paving,type RouteSite} from './graph-site'
 import {drive,finishDirection,sameLayer,sidewalk,turn,type Step} from './graph-movement'
 import type {Issue,RouteReport,RouteRequest} from './types'
 
 type State=Step&{parent?:State,start?:Landing}
+const limit=640000
 function success(request:RouteRequest,state:State,last:Landing):RouteReport{
  const path:Point[]=[],roads:string[]=[]
  let first=state
@@ -20,6 +20,59 @@ function success(request:RouteRequest,state:State,last:Landing):RouteReport{
  return {id:request.id,mode:request.mode,reachable:true,roads:roads.reverse(),path:full,length:full.length-1,issues:[]}
 }
 const dist=(a:Point,b:Point)=>Math.abs(a.x-b.x)+Math.abs(a.z-b.z)+Math.abs(a.y-b.y)
+
+// Many doors share the same promenade destination. A walking state has
+// no turn history, so the shortest distance to that cell can be reused.
+// Keep the cache private to one immutable, merged road snapshot.
+type WalkField={distance:Uint32Array,frontier:Paving[]}
+const walks=new WeakMap<RouteSite,{goal:number,field?:WalkField}>()
+function sharedWalk(site:RouteSite,starts:Landing[],goal:Paving){
+ // The original search's visit budget must never be bypassed.
+ if(site.cells.length>limit)return
+ const saved=walks.get(site)
+ if(saved?.goal!==goal.index){
+  if(!saved?.field)walks.set(site,{goal:goal.index})
+  return
+ }
+ function edge(a:Paving,b:Paving){
+  if(!sidewalk(site,a,b))return false
+  if(a.y===b.y)return true
+  const low=a.y<b.y?a:b
+  return !site.clear(low.x,low.y+3,low.z,low.roadId)
+ }
+ if(!saved.field){
+  saved.field={distance:new Uint32Array(site.cells.length),frontier:[goal]}
+  saved.field.distance[goal.index]=1
+ }
+ // Forward BFS breaks equal-length ties by starting order, then the
+ // first eligible neighbour in raster order at every subsequent step.
+ // Walking down the exact distances in that order reproduces its path.
+ const field=saved.field,d=field.distance
+ let first:Landing|undefined
+ // Grow by complete levels so all equally short approaches are known.
+ // A nearby second trip need not materialize the rest of the district.
+ while(!first){
+  for(const t of starts)if(d[t.cell.index]&&(!first||d[t.cell.index]<d[first.cell.index]))first=t
+  if(first)break
+  if(!field.frontier.length)return // Forward search owns all diagnostics.
+  const next:Paving[]=[]
+  for(const to of field.frontier)for(const from of site.neighbours(to)){
+   if(d[from.index]||!suitable(from,'walk')||!edge(from,to)||site.verify(from,'walk'))continue
+   d[from.index]=d[to.index]+1
+   next.push(from)
+  }
+  field.frontier=next
+ }
+ let state:State={start:first,cell:first.cell,roadId:first.roadId,dir:0}
+ while(state.cell!==goal){
+  const c=state.cell
+  const cell=site.neighbours(c).find(n=>d[n.index]===d[c.index]-1&&edge(c,n))
+  if(!cell)return
+  state={cell,roadId:cell.roadId,dir:0,parent:state}
+ }
+ return state
+}
+
 export function search(site:RouteSite,request:RouteRequest):RouteReport{
  const {id,mode,from,to,fromRoad,toRoad,building}=request
  const walk=mode==='walk'
@@ -37,8 +90,13 @@ export function search(site:RouteSite,request:RouteRequest):RouteReport{
  if(starts.issue)return fail(starts.issue)
  const ends=b&&finish?buildingAccess(site,b,mode,toRoad):waypoint(site,to,mode,toRoad)
  if(ends.issue)return fail(ends.issue)
+ if(walk&&ends.choices.length===1){
+  const state=sharedWalk(site,starts.choices,ends.choices[0].cell)
+  if(state)return success(request,state,ends.choices[0])
+ }
  const goals=new Map(ends.choices.map(t=>[t.cell.index,t]))
  const queue:State[]=[],seen=new Set<string|number>()
+ const visited=site.cells.length<=limit?new Uint8Array(site.cells.length*(walk?1:3)):undefined
  let reason:Issue|undefined,score=Infinity,priority=Infinity,boundary:Issue|undefined
  const area=site.grid.area
  const target=ends.choices[0].cell
@@ -48,14 +106,23 @@ export function search(site:RouteSite,request:RouteRequest):RouteReport{
   if(rank<priority||rank===priority&&d<score){reason=i;score=d;priority=rank}
  }
  function push(s:State){
-  const key=walk?s.cell.index:s.cell.index+':'+s.roadId+':'+s.dir+':'+(s.origin?.index??-1)
-  if(seen.has(key))return
-  seen.add(key);queue.push(s)
+  // The ordinary lane state is completely determined by its cell and
+  // direction. At a junction retain the incoming road and approach.
+  const key=walk?s.cell.index:!s.origin&&s.roadId===s.cell.roadId?s.cell.index*3+s.dir+1:
+   s.cell.index+':'+s.roadId+':'+s.dir+':'+(s.origin?.index??-1)
+  if(visited&&typeof key==='number'){
+   if(visited[key])return
+   visited[key]=1
+  }else{
+   if(seen.has(key))return
+   seen.add(key)
+  }
+  queue.push(s)
  }
  for(const t of starts.choices)push({cell:t.cell,roadId:t.roadId,dir:0,start:t,origin:t.cell.zone?t.cell:undefined})
  for(let head=0;head<queue.length;head++){
   const state=queue[head],c=state.cell,goal=goals.get(c.index)
-  if(head>=640000)return fail(fault('ROUTE_LIMIT','路线检查已达搜索上限，请拆分长路线',c,c.roadId))
+  if(head>=limit)return fail(fault('ROUTE_LIMIT','路线检查已达搜索上限，请拆分长路线',c,c.roadId))
   if(goal&&!walk&&!finishDirection(site,state,goal.roadId)){
    reject(fault('ROAD_DIRECTION','路口内的接点不能逆向通行',c,goal.roadId),1)
   }else if(goal){
@@ -74,10 +141,8 @@ export function search(site:RouteSite,request:RouteRequest):RouteReport{
       c.z===area.minZ&&b.minZ<c.z||c.z===area.maxZ&&b.maxZ>c.z)
     boundary=fault('ROUTE_BOUNDS','道路延伸到复核范围外，请扩大选区后重新检查',c,c.roadId)
   }
-  for(const [dx,dz] of normals)for(const dy of [0,-1,1]){
-   const x=c.x+dx,y=c.y+dy,z=c.z+dz
-   const next=site.at.get(x+','+y+','+z)
-   if(!next||walk&&seen.has(next.index))continue
+  for(const next of site.neighbours(c)){
+   if(walk&&(visited?visited[next.index]:seen.has(next.index)))continue
    if(!suitable(next,mode)){
     if(walk&&['lane','cycle','median'].includes(next.kind)&&!next.crossing&&sameLayer(site,c,next)){
      const node=next.zone
@@ -96,8 +161,8 @@ export function search(site:RouteSite,request:RouteRequest):RouteReport{
     if(!next.lamp)reject(obstruction,next.crossing?0:obstruction.code==='CLEARANCE'?3:2)
     continue
    }
-   if(dy){
-    const low=dy===1?c:next
+   if(c.y!==next.y){
+    const low=c.y<next.y?c:next
     const high=site.clear(low.x,low.y+(mode==='freight'?4:3),low.z,low.roadId)
     if(high){reject(high,2);continue}
    }

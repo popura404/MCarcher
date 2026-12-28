@@ -1,5 +1,6 @@
 import {FLOOR_HEIGHT,makeBuilding} from '../../engine/index.ts'
 import type {SamplingContext} from '../agent-sample'
+import {cityIdentifiers} from '../city/identifiers'
 import {districtEntries} from '../district-audit'
 import {frontagePose} from '../frontage'
 import {bounds,touches,type Building} from '../model'
@@ -100,7 +101,10 @@ async function allocate(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,netw
   {...await cutLots(ctx,spec,network,grid,pause),buildings:[] as Building[],retainedLotIds:undefined,repaintLotIds:undefined}
  onProgress?.(step,2,2)
  check()
- const occupied=new Set([...objects.map(o=>o.id),...network.roads.map(s=>s.id),...buildings.map(b=>b.id)])
+ const city=spec.city?cityIdentifiers(project,spec.revisit):undefined
+ const occupied=city?.taken??new Set(objects.map(o=>o.id))
+ for(const s of network.roads)occupied.add(s.id)
+ for(const o of buildings)occupied.add(o.id)
  const names=new Set(buildings.map(b=>b.name))
  const index=new SceneIndex(buildings.slice())
  const defaults=revision?.previous.layoutDefaults??revision?.previous.spec??spec
@@ -153,7 +157,7 @@ async function allocate(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,netw
    // use. Keep the reviewed buildings and count them toward the global cap.
    if(!shortfall[use]||buildings.length>=MAX_DISTRICT_BUILDINGS)break
    const {lot}=p,prefix='urban-'+lot.id
-   let id=prefix
+   let id=city?.available(prefix,1,use==='residential')??prefix
    for(let n=1;occupied.has(id);n++)id=prefix+'-'+n
    const match=fit(p,use,id,seed,spec.setback,b=>clear(b,gap))
    if(!match)continue

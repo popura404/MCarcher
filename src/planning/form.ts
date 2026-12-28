@@ -49,7 +49,7 @@ export function planFields(area:Bounds,choices:string){
  </div>${preserveFields}`
 }
 export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof planningMap>,invalidate:()=>void,
- palette:ReturnType<typeof planChoices>,hasArea:boolean){
+ palette:ReturnType<typeof planChoices>,hasArea:boolean,city:ReturnType<typeof import('./city-form').cityForm>){
  const preserve=preservation(vp.project,map,invalidate)
  palette.init()
  const confirm=$('planUseBounds')
@@ -101,6 +101,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
   $('planHeightHint').hidden=b.maxY-b.minY>=12
   options.length=0
   const local=map.bounds(b)
+  city.bounds(b)
   preserve.refresh(b,local)
   scan:for(const o of local)if(o.kind==='road'&&!o.locked&&(!o.network||o.network.vehicles&&o.network.grade!=='L1'&&!o.network.connector)){
    for(const p of o.points)if(hit(b,p.x,p.z)&&p.y>=b.minY&&p.y<=b.maxY){
@@ -168,7 +169,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    return districtSpec(vp.project,{
     area:readBox(),connections,counts:{warehouse:num('warehouse'),residential:num('residential'),shop:num('shop')},
     ...Object.fromEntries(Object.keys(DISTRICT_DEFAULTS).map(k=>[k,num(k)])),
-    ...palette.read(),...preserve.read(),excludedLotIds
+    ...palette.read(),...preserve.read(),excludedLotIds,city:city.read()
    })
  }
  return {
@@ -188,6 +189,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    manual=true
    points.splice(0,points.length,...spec.connections.map(p=>({...p})))
    refresh(spec.area)
+   city.write(spec.city)
    preserve.write(spec.noBuild,spec.keepIds)
   }
  }

@@ -8,6 +8,14 @@ const inside=(b:Bounds,r:Bounds)=>b.minX>=r.minX&&b.maxX<=r.maxX&&b.minZ>=r.minZ
 const overlaps=(b:Bounds,r:Bounds)=>b.maxX>=r.minX&&b.minX<=r.maxX&&b.maxZ>=r.minZ&&b.minZ<=r.maxZ
 const rowKey=(id:string,front:string,y:number,line:number)=>[id,front,y,line].join(',')
 
+/** A street removal may need vacant parcels of an otherwise unchanged
+ * use. That does not authorize moving its other occupied lots. */
+export function changedUses(base:DistrictSpec,spec:DistrictSpec,selected:Use[]){
+ const refit=base.gap!==spec.gap||base.seed!==spec.seed||
+  base.excludedLotIds.length!==spec.excludedLotIds.length||base.excludedLotIds.some((id,i)=>id!==spec.excludedLotIds[i])
+ return selected.filter(k=>refit||base.counts[k]!==spec.counts[k])
+}
+
 // Use the approved curb and footprint as the coordinate frame. Re-cutting
 // the entire street at a different gap would move neighbouring locked lots.
 function inspect(lot:DistrictLot,grid:FrontageGrid,rows:Map<string,Row[]>,setback:number):Parcel|string{
@@ -98,27 +106,50 @@ export async function reuseLots(spec:DistrictSpec,network:RoadNetwork,grid:Front
  const main=new Set(network.roads.filter(o=>o.role==='main').map(o=>o.id))
  const objects=new Map(previous.items.map(o=>[o.id,o]))
  const removed=new Set(edit.removeRoadIds),excluded=new Set(spec.excludedLotIds)
+ const rehouse=!!spec.city&&edit.rebuildAffected&&removed.size>0
+ const refit=rehouse?changedUses(previous.spec,spec,uses):uses
  const lots=structuredClone(previous.lots),parcels:Parcel[]=[],issues:PlanIssue[]=[]
  const buildings:Building[]=[],retainedLotIds:string[]=[],repaintLotIds:string[]=[]
+ function block(lot:DistrictLot,reason:string){
+  lot.status='blocked';lot.reason=reason
+  issues.push({level:'warning',code:'LOT_UNAVAILABLE',point:lot.entry,id:lot.id,message:'此处留空，'+reason})
+ }
+ // A revised river can shorten a street without changing its ID. Reuse
+ // the same terrain and full curb inspection as a newly allocated parcel,
+ // even when the user has not requested any more buildings.
+ function checkVacancy(lot:DistrictLot){
+  if(!spec.city||lot.status==='blocked')return
+  const p=inspect(lot,grid,rows,spec.setback)
+  if(typeof p==='string')return block(lot,p)
+  const door=p.row.alongX?lot.sidewalk.x:lot.sidewalk.z
+  if(!p.doors.has(door))Object.assign(lot,approach(p.row,p.start,lot.width,spec.setback,p.doors))
+ }
  for(const [i,lot] of lots.entries()){
   if(!(i%16))await pause()
   const {id,bounds,buildingId,use}=lot
   const fixed=locked.has(id)||edit.lockAreas?.some(b=>overlaps(bounds,b))||
    edit.area&&!inside(bounds,edit.area)||lot.status==='blocked'
-  if(removed.has(lot.roadId)){
-   if(buildingId)throw Error('移除道路会影响地块 '+id+' 的建筑入口，请先复核道路依赖')
+  const lost=removed.has(lot.roadId)
+  if(lost&&buildingId&&!rehouse)throw Error('移除道路会影响地块 '+id+' 的建筑入口，请先复核道路依赖')
+  if(lost&&buildingId&&(fixed||!use||!uses.includes(use))){
+   // Still count the retained occupant, even in this rejected trial.
+   issues.push({level:'error',code:'ROAD_DEPENDENCY',point:lot.entry,id:buildingId,
+    message:'移除临街道路会影响受锁定、范围或用途限制的建筑 '+(objects.get(buildingId)?.name??buildingId),
+    suggestion:'请保留道路，或先解锁并将该用途及完整地块纳入重算范围'})
+  }else if(lost){
+   if(buildingId)clearAssignment(lot)
    lot.status='blocked'
    lot.reason='临街道路已移除，暂不可建'
    continue
   }
   const keep=fixed||lot.status==='excluded'&&excluded.has(id)
-  const eligible=use?uses.includes(use):uses.some(k=>inZone(bounds,spec.area,spec.zoning?.[k]))
+  const eligible=use?refit.includes(use):uses.some(k=>inZone(bounds,spec.area,spec.zoning?.[k]))
   const repaint=!keep&&(eligible||!use||edit.styles?.[use])&&
    configure(lot,previous.spec,spec,edit,uses)
   if(keep||!eligible){
    if(repaint)repaintLotIds.push(id)
    else retainedLotIds.push(id)
-   if(lot.status!=='built')continue
+   if(lot.status!=='built'){checkVacancy(lot);continue}
    const saved=buildingId&&objects.get(previous.ids[buildingId])
    if(!buildingId||!saved||saved.kind!=='building'||saved.style!==use)
     throw Error('原方案缺少地块 '+id+' 的建筑记录，请重新规划')
@@ -131,13 +162,9 @@ export async function reuseLots(spec:DistrictSpec,network:RoadNetwork,grid:Front
    continue
   }
   clearAssignment(lot)
-  if(excluded.has(id)){lot.status='excluded';lot.reason='已排除，保留为空地';continue}
+  if(excluded.has(id)){lot.status='excluded';lot.reason='已排除，保留为空地';checkVacancy(lot);continue}
   const p=inspect(lot,grid,rows,spec.setback)
-  if(typeof p==='string'){
-   lot.status='blocked';lot.reason=p
-   issues.push({level:'warning',code:'LOT_UNAVAILABLE',point:lot.entry,id,message:'此处留空，'+p})
-   continue
-  }
+  if(typeof p==='string'){block(lot,p);continue}
   Object.assign(lot,approach(p.row,p.start,lot.width,spec.setback,p.doors))
   parcels.push(p)
  }

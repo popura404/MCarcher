@@ -1,4 +1,5 @@
 import type {SamplingContext} from '../agent-sample'
+import {computeCity} from '../city/plan'
 import {checkAccess} from './access'
 import {chooseAlignment} from './alternatives'
 import {districtObjects,inspectConstruction} from './construction'
@@ -14,6 +15,11 @@ import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions,RoadNet
 
 export async function planDistrict(source:SamplingContext,raw:unknown,options:PlanOptions={}):Promise<DistrictCandidate>{
  const spec=districtSpec(source.project,raw)
+ if(spec.revisit){
+  const original=districtSpec(source.project,{area:spec.area,revisit:spec.revisit})
+  if(JSON.stringify(spec)!==JSON.stringify(original))throw Error('先重新勘测已确认街区，再局部重算参数')
+ }
+ if(spec.city)return computeCity(source,{...spec,city:spec.city},options)
  return compute(source,spec,options)
 }
 
@@ -21,6 +27,7 @@ export async function replanDistrict(source:SamplingContext,previous:DistrictCan
  options.signal?.throwIfAborted()
  assertPrevious(source.project,previous)
  const {edit,spec}=districtRevision(source.project,previous,raw)
+ if(spec.city)return computeCity(source,{...spec,city:spec.city},options,{previous,edit})
  return compute(source,spec,options,{previous,edit})
 }
 

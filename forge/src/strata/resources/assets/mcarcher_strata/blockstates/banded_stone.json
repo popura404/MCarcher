@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "axis=x": {"model":"mcarcher_strata:block/banded_stone_horizontal","x":90,"y":90},
+    "axis=y": {"model":"mcarcher_strata:block/banded_stone"},
+    "axis=z": {"model":"mcarcher_strata:block/banded_stone_horizontal","x":90}
+  }
+}

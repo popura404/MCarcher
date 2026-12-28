@@ -1,0 +1,109 @@
+'use strict'
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const {requiredCommands,checkCommands,checkCity,testCounts,strataReadback,packetChunks}=require('../tools/release-evidence.cjs')
+
+const proofs=['city','scale','strata','strata-source','bundle'].map(k=>
+ require('../docs/verification/v0.9-'+k+'-forge.json'))
+const bundle=proofs.at(-1)
+
+test('发布核验保留 v0.6 至 v0.8 的历史命令，v0.9 明确增加联合规划桌面和 Forge 验证',()=>{
+ for(const [version,total] of [['0.6.0',20],['0.7.0',25],['0.8.0',26]]){
+  const prior=require('../docs/verification/v'+version+'.json')
+  const commands=[...prior.core,...prior.desktop,...prior.scenes,...prior.forge]
+  assert.equal(requiredCommands(version).length,total)
+  checkCommands(version,commands)
+  if(version==='0.8.0')assert.throws(()=>checkCommands('0.9.0',commands),/Missing qa-city-planning/)
+ }
+ const script=fs.readFileSync(require.resolve('../tools/verify-release.ps1'),'utf8')
+ const scenes=script.match(/\$Scenes = @\(([^)]*)\)/)[1].split(',').map(s=>'qa-'+s.trim().replaceAll("'",''))
+ assert.deepEqual(scenes,requiredCommands('0.9.0').filter(s=>s.startsWith('qa-')))
+ assert.equal(requiredCommands('0.9.0').length,28)
+ assert.match(script,/\$env:MAP_STUDIO_WORLD_LIMIT_TEST = '1'\s+Invoke-ReleaseCheck test /)
+ assert.match(script,/Invoke-ReleaseCheck forge-city \.\\gradlew\.bat \(\$flags \+ 'verifyCity'\)/)
+})
+
+test('本地可缺少可选资源，正式归档要求零跳过，主测试中必须真的通过 8,192 区块专项',()=>{
+ const title='500,000 edits across exactly 8,192 chunks, verified block-by-block'
+ const summary=(skips=0)=>['tests '+(2+skips),'pass 2','fail 0','cancelled 0','skipped '+skips,'todo 0']
+  .map(row=>'ℹ '+row+'\r\n').join('')
+ const options={strict:true}
+ const ok='✔ '+title+' (4876.2ms)\r\n'
+ assert.equal(testCounts(ok+summary(1),'test').skipped,1)
+ for(const name of ['test','smoke','desktop-test'])
+  assert.throws(()=>testCounts(ok+summary(1),name,options),/skipped/)
+ for(const head of ['',ok+ok,'ℹ '+title+'\n','not ok 2 - '+title+'\n','ok 1 - '+title+' # SKIP\n'])
+  assert.throws(()=>testCounts(head+summary(),'test',options),/8,192/)
+ assert.equal(testCounts(ok+summary(),'test',options).pass,2)
+ assert.equal(testCounts('ok 1 - '+title+'\n'+summary().replaceAll('ℹ','#'),'test',options).pass,2)
+ assert.equal(testCounts(summary(),'desktop-test',options).skipped,0)
+ assert.throws(()=>testCounts(ok+summary()+summary(1),'test',options))
+})
+
+test('C7 地层独立读回与游戏内逐轴数量一致，拒绝缺失、重复、换轴及采样点漂移',()=>{
+ const line='ℹ 纹层岩 Y、Z、X 三个轴向各 314897、317082、319234 格，后续挖填覆盖 31827 格\r\n'
+ assert.deepEqual(strataReadback(line),{y:314897,z:317082,x:319234,replaced:31827})
+ for(const log of ['',line+line,line.replace('314897、317082','317082、314897'),line.replace('31827','31828')])
+  assert.throws(()=>strataReadback(log))
+ for(const change of [
+  p=>{p[1].phases[0].game.modded['mcarcher_strata:banded_stone[axis=x]']=1},
+  p=>{
+   const states=p[1].phases[0].game.modded
+   states['mcarcher_strata:banded_stone[axis=y]']++
+   states['mcarcher_strata:banded_stone[axis=z]']--
+  },
+  p=>{p[2].registry.version='0.0.0'},
+  p=>{p[3].fixture.spawn.x++},
+  p=>{p[4].fixture.city.geology.order.reverse()},
+  p=>{p[4].fixture.city.geology.modded--}
+ ]){
+  const copy=structuredClone(proofs)
+  change(copy)
+  assert.throws(()=>checkCity(copy))
+ }
+})
+
+test('按方块与群系各自坐标复算每包区块数，同一区块不得跨包',()=>{
+ const seen=new Set()
+ const first={changes:[[-16,64,15],[-1,63,0]],biomeChanges:[[-4,16,3],[-5,16,3]]}
+ const part={count:4,biomeCount:2,chunks:2}
+ packetChunks(first,part,seen)
+ assert.deepEqual(seen,new Set(['-1,0','-2,0']))
+ const next={changes:[[-17,30,1]]}
+ assert.throws(()=>packetChunks(next,{count:1,biomeCount:0,chunks:1},seen),/Split chunk/)
+ for(const bad of [{chunks:1},{biomeCount:1},{count:3}])
+  assert.throws(()=>packetChunks(first,{...part,...bad},new Set()))
+})
+
+test('发布核验要求五份实测、三次关联世界读回和当前交付 ZIP，不能重复使用其他报告',()=>{
+ const result=checkCity(proofs)
+ assert.equal(Object.keys(result).length,5)
+ assert.equal(Object.values(result).reduce((n,r)=>n+r.phases.length,0),7)
+ assert.equal(result.scale.blocks,140378112)
+ assert.throws(()=>checkCity(proofs.slice(1)))
+ assert.throws(()=>checkCity([...proofs.slice(1),bundle]))
+ assert.throws(()=>checkCity([{...proofs[0],archiveSHA256:'0'.repeat(64)},...proofs.slice(1)]))
+})
+
+test('发布核验拒绝只读阶段写入、缺少确认、漏验重载、错误回退次序或残留群系',()=>{
+ const mutations=[
+  p=>{p.phases[0].postSave.changedBlocks=1},
+  p=>{p.phases[1].game.commands[1]=p.phases[1].game.commands[1].replace(' confirm','')},
+  p=>{p.phases[2].game.cityReadback.mismatches=1},
+  p=>{p.phases[2].game.commands.reverse()},
+  p=>{p.phases[2].postSave.changedBiomes=1},
+  p=>{p.phases[2].history.unavailable=1},
+  p=>{p.phases[0].history.chunks=1},
+  p=>{p.fixture.bundle['mcarcher-001'].chunks=1},
+  p=>{p.phases[1].checkpoint['mcarcher-002'][0]=999999},
+  p=>{p.phases[2].checkpoint['mcarcher-001'].splice(1,1)},
+  p=>{p.phases[2].checkpoint['mcarcher-002'][1]++},
+  p=>{p.phases[1].checkpoint['mcarcher-001'].pop()}
+ ]
+ for(const change of mutations){
+  const copy=structuredClone(bundle)
+  change(copy)
+  assert.throws(()=>checkCity([...proofs.slice(0,-1),copy]))
+ }
+})

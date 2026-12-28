@@ -1,4 +1,5 @@
 import {cleanName} from '../design-limits'
+import {cityPrompt} from '../city/intent-params'
 import {bounds,center,hit,touches,type Bounds,type Item,type Point,type Project} from '../model'
 import {nearestJoin} from '../network'
 import {listStyles} from '../styles/presets'
@@ -34,7 +35,7 @@ function approach(o:Street,spec:DistrictSpec){
 
 /** Prefer a pair of incoming ground streets on opposite boundaries.
  * Internal streets which terminate on the same corner are not extra pins. */
-function incoming(roads:Street[],spec:DistrictSpec){
+function incoming(roads:Street[],spec:DistrictSpec,joint=!!spec.city){
  const a=spec.area
  const candidates=roads.flatMap(o=>{
   const p=approach(o,spec)
@@ -51,6 +52,13 @@ function incoming(roads:Street[],spec:DistrictSpec){
   const l=best(x?'west':'north'),r=best(x?'east':'south')
   if(l&&r&&!same(l,r))return [l,r]
  }
+ // New waterfronts often take one northern collector across the river
+ // and one freight road from the west. Both are real incoming endpoints.
+ if(joint&&candidates.length===2&&candidates[0].side!==candidates[1].side){
+  const pair=candidates.sort((a,b)=>Number(b.side==='north')-Number(a.side==='north')).map(c=>c.p)
+  if(!same(pair[0],pair[1]))return pair
+ }
+ if(joint&&candidates.length===1)return [candidates[0].p]
  return []
 }
 
@@ -59,7 +67,8 @@ export function intentSite(project:Project,prompt:string,base?:Partial<DistrictS
  if(prompt.length>4096||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(prompt))throw Error('规划要求请使用不超过 4096 个字符的文本')
  if(privateText.test(prompt))throw Error('请移除规划要求中的本地路径、链接或密钥')
  if(!base?.area&&!previous?.spec.area)throw Error('请先框选规划范围或在表单中指定边界')
- const spec=districtSpec(project,base?.area?base:previous?.spec)
+ const supplied=base?.area?base:previous?.spec
+ const spec=districtSpec(project,supplied)
  const {area,counts,seed,gap,mainWidth,branchWidth,sidewalk,spacing,setback,maxSlope,waterBuffer}=spec
  const objects=project.objects.filter(o=>!o.hidden&&touches(bounds(o),area))
  const locked=new Set(spec.keepIds)
@@ -76,7 +85,8 @@ export function intentSite(project:Project,prompt:string,base?:Partial<DistrictS
  const applied=Object.values(spec.styles??{})
  const selected=(o:{id:string,name:string})=>refersTo(o)||applied.some(ref=>ref.id===o.id)
  const choices=styles.filter(s=>publicId(s.id)).sort((a,b)=>Number(selected(b))-Number(selected(a))).slice(0,32)
- const suggestion=incoming(roads,spec)
+ const joint=!!spec.city||cityPrompt(prompt.normalize('NFKC').replace(/\s+/g,'')).active
+ const suggestion=incoming(roads,spec,joint)
  const wet=objects.some(o=>o.kind==='terrain'&&(o.nature?
   o.nature.chunks.some(t=>t.palette.some(s=>/^minecraft:water(\[|$)/.test(s))):o.water&&o.min<o.sea))
  const mid=center(area)
@@ -85,6 +95,10 @@ export function intentSite(project:Project,prompt:string,base?:Partial<DistrictS
    protected:project.zones.filter(b=>touches(b,area)).length+spec.noBuild.length,
    water:wet?'设计水面':project.world?'需本地勘测':'未见水面'},
   parameters:{counts,seed,gap,mainWidth,branchWidth,sidewalk,spacing,setback,maxSlope,waterBuffer},
+  ...(spec.city?{city:{water:spec.city.water,minWidth:spec.city.minWidth,maxWidth:spec.city.maxWidth,
+   waterY:spec.city.waterY,depth:spec.city.depth,hills:spec.city.hills,bank:spec.city.bank,trees:spec.city.trees,
+   beach:spec.city.beach,biomes:spec.city.biomes,boulevard:spec.city.boulevard,street:spec.city.street,
+   walk:spec.city.walk,required:spec.city.required}}:{}),
   existing:visible.map(o=>{
    const p=center(bounds(o))
    return {id:o.id,name:label(o.name),kind:o.kind==='building'?o.style:o.kind,
@@ -98,7 +112,7 @@ export function intentSite(project:Project,prompt:string,base?:Partial<DistrictS
   ...(previous?{previous:{counts:{warehouse:previous.placed.warehouse,residential:previous.placed.residential,shop:previous.placed.shop},
    gap:previous.spec.gap,seed:previous.spec.seed}}:{})
  }
- return {project,prompt:prompt.trim(),spec,previous,context,objects,roads,styles,wet}
+ return {project,prompt:prompt.trim(),spec,previous,context,objects,roads,styles,wet,supplied}
 }
 export type Site=ReturnType<typeof intentSite>
 
@@ -128,7 +142,9 @@ export function contacts(site:Site,spec:DistrictSpec,roadIds:string[]){
   else if(!duplicate.roadId&&q.roadId)duplicate.roadId=q.roadId
  }
  if(!auto)for(const p of spec.connections)add(p)
- for(const id of roadIds){
+ const incomingIds=spec.city&&auto?incoming(roads,spec).map(q=>q.roadId!):[]
+ const selected=incomingIds.length===roadIds.length&&incomingIds.every(id=>roadIds.includes(id))?incomingIds:roadIds
+ for(const id of selected){
   if(out.some(p=>p.roadId===id))continue
   const road=roads.find(o=>o.id===id)
   if(!road)throw Error('要求接入的道路不在选区内，或已锁定、保留，请核对道路')

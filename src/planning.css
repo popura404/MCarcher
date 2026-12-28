@@ -156,3 +156,39 @@ dialog:has(#planning) .heading{padding:12px 17px}
  #planReview .planKey span:before{margin-right:4px}
  #planning .planActions:has(#planStop:not([hidden])) #planNote{display:none}
 }
+
+/* Shared form for initial planning and local revisions. */
+#savedPlan select{width:100%;margin-top:6px}
+#savedPlan .planRow button{margin-left:auto;height:26px}
+#cityControls select,#cityControls input[type=text]{min-width:0;max-width:100%}
+#cityControls [data-field="city.water"]{margin-left:auto;width:55%}
+#cityControls .planRow{margin-bottom:7px}
+#cityControls .planRow b{white-space:nowrap}
+#cityControls .planRow button{margin-left:auto;color:var(--a);height:26px;padding:0 4px;font-size:12px}
+#citySettings .pair{margin-top:8px}
+#cityChannel .planRow,#cityChange{margin-top:11px}
+#citySettings :is(#riverPoint,#cityObject){width:100%}
+#citySettings #citySource{overflow-wrap:anywhere}
+.cityFlags{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 5px;margin:13px 0}
+.cityFlags label,#cityLayers label{display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer}
+#cityBiome summary{color:var(--a);cursor:pointer}
+#cityBiome input{flex:1;font-size:12px}
+#citySettings details .field,#cityGrade .field{margin-top:8px}
+#cityGrade select{flex:1}
+#cityLayers{display:flex;align-items:center;gap:11px;background:#202a35;padding:5px 16px;font-size:12px}
+#cityLayers select{width:99px;height:26px;padding-left:6px}
+#cityLayers label:has(:disabled){opacity:.5}
+#cityLayers #mapReading{flex:1;min-width:0;white-space:nowrap;color:#b9cddc}
+#planningMap [data-handle]{cursor:move}
+#planning.joint #planStages{flex:1;min-width:0;display:grid;grid-template-columns:repeat(7,1fr)}
+#planning.joint #planStages button{padding:0}
+#planning.joint #planKey{display:none}
+#planning.joint :is(.pair:has([data-field=mainWidth]),.field:has([data-field=sidewalk])){display:none}
+#planning.joint .pair:has([data-field=spacing]){grid-template-columns:1fr}
+@media(max-width:1160px){
+ #planning.joint .planActions{gap:4px}
+ #cityLayers{padding-inline:9px;gap:8px}
+ #cityLayers select{width:88px}
+ #planning.joint #planStages button{font-size:12px}
+ #planning.joint .planActions #planNote{display:none}
+}

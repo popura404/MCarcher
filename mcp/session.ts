@@ -18,6 +18,7 @@ import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
 import {TerrainReviews} from './terrain'
 import {NetworkReviews} from './network'
+import {proposedItems,savedCities} from '../src/city/revisit'
 import {DistrictReviews} from './district'
 import {changePreset,stylePage,StyleReviews} from './styles'
 
@@ -83,7 +84,7 @@ export async function createSession(opts:Options){
  function status(){
   const info=world?.info
   return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,format:projectFormat(project.objects,project.patches),
-   chunkEdits:opts.chunkEdits??'copy',
+   cityPlans:savedCities(project),chunkEdits:opts.chunkEdits??'copy',
    ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
    pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
    world:info?{name:cleanName(info.name),dimension:info.dimension,spawn:info.spawn,dataVersion:info.dataVersion,
@@ -369,7 +370,7 @@ export async function createSession(opts:Options){
     const district=districtId===undefined?undefined:districts.get(districtId)
     const plan=planId===undefined?undefined:plans.get(planId)
     if(planId!==undefined&&!plan)throw Error('Plan expired. Validate again before inspecting.')
-    const scene=plan?{...project,objects:plan.objects}:district?{...project,objects:[...project.objects,...district.items]}:project
+    const scene=plan?{...project,objects:plan.objects}:district?{...project,objects:proposedItems(project,district)}:project
     const report=await auditDistrict(sampling({...ctx,project:scene}),args,signal)
     signal.throwIfAborted()
     if(revision()!==expected||plan&&plans.get(planId)!==plan)throw Error('Stale district inspection. Retry with the current revision.')

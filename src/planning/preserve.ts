@@ -32,7 +32,7 @@ export function preservation(project:Project,map:ReturnType<typeof planningMap>,
   $('planKept').innerHTML=kept.map((o,i)=>row(i,o.name,'取消额外保留')).join('')
   const ids=new Set(kept.map(o=>o.id))
   select.innerHTML='<option value="">另选保留对象…</option>'+items.filter(o=>!ids.has(o.id))
-   .map(o=>'<option value="'+esc(o.id)+'">'+esc(o.name)+'</option>').join('')
+   .map(o=>'<option value="'+esc(o.id)+'">'+esc(o.name)+(o.locked?' · 已锁定':'')+'</option>').join('')
   select.disabled=select.options.length===1||kept.length>=512
   add.disabled=true
  }
@@ -65,7 +65,9 @@ export function preservation(project:Project,map:ReturnType<typeof planningMap>,
    display()
   },
   refresh(area:Bounds,local:Item[]){
-   items=local.filter(o=>!o.locked&&!(o.kind==='prefab'&&o.binding))
+   // Authors can also keep a locked building by ID, so its protection
+   // survives an intentional unlock before the next survey.
+   items=local.filter(o=>(!o.locked||o.kind==='building')&&!(o.kind==='prefab'&&o.binding))
    const zones=project.zones.filter(z=>touches(z,area)).length,locked=local.filter(o=>o.locked).length
    description=zones+' 处保护区 · '+locked+' 个可见锁定对象'
    drawing=false;display()

@@ -12,6 +12,8 @@ import {fileURLToPath} from 'node:url'
 import {gunzipSync} from 'node:zlib'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
+const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version
+const series=version.split('.').slice(0,2).join('.')
 const runs=20,round=x=>Math.round(x*100)/100
 const sum=data=>createHash('sha256').update(data).digest('hex')
 const digest=data=>sum(JSON.stringify(data))
@@ -266,7 +268,7 @@ async function inspectSupports(crossingSummary){
 
 async function benchmark(){
  const cpu=os.cpus()
- const report={version:'0.8.0',command:'node tools/network-bench.mjs',utc:new Date().toISOString(),
+ const report={version,command:'node tools/network-bench.mjs',utc:new Date().toISOString(),
   environment:{node:process.version,os:os.type()+' '+os.release(),arch:os.arch(),cpu:cpu[0].model.trim(),
    logicalProcessors:cpu.length,ramGiB:round(os.totalmem()/2**30)},
   seed:1997,coldRuns:1,warmRuns:runs,cancelRuns:1,retries:1,
@@ -307,6 +309,6 @@ if(!isMainThread){
  assert(!process.argv[2]||process.argv[2]==='--record')
  const text=JSON.stringify(await benchmark(),null,2)+'\n'
  if(process.argv[2]==='--record')
-  writeFileSync(new URL('../docs/verification/v0.8-network-perf.json',import.meta.url),text,{flag:'wx'})
+  writeFileSync(new URL('../docs/verification/v'+series+'-network-perf.json',import.meta.url),text,{flag:'wx'})
  process.stdout.write(text)
 }

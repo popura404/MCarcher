@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="MIT"
+
+[[mods]]
+modId="mcarcher_strata"
+version="0.1.0"
+displayName="MCarcher Strata"
+authors="MCarcher"
+description='''Banded stone for layered terrain. The placement face determines the normal of its sedimentary bands.'''
+
+[[dependencies.mcarcher_strata]]
+modId="forge"
+mandatory=true
+versionRange="[47,48)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.mcarcher_strata]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"

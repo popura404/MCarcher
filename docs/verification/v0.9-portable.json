@@ -1,0 +1,357 @@
+{
+  "version": "0.9.0",
+  "utc": "2026-12-28T13:37:39.379Z",
+  "node": "v24.14.0",
+  "platform": "win32",
+  "arch": "x64",
+  "electron": "45.8.2",
+  "target": "MCarcher-0.9.0-win-x64",
+  "files": 221,
+  "filesSHA256": "1128e3ec0a4719faf2d33b3e2c453dcce3f8c0709978a185af36d3ce465d8b2f",
+  "examples": 50,
+  "projects": 26,
+  "screenshots": [
+    {
+      "name": "v0.9-city-1020.png",
+      "width": 1020,
+      "height": 670,
+      "sha256": "ad861d218d52fb7a7163cf68a817629b11a70c15c83e57702a2169fba284d8b3"
+    },
+    {
+      "name": "v0.9-city-1366.png",
+      "width": 1366,
+      "height": 768,
+      "sha256": "f10bce31c58154231126302cdc986a253f861b194e40b8e52c15a51ba89e7f6d"
+    },
+    {
+      "name": "v0.9-city-1920.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "f7aa1910d6d0a9075d58f718d6d96a552feb8b4a530cc1de6bf4d4c300b75be7"
+    },
+    {
+      "name": "v0.9-city-3d.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "6e03b50e480cc6bbb741fbc0f55549e4cfc168b21ea5e9ac7a1a4143bc1dd346"
+    },
+    {
+      "name": "v0.9-city-before.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "308eaa96fa7ebe68ada6dff5160ccdaeadc77a8ccf96887f91d87979812b3068"
+    },
+    {
+      "name": "v0.9-city-conflict.png",
+      "width": 1020,
+      "height": 670,
+      "sha256": "ee436780a3cce09b2c41ece5ccf4e3c4b3caf54e51d8c182bea60978d47b5be7"
+    },
+    {
+      "name": "v0.9-city-depth.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "db7417666c18ca630cf5bf8ef899e909f64ea504d22f116eae7544adcb05ad34"
+    },
+    {
+      "name": "v0.9-city-hills.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "d3c199decb5a7ef2b999f9ea268da8d39fcf6f157ffe00213bf45a54222c5874"
+    },
+    {
+      "name": "v0.9-city-resume.png",
+      "width": 1366,
+      "height": 768,
+      "sha256": "8075445b43b1b26c305caf9806ceb3dcd986a0d36f034b1b7683cbc0a52cdc9b"
+    },
+    {
+      "name": "v0.9-city-scale-3d.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "2bd001691c58ed1126dac9cf4c59b02a35714a88f56657de09a06291c3f2d499"
+    },
+    {
+      "name": "v0.9-city-scale-map.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "9965954176fe23c8eb5782c0aed66d3a5c7c3006d30345d2fbc220743ef4c74d"
+    },
+    {
+      "name": "v0.9-city-sparse.png",
+      "width": 1366,
+      "height": 768,
+      "sha256": "703483c2e18e75b1951ccb25729b5b3c4ee1c664d755232470664c1428449973"
+    }
+  ],
+  "forge": [
+    {
+      "id": "mapstudio",
+      "version": "0.2.0",
+      "file": "mapstudio-forge-1.20.1-0.2.0.jar",
+      "sha256": "5f7b5ca50cdf746c8c0d756422a8dacf64390760b7b5a03b4fbfe42b7b22b310"
+    },
+    {
+      "id": "mcarcher_strata",
+      "version": "0.1.0",
+      "file": "mcarcher-strata-1.20.1-0.1.0.jar",
+      "sha256": "4cc95e9287e4be55b202f38319117c22d06e4e8ead6a8e39118cfbbf806395f2"
+    }
+  ],
+  "executableSHA256": "6c5e608d5ad6aabc47d95d1ff1769187f511c8d25a3c825ea8c06f47a2063391",
+  "guideSHA256": "d9166b66086eb86370da810ab5da85693d6fb2d84442c1771a502eb300bf7ed2",
+  "tools": 42,
+  "loaded": "云脊河湾 · 自然地貌",
+  "objects": 11,
+  "columnRuns": 5,
+  "city": {
+    "access": 33,
+    "routes": 37,
+    "sparseAccess": 30,
+    "unchanged": true
+  },
+  "scale": {
+    "objects": 271,
+    "savedObjects": 268,
+    "layers": [
+      "mcarcher_strata:banded_stone[axis=y]",
+      "mcarcher_strata:banded_stone[axis=z]",
+      "mcarcher_strata:banded_stone[axis=x]"
+    ]
+  },
+  "desktop": {
+    "smoke": {
+      "command": "node tools/qa.cjs --portable --smoke",
+      "milliseconds": 3250,
+      "exit": 0,
+      "screenshots": [
+        {
+          "name": "home.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "b465fadbd5f990b86b86996826994ab1ab349cfbfb9170ce2c72b1b993fa4815"
+        },
+        {
+          "name": "first.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "a6b74b26b2d277358f5662601b06f1dfa195065a0238ea67d9dad117dda35f51"
+        }
+      ]
+    },
+    "road-network": {
+      "command": "node tools/qa.cjs --portable --road-network",
+      "milliseconds": 19520,
+      "exit": 0,
+      "screenshots": [
+        {
+          "name": "home.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "f45482ab01b1557478d86afb7c4034f38026c24e4ff15a029a559658d3365138"
+        },
+        {
+          "name": "v0.8-auto-1020.png",
+          "width": 1530,
+          "height": 1005,
+          "sha256": "f3f43b3336f75e5332870ca57e8f81c2d549f7c908fa1520d206941670e83795"
+        },
+        {
+          "name": "v0.8-auto-1366.png",
+          "width": 2049,
+          "height": 1152,
+          "sha256": "46cf9cfa1e9fb7e8ed9732f2cf5e223e52238fb6ac26f077634468040444fcab"
+        },
+        {
+          "name": "v0.8-auto-1920.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "a0728468b6d14d3a1f3d3beb0a70180731e0c484ec95fc207baa79a0b89478a7"
+        }
+      ],
+      "dimensions": [
+        [
+          1020,
+          670
+        ],
+        [
+          1366,
+          768
+        ],
+        [
+          1920,
+          1080
+        ]
+      ],
+      "cancelMs": [
+        1.3999999985098839,
+        0.599999999627471,
+        0.5
+      ],
+      "errors": []
+    },
+    "mcp": {
+      "command": "node tools/qa.cjs --portable --mcp",
+      "milliseconds": 16407,
+      "exit": 0,
+      "screenshots": [
+        {
+          "name": "home.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "f45482ab01b1557478d86afb7c4034f38026c24e4ff15a029a559658d3365138"
+        },
+        {
+          "name": "mcp-connect.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "0e4b1cb5d5549777a7eafe17812c88cb818821c68c9f183c6bf1bd008bc57e46"
+        },
+        {
+          "name": "mcp-canvas.png",
+          "width": 1280,
+          "height": 894,
+          "sha256": "3b86f56d642ce1f2b55cf53584126fe8211a5b9eabf57f3bcf203aa40d82102a"
+        },
+        {
+          "name": "mcp-review.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "352efb2125b3c71121d925c51c51aae2ead857d4d7a6366f5a731b2fdd3d81f2"
+        },
+        {
+          "name": "mcp-blocked-entry.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "c796b86aec183a979c3040edc2c612c84d84e1fe549a4a71854756e03f20b7f5"
+        }
+      ],
+      "tools": 22
+    },
+    "city-planning": {
+      "command": "node tools/qa.cjs --portable --city-planning",
+      "milliseconds": 62919,
+      "exit": 0,
+      "screenshots": [
+        {
+          "name": "home.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "3ea3fdd7becd7793ecc5e47e07f4623bf75bc0ee514392211dfa11f8e8b2c680"
+        },
+        {
+          "name": "city-1020.png",
+          "width": 1530,
+          "height": 1005,
+          "sha256": "ded43a2681d21136a13976559f3d14709de709d59a9669608b6a44420479c3de"
+        },
+        {
+          "name": "city-1366.png",
+          "width": 2049,
+          "height": 1152,
+          "sha256": "63d6d7317012d4e8ca1fd649dc13685e53788b5e839c106474ddef869b093c68"
+        },
+        {
+          "name": "city-1920.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "b8776b7035298777d32cda8719d1006691ccb436151f949f9d0832844862ac15"
+        },
+        {
+          "name": "city-3d.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "f0ac0e651f5efb70e4c977b8cfabf6898471d3d2ff84c83ccab0b98d2747a582"
+        },
+        {
+          "name": "city-before.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "7f6a5f521267f98479e637a338091faf463e074d6ddd6b91ed925abbea0aec37"
+        },
+        {
+          "name": "city-sparse.png",
+          "width": 2049,
+          "height": 1152,
+          "sha256": "d2b47029dd659db88027d0ca1659311b131068d1f4a5233f9ae8f3d5e1a52436"
+        },
+        {
+          "name": "city-resume.png",
+          "width": 2049,
+          "height": 1152,
+          "sha256": "ef03c8d75c9db5c05225d1cf0032756b4c612394317dfd702e35da6b67e3b66d"
+        },
+        {
+          "name": "city-scale-map.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "f9de287e318af130e42336596baf3ac781d22c0cefdc4f783001de529125a016"
+        },
+        {
+          "name": "city-scale-3d.png",
+          "width": 2880,
+          "height": 1620,
+          "sha256": "c00ec642745df3e8e0671ac684214da1669aeb2d938b92ee5d86f12dd663ad60"
+        }
+      ],
+      "dimensions": [
+        [
+          1020,
+          670
+        ],
+        [
+          1366,
+          768
+        ],
+        [
+          1920,
+          1080
+        ]
+      ],
+      "cancelMs": 50,
+      "errors": [],
+      "timings": [
+        {
+          "state": "ready",
+          "ms": 3032
+        },
+        {
+          "state": "blocked",
+          "ms": 495
+        },
+        {
+          "state": "ready",
+          "ms": 2045
+        },
+        {
+          "state": "ready",
+          "ms": 2302
+        },
+        {
+          "state": "ready",
+          "ms": 3188
+        }
+      ],
+      "undo": true,
+      "redo": true,
+      "reopen": true,
+      "manual": "1508685312b461d5f9aa881cf21025d22fa2b23115f3c2167afd8bf7566ec921",
+      "project": "1508685312b461d5f9aa881cf21025d22fa2b23115f3c2167afd8bf7566ec921",
+      "resumed": [
+        {
+          "label": "city",
+          "ms": 2385,
+          "access": 33,
+          "changes": 0
+        },
+        {
+          "label": "scale",
+          "ms": 9423,
+          "access": 128,
+          "changes": 0
+        }
+      ]
+    }
+  },
+  "filesUnchanged": true
+}

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
   [ValidateSet('all','core','desktop','scenes','forge')][string]$Group = 'all',
-  [string[]]$Scenes = @('quick-start','flat','selection','districts','city-world','mcp','patch-review','planning','styles','ai-planning','terrain','biomes','bundle','road-network'),
+  [string[]]$Scenes = @('quick-start','flat','selection','districts','city-world','mcp','patch-review','planning','styles','ai-planning','terrain','biomes','bundle','road-network','city-planning'),
   [switch]$Online
 )
 
@@ -66,6 +66,7 @@ try {
       Invoke-ReleaseCheck forge-town .\gradlew.bat ($flags + 'verifySavedTown')
       Invoke-ReleaseCheck forge-terrain .\gradlew.bat ($flags + 'verifyTerrain')
       Invoke-ReleaseCheck forge-linked-bundle .\gradlew.bat ($flags + 'verifyLinkedBundle')
+      Invoke-ReleaseCheck forge-city .\gradlew.bat ($flags + 'verifyCity')
       Invoke-ReleaseCheck forge-mcp .\gradlew.bat ($flags + @('-PmcpQa','verifyMcpPatch'))
     } finally { Pop-Location }
   }

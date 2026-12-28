@@ -1,12 +1,13 @@
 import {quarter,type DetailBox} from '../engine/model.ts'
 import {canonicalState,transformXZ} from '../engine/states.ts'
+import {courtyardV1} from './assembly-recipes/courtyard'
 import {residenceV1} from './assembly-recipes/cn-residence'
 import type {Item,Project,Template} from './model'
 import {compileBoxes,type Budget} from './structure'
 
 const slots=['front','east'] as const
 type Slot=typeof slots[number]
-export type Assembly={recipe:'cn-residence';version:1;slots:Record<Slot,string>}
+export type Assembly={recipe:'cn-residence'|'courtyard-residence';version:1;slots:Record<Slot,string>}
 export type Binding={parentId:string;slot:Slot}
 type Root=Extract<Item,{kind:'building'}>
 type Child=Extract<Item,{kind:'prefab'}>
@@ -16,20 +17,20 @@ function exact(input:unknown,keys:readonly string[]){
   Object.keys(input).length===keys.length&&keys.every(k=>Object.hasOwn(input,k))
 }
 function checkRecipe(a:Assembly){
- if(a.recipe!=='cn-residence'||a.version!==1)throw Error('不支持的联动规则或版本，当前只支持 cn-residence v1')
+ if(!['cn-residence','courtyard-residence'].includes(a.recipe)||a.version!==1)throw Error('不支持的联动规则或版本，当前支持 cn-residence v1 和 courtyard-residence v1')
 }
 // External operations can choose only a built-in recipe. Persistent IDs
 // always come from the host and are never part of that operation schema.
 export function newAssembly(input:unknown,uid:()=>string):Assembly{
  if(!exact(input,['recipe','version']))throw Error('assembly 仅允许指定 recipe 和 version')
  checkRecipe(input as Assembly)
- return {recipe:'cn-residence',version:1,slots:{front:uid(),east:uid()}}
+ return {recipe:(input as Assembly).recipe,version:1,slots:{front:uid(),east:uid()}}
 }
 export function derivedPrefabs(root:Root,budget:Budget):Child[]{
  const a=root.assembly
  if(!a)return []
  checkRecipe(a)
- const parts=residenceV1(root),turn=quarter(root.rotation)
+ const parts=a.recipe==='cn-residence'?residenceV1(root):courtyardV1(root),turn=quarter(root.rotation)
  return slots.map(slot=>{
   const {name,boxes}=parts[slot]
   const canonical=boxes.map(([x,y,z,X,Y,Z,state]):DetailBox=>[x,y,z,X,Y,Z,canonicalState(state)])

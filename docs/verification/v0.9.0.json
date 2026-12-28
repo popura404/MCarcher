@@ -1,0 +1,325 @@
+{
+  "version": "0.9.0",
+  "core": [
+    {
+      "name": "check",
+      "command": "npm.cmd run check",
+      "exit": 0,
+      "milliseconds": 4215
+    },
+    {
+      "name": "build",
+      "command": "npm.cmd run build",
+      "exit": 0,
+      "milliseconds": 657
+    },
+    {
+      "name": "test",
+      "command": "npm.cmd test",
+      "exit": 0,
+      "milliseconds": 137820
+    },
+    {
+      "name": "smoke",
+      "command": "npm.cmd run smoke",
+      "exit": 0,
+      "milliseconds": 13057
+    }
+  ],
+  "desktop": [
+    {
+      "name": "desktop-check",
+      "command": "npm.cmd run desktop:check",
+      "exit": 0,
+      "milliseconds": 7094
+    },
+    {
+      "name": "desktop-build",
+      "command": "npm.cmd run desktop:build",
+      "exit": 0,
+      "milliseconds": 1083
+    },
+    {
+      "name": "desktop-test",
+      "command": "npm.cmd run desktop:test",
+      "exit": 0,
+      "milliseconds": 1052
+    }
+  ],
+  "scenes": [
+    {
+      "name": "qa-quick-start",
+      "command": "node tools/qa.cjs --quick-start",
+      "exit": 0,
+      "milliseconds": 5566
+    },
+    {
+      "name": "qa-flat",
+      "command": "node tools/qa.cjs --flat",
+      "exit": 0,
+      "milliseconds": 7067
+    },
+    {
+      "name": "qa-selection",
+      "command": "node tools/qa.cjs --selection",
+      "exit": 0,
+      "milliseconds": 4230
+    },
+    {
+      "name": "qa-districts",
+      "command": "node tools/qa.cjs --districts",
+      "exit": 0,
+      "milliseconds": 22180
+    },
+    {
+      "name": "qa-city-world",
+      "command": "node tools/qa.cjs --city-world",
+      "exit": 0,
+      "milliseconds": 16368
+    },
+    {
+      "name": "qa-mcp",
+      "command": "node tools/qa.cjs --mcp",
+      "exit": 0,
+      "milliseconds": 14211
+    },
+    {
+      "name": "qa-patch-review",
+      "command": "node tools/qa.cjs --patch-review",
+      "exit": 0,
+      "milliseconds": 4560
+    },
+    {
+      "name": "qa-planning",
+      "command": "node tools/qa.cjs --planning",
+      "exit": 0,
+      "milliseconds": 21117
+    },
+    {
+      "name": "qa-styles",
+      "command": "node tools/qa.cjs --styles",
+      "exit": 0,
+      "milliseconds": 17639
+    },
+    {
+      "name": "qa-ai-planning",
+      "command": "node tools/qa.cjs --ai-planning",
+      "exit": 0,
+      "milliseconds": 37592
+    },
+    {
+      "name": "qa-terrain",
+      "command": "node tools/qa.cjs --terrain",
+      "exit": 0,
+      "milliseconds": 13551
+    },
+    {
+      "name": "qa-biomes",
+      "command": "node tools/qa.cjs --biomes",
+      "exit": 0,
+      "milliseconds": 15487
+    },
+    {
+      "name": "qa-bundle",
+      "command": "node tools/qa.cjs --bundle",
+      "exit": 0,
+      "milliseconds": 6181
+    },
+    {
+      "name": "qa-road-network",
+      "command": "node tools/qa.cjs --road-network",
+      "exit": 0,
+      "milliseconds": 17148
+    },
+    {
+      "name": "qa-city-planning",
+      "command": "node tools/qa.cjs --city-planning",
+      "exit": 0,
+      "milliseconds": 50245
+    }
+  ],
+  "forge": [
+    {
+      "name": "forge-build",
+      "command": ".\\gradlew.bat --no-daemon --offline build",
+      "exit": 0,
+      "milliseconds": 19243
+    },
+    {
+      "name": "forge-town",
+      "command": ".\\gradlew.bat --no-daemon --offline verifySavedTown",
+      "exit": 0,
+      "milliseconds": 42458
+    },
+    {
+      "name": "forge-terrain",
+      "command": ".\\gradlew.bat --no-daemon --offline verifyTerrain",
+      "exit": 0,
+      "milliseconds": 63517
+    },
+    {
+      "name": "forge-linked-bundle",
+      "command": ".\\gradlew.bat --no-daemon --offline verifyLinkedBundle",
+      "exit": 0,
+      "milliseconds": 71401
+    },
+    {
+      "name": "forge-city",
+      "command": ".\\gradlew.bat --no-daemon --offline verifyCity",
+      "exit": 0,
+      "milliseconds": 152039
+    },
+    {
+      "name": "forge-mcp",
+      "command": ".\\gradlew.bat --no-daemon --offline -PmcpQa verifyMcpPatch",
+      "exit": 0,
+      "milliseconds": 32240
+    }
+  ],
+  "tests": {
+    "test": {
+      "tests": 891,
+      "pass": 891,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "smoke": {
+      "tests": 21,
+      "pass": 21,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "desktop-test": {
+      "tests": 27,
+      "pass": 27,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  },
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32",
+    "arch": "x64"
+  },
+  "distinctPassed": 918,
+  "smokeIncludedInMain": true,
+  "scaleRock": {
+    "y": 314897,
+    "z": 317082,
+    "x": 319234,
+    "replaced": 31827
+  },
+  "cityPlanning": {
+    "dimensions": [
+      [
+        1020,
+        670
+      ],
+      [
+        1366,
+        768
+      ],
+      [
+        1920,
+        1080
+      ]
+    ],
+    "errors": [],
+    "screenshots": [
+      {
+        "name": "city-1020.png",
+        "sha256": "ad861d218d52fb7a7163cf68a817629b11a70c15c83e57702a2169fba284d8b3"
+      },
+      {
+        "name": "city-1366.png",
+        "sha256": "f10bce31c58154231126302cdc986a253f861b194e40b8e52c15a51ba89e7f6d"
+      },
+      {
+        "name": "city-1920.png",
+        "sha256": "f7aa1910d6d0a9075d58f718d6d96a552feb8b4a530cc1de6bf4d4c300b75be7"
+      },
+      {
+        "name": "city-3d.png",
+        "sha256": "6e03b50e480cc6bbb741fbc0f55549e4cfc168b21ea5e9ac7a1a4143bc1dd346"
+      },
+      {
+        "name": "city-before.png",
+        "sha256": "308eaa96fa7ebe68ada6dff5160ccdaeadc77a8ccf96887f91d87979812b3068"
+      },
+      {
+        "name": "city-hills.png",
+        "sha256": "d3c199decb5a7ef2b999f9ea268da8d39fcf6f157ffe00213bf45a54222c5874"
+      },
+      {
+        "name": "city-depth.png",
+        "sha256": "db7417666c18ca630cf5bf8ef899e909f64ea504d22f116eae7544adcb05ad34"
+      },
+      {
+        "name": "city-sparse.png",
+        "sha256": "703483c2e18e75b1951ccb25729b5b3c4ee1c664d755232470664c1428449973"
+      },
+      {
+        "name": "city-resume.png",
+        "sha256": "8075445b43b1b26c305caf9806ceb3dcd986a0d36f034b1b7683cbc0a52cdc9b"
+      },
+      {
+        "name": "city-conflict.png",
+        "sha256": "ee436780a3cce09b2c41ece5ccf4e3c4b3caf54e51d8c182bea60978d47b5be7"
+      },
+      {
+        "name": "city-scale-map.png",
+        "sha256": "9965954176fe23c8eb5782c0aed66d3a5c7c3006d30345d2fbc220743ef4c74d"
+      },
+      {
+        "name": "city-scale-3d.png",
+        "sha256": "2bd001691c58ed1126dac9cf4c59b02a35714a88f56657de09a06291c3f2d499"
+      }
+    ],
+    "resumed": [
+      {
+        "label": "city",
+        "ms": 1722,
+        "metrics": "原址复核 68 项　可达 33　变化 0 项"
+      },
+      {
+        "label": "scale",
+        "ms": 6283,
+        "metrics": "原址复核 268 项　可达 128　变化 0 项"
+      }
+    ],
+    "manual": "1508685312b461d5f9aa881cf21025d22fa2b23115f3c2167afd8bf7566ec921",
+    "cancelMs": 56,
+    "timings": [
+      {
+        "state": "ready",
+        "ms": 2592
+      },
+      {
+        "state": "blocked",
+        "ms": 445
+      },
+      {
+        "state": "ready",
+        "ms": 1382
+      },
+      {
+        "state": "ready",
+        "ms": 1533
+      },
+      {
+        "state": "ready",
+        "ms": 2973
+      }
+    ],
+    "project": "1508685312b461d5f9aa881cf21025d22fa2b23115f3c2167afd8bf7566ec921",
+    "undo": true,
+    "redo": true,
+    "reopen": true
+  }
+}

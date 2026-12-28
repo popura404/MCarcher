@@ -9,16 +9,36 @@ let showing=false,documentView:View|undefined
 export const isPreviewing=()=>showing
 export const savedView=(vp:Viewport)=>documentView??vp.view
 
+// Terrain keeps the full permitted Y interval for painting and biomes. Use
+// real column tops for framing, otherwise the camera aims at empty sky.
+function cityHeight(items:Item[],ground:number){
+ let low=ground,high=ground
+ for(const o of items){
+  if(o.kind==='terrain'&&o.nature){
+   for(const {columns:a} of o.nature.chunks)for(let i=0;i<256;i++){
+    if(a[i]===a[i+1])continue
+    const y=a[a[i]+2]
+    if(y<-2048)continue
+    low=Math.min(low,y);high=Math.max(high,y)
+   }
+  }else{
+   const b=bounds(o)
+   low=Math.min(low,b.minY);high=Math.max(high,b.maxY)
+  }
+ }
+ return {low,high}
+}
+
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{network?:boolean;nature?:boolean;frame?:Bounds;independent?:Project;building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{cityStage?:string;network?:boolean;nature?:boolean;frame?:Bounds;independent?:Project;building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
  const removed=options.network?p.objects.filter(r=>r.kind==='road'&&!objects.some(o=>o.id===r.id)):[]
  const changes=[...changed.filter(o=>o.kind!=='prefab'||!o.binding),...removed]
- if(!changes.length)throw Error('请先勾选一项改动')
+ if(!changes.length&&!(options.cityStage&&options.site))throw Error('请先勾选一项改动')
  const footprints=changes.map(o=>o.kind==='building'&&o.assembly?groupBounds(objects,o):bounds(o))
- const extent=itemsBounds([...changed,...removed])
+ const extent=changes.length?itemsBounds([...changed,...removed]):options.site!
  const site=options.site
  const panorama=!!site&&!vp.world&&(site.maxX-site.minX>=300||site.maxZ-site.minZ>=240)
  const frame=options.frame??(panorama?{...site,minY:extent.minY,maxY:extent.maxY}:extent)
@@ -36,8 +56,8 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{ne
  const shell=document.createElement('section')
  const targets=changes.map((o,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(o.name.slice(0,40))+'</option>').join('')
  shell.id='mapPreview'
- const title=options.network?'多级道路预览':options.nature?'自然环境预览':options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
- shell.innerHTML='<div class="previewBar"><b>'+title+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
+ const title=options.cityStage?'联合规划 · '+esc(options.cityStage):options.network?'多级道路预览':options.nature?'自然环境预览':options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
+ shell.innerHTML='<div class="previewBar"><b>'+title+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">'+(changes.length?(options.cityStage?'复核主体 · ':'全部改动 · ')+changes.length+' 项':'原场地')+'</option>'+targets+'</select>'+
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
   '<i class="sep"></i>'+(previous?button('previous','History','上一方案'):'')+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+
   '<div class="previewNote"><b id="previewState"></b><span id="previewKeys"></span><span id="previewLoading"></span></div>'+
@@ -86,7 +106,17 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{ne
   view.pitch=wide ? .84 : .71
   const c=Math.cos(view.angle),s=Math.sin(view.angle)
   const imageWidth=c*width+s*depth
-  const imageHeight=Math.sin(view.pitch)*(s*width+c*depth)+Math.cos(view.pitch)*height
+  let rise=height
+  if(wide&&options.cityStage){
+   const {low,high}=cityHeight(changed,p.ground)
+   view.y=(low+high+1)/2
+   rise=high-low+1
+   // Fit both banks and the southernmost plots between review controls.
+   while(view.pitch>.42&&
+    (Math.sin(view.pitch)*(s*width+c*depth)+Math.cos(view.pitch)*rise+5)*threeMin()>vp.H-150)
+    view.pitch-=.025
+  }
+  const imageHeight=Math.sin(view.pitch)*(s*width+c*depth)+Math.cos(view.pitch)*rise
   const k=Math.min((vp.W-144)/(imageWidth+5),(vp.H-(wide?150:210))/(imageHeight+5))
   const use3D=!!vp.gpu&&k>=threeMin()
   view.zoom=use3D?Math.min(54,k):limit(Math.min(vp.W/(width+12),(vp.H-145)/(depth+12)),1.5,45)

@@ -3,6 +3,7 @@ import type {Bounds,Point,Project} from '../model'
 import {itemsBounds} from '../assembly'
 import {previewProposal} from '../proposal-preview'
 import {btn,close,dialog,icon,modal,toast} from '../ui'
+import {proposedItems} from '../city/revisit'
 import {districtSpec} from '../urban/spec'
 import {districtProject} from '../urban/stage'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec} from '../urban/types'
@@ -10,7 +11,9 @@ import type {Viewport} from '../viewport'
 import {assistantFields,planningAssistant,type PlanningAssistant} from './assistant'
 import {planChoices} from './choices'
 import {planInWorker,replanInWorker,verifyInWorker} from './client'
-import type {Stage} from './diagram'
+import {lastStage,titles,type Stage} from './diagram'
+import {cityFields,cityForm} from './city-form'
+import {layersBar} from './city-map'
 import {showNetwork} from '../transport-ui/panel'
 import {planFields,planningForm,siteBounds} from './form'
 import {mapControls,planningMap} from './map'
@@ -25,12 +28,19 @@ function shell(area:Bounds,choices:ReturnType<typeof planChoices>){
     <button type="button" id="planWhole" class="on">整片规划</button>
     <button type="button" id="planAdjust" disabled>局部重算</button>
    </div>
+   <section class="planGroup" id="savedPlan" hidden>
+    <div class="planRow"><b>已确认街区</b><button type="button" id="revisitPlan" class="bordered">重新勘测</button></div>
+    <select id="savedPlanArea" aria-label="已确认街区"></select>
+    <p>读取当前工程和底图，复核后可局部调整。</p>
+   </section>
    ${assistantFields()}
+   ${cityFields()}
    <div id="planFull">${planFields(area,choices.fields)}</div>
    <div id="planRevision" hidden>${revisionFields(choices)}</div>
   </div>
   <div id="planReview">
    ${stepControls}
+   ${layersBar}
    <div class="planDiagram">${mapControls}</div>
    ${reportFields}
    ${reviewDetails}
@@ -64,6 +74,14 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  const progress=$<HTMLProgressElement>('planProgress'),stop=$('planStop')
  let job:AbortController|undefined,candidate:DistrictCandidate|undefined,previous:DistrictCandidate|undefined
  let local=false,dirty=false,waiting=false
+ const saved=project.cityPlans?.filter(r=>r.digests&&r.parcels)??[]
+ const resume=$<HTMLButtonElement>('revisitPlan'),savedArea=$<HTMLSelectElement>('savedPlanArea')
+ for(const {spec} of saved){
+  const a=spec.area
+  savedArea.add(new Option((a.maxX-a.minX+1)+' × '+(a.maxZ-a.minZ+1)+' 格 · X '+a.minX+'　Z '+a.minZ))
+ }
+ savedArea.selectedIndex=saved.length-1
+ const external=provided?.revisit?provided:undefined
  const omitted=new Set<string>()
  const live=()=>host.isConnected&&modal.open
  const check=()=>{
@@ -71,14 +89,17 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    throw Error('工程、底图或选区已变化，请关闭窗口后重新规划')
  }
  const origin=()=>candidate?.ready?candidate:previous
+ const fallback=()=>candidate?.city&&!candidate.ready&&!candidate.items.length?previous:undefined
  const map=planningMap(host,vp,{
   move:(i,p)=>form.move(i,p),
+  moveRiver:(i,p)=>city.move(i,p),
   block:b=>local?revision.block(b):form.block(b),
   pick:id=>review.pick(id)
  })
  const network=$<HTMLButtonElement>('planNetwork')
  network.hidden=!!initial
- const form=planningForm(vp,area,map,invalidate,choices,!!selection||!!provided)
+ const city=cityForm(project,area,map,()=>local?edited():invalidate())
+ const form=planningForm(vp,area,map,invalidate,choices,!!selection||!!provided,city)
  const revision=planningRevision(map,choices,edited)
  const report=planningReport(map,project.objects)
  const canAccept=()=>!job&&!dirty&&!waiting
@@ -96,7 +117,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    void calculate(review.step,id)
   }
  })
- const assistant=planningAssistant(project,{
+ const assistant=planningAssistant(vp,{
   check,
   waiting(block){waiting=block;if(live())buttons()},
   params(){
@@ -107,7 +128,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    if(spec){invalidate();write(spec)}
    if(edit){
     if(!local){mode(true);review.stage('buildings')}
-    revision.apply(edit);edited()
+    revision.apply(edit);city.apply(edit.city);edited()
    }
    status.textContent='已填入建议，请核对后试算'
   }
@@ -127,7 +148,10 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   all.textContent='恢复全部地块 ('+omitted.size+')'
   run.disabled=!!job||waiting
   network.disabled=!!job||waiting||!!initial
-  run.innerHTML=local?icon('RefreshCw')+'局部试算':candidate?icon('RefreshCw')+'重新规划':icon('Route')+'试算街区'
+  resume.disabled=!!job||waiting
+  $('savedPlan').hidden=local||!!initial||!saved.length
+  $('planFull').inert=$('cityControls').inert=$('planAssistant').inert=!!external&&!local
+  run.innerHTML=local?icon('RefreshCw')+'局部试算':external?icon('RefreshCw')+'重新勘测':candidate?icon('RefreshCw')+'重新规划':icon('Route')+'试算街区'
   run.title=waiting?'先核对理解结果，或收起后继续手动规划':local?'只重算调整的范围和用途':'按当前参数重新规划整片街区'
   review.buttons()
  }
@@ -139,6 +163,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   $('planFull').hidden=edit;$('planRevision').hidden=!edit
   whole.classList.toggle('on',!edit);adjust.classList.toggle('on',edit)
   host.dataset.mode=edit?'local':'full'
+  city.mode(edit?c:undefined)
   if(edit&&c)revision.init(c)
   else revision.close()
   $('planFields').scrollTop=0
@@ -168,6 +193,8 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   dirty=true
   host.dataset.state='draft'
   status.textContent='调整待试算 · 图中为上次结果'
+  const c=origin()
+  if(c?.city)report.pending(c,()=>({...revision.read([...omitted]),city:city.edit()}))
   buttons()
  }
  function start(state:'running'|'verifying'){
@@ -192,10 +219,13 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   candidate=c;dirty=false
   if(local){
    const source=origin()
-   if(source)write(source.spec)
-   if(c.ready)revision.init(c,scope)
+   // A rejected water level or control line stays editable. Restoring the
+   // last valid proposal is an explicit action, separate from inspecting it.
+   if(source&&(c.ready||!c.city))write(source.spec)
+   if(c.ready){revision.init(c,scope);city.mode(c)}
   }
-  review.show(c,step,id)
+  const last=fallback()
+  review.show(last?{...last,ready:false,issues:c.issues,diff:c.diff}:c,step,id,!!last)
   report.show(c,previous)
   host.dataset.state=c.ready?'ready':'blocked'
   buttons()
@@ -205,11 +235,11 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   if(!c)return
   assistant.clear()
   if(c===previous)previous=undefined
-  display(c,'buildings')
+  display(c,lastStage(c))
   if(!local)write(c.spec)
   status.textContent='已恢复方案'
  }
- async function calculate(step:Stage='roads',id=''){
+ async function calculate(step:Stage='roads',id='',savedSpec?:DistrictSpec){
   if(job||waiting)return
   const prior=origin()
   if(!local)invalidate()
@@ -218,12 +248,15 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   try{
    check()
    const edit=local&&prior?revision.read([...omitted]):undefined
+   if(edit&&prior?.city)edit.city=city.edit()
    const c=edit&&prior?await replanInWorker(vp,prior,edit,task)
-    :await planInWorker(vp,form.read([...omitted]),task)
+    :await planInWorker(vp,savedSpec??external??form.read([...omitted]),task)
    if(!task.active())return
    check()
    if(local)previous=prior
-   display(c,local?'buildings':step,id,edit)
+   const reopening=!local&&!!c.spec.revisit&&c.ready
+   if(reopening){candidate=c;mode(true)}
+   display(c,reopening?'site':local?lastStage(c):c.city&&step==='roads'?'site':step,id,edit)
   }catch(e){
    if(task.active()){if(local)dirty=true;fail(e)}
   }finally{task.release()}
@@ -241,6 +274,16 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   mode(true)
   if(review.step==='roads')review.stage('buildings')
  }
+ resume.onclick=()=>{
+  if(job||waiting||initial||local)return
+  try{
+   check()
+   const r=saved[savedArea.selectedIndex]
+   const spec=districtSpec(project,{area:r.spec.area,revisit:r.links[0].id})
+   invalidate();write(spec)
+   void calculate('site','',spec)
+  }catch(e){invalidate();fail(e)}
+ }
  back.onclick=restore
  run.onclick=()=>void calculate()
  all.onclick=()=>{
@@ -248,29 +291,31 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   omitted.clear();void calculate('lots')
  }
  preview.onclick=()=>{
-  if(!candidate||!canAccept())return
+  const last=fallback(),shown=last??candidate
+  if(!shown||!canAccept()||shown.city&&!shown.ready&&!shown.items.length)return
   try{
    check()
-   const full=review.step==='buildings'
-   const items=full?candidate.items:candidate.items.filter(o=>o.kind==='road')
-   previewProposal(vp,project,[...project.objects,...items],{district:true,
-    site:full?candidate.spec.area:undefined,previous:full&&previous?[...project.objects,...previous.items]:undefined})
+   const full=review.step===lastStage(shown)
+   const items=shown.city?map.visible(shown):full?shown.items:shown.items.filter(o=>o.kind==='road')
+   previewProposal(vp,project,proposedItems(project,shown,items),{district:true,
+    cityStage:shown.city?(last?'上个方案 · ':'')+titles[review.step]:undefined,
+    site:full||shown.city?shown.spec.area:undefined,previous:full&&previous&&!last?proposedItems(project,previous):undefined})
   }catch(e){if(local)mode(false);invalidate();fail(e)}
  }
  // Only this displayed candidate may be committed. No operation crosses
  // the boundary while a revision, a model request or the world check runs.
  accept.onclick=async()=>{
   const c=candidate
-  if(!c?.ready||review.step!=='buildings'||!canAccept())return
+  if(!c?.ready||review.step!==lastStage(c)||!canAccept())return
   const task=start('verifying')
   try{
    check()
    await verifyInWorker(vp,c,task)
-   if(!task.active()||c!==candidate||review.step!=='buildings')return
+   if(!task.active()||c!==candidate||review.step!==lastStage(c))return
    check()
    publish(districtProject(project,c),c.items[0].id,itemsBounds(c.items))
    close()
-   toast('已加入 '+c.items.length+' 个对象，按 Ctrl+Z 可整片撤销。')
+   toast((c.spec.revisit?'已复核更新 ':'已加入 ')+c.items.length+' 个对象，按 Ctrl+Z 可整片撤销。')
   }catch(e){
    if(task.active()){if(local)mode(false);invalidate();fail(e)}
   }finally{task.release()}

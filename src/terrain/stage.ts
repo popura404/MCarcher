@@ -72,15 +72,18 @@ export function stageLayer(grid:TerrainGrid,options:LayerOptions){
   }
   return last
  }
- function issue(reason:string,point:Point,fatal=true){
+ function issue(reason:string,point:Point,fatal=true,count=1){
   failed||=fatal
   const k=Number(fatal)+reason,old=failures.get(k)
-  if(old){old.count++;return}
+  if(old){old.count+=count;return}
   if(failures.size===128){
-   if(fatal&&!stats.problems.some(p=>p.fatal))stats.problems[127]={reason,point,fatal,count:1}
-   return
+   if(!fatal||stats.problems.some(p=>p.fatal))return
+   // Keep the first blocking issue in the same index as the visible list
+   // so subsequent intervals still contribute to its affected cell count.
+   const removed=stats.problems.pop()!
+   failures.delete(Number(removed.fatal)+removed.reason)
   }
-  const p={reason,point:{x:point.x,y:point.y,z:point.z},fatal,count:1}
+  const p={reason,point:{x:point.x,y:point.y,z:point.z},fatal,count}
   failures.set(k,p)
   stats.problems.push(p)
  }
@@ -91,13 +94,15 @@ export function stageLayer(grid:TerrainGrid,options:LayerOptions){
      x<area.minX||x>area.maxX||z<area.minZ||z>area.maxZ||lo<area.minY||hi>area.maxY){
    issue('方块越过可编辑范围',{x,y:lo,z});return
   }
-  const mat=resolve(raw)
+  // A uniform layer is emitted as one inclusive vertical interval. Report
+  // the same number of cells as a weighted mix evaluated one voxel at a time.
+  const mat=resolve(raw),count=hi-lo+1
   if(mat.blockEntity||!mat.paintable&&!(options.operation==='snapshot'&&!mat.registered)){
-   issue((mat.blockEntity?'方块实体不允许写入 ':'材料未注册或不适合绘制 ')+mat.state,{x,y:lo,z})
+   issue((mat.blockEntity?'方块实体不允许写入 ':'材料未注册或不适合绘制 ')+mat.state,{x,y:lo,z},true,count)
    return
   }
-  if(!mat.registered)issue('已保留未知状态，导出前请导入目标目录 '+mat.state,{x,y:lo,z},false)
-  const b=bucket(x,z),count=hi-lo+1
+  if(!mat.registered)issue('已保留未知状态，导出前请导入目标目录 '+mat.state,{x,y:lo,z},false,count)
+  const b=bucket(x,z)
   if(((attempts+=count)&4095)<count)check()
   if((b.attempts+=count)>1250000)throw Error('单区块试写超过 125 万次，请减少叠加或拆分操作')
   const i=(z&15)*16+(x&15)

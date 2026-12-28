@@ -1,0 +1,1022 @@
+{
+  "name": "松沙港 · 山前新区",
+  "geology": {
+    "initial": {
+      "objects": 3,
+      "format": "mc-map-studio-3",
+      "bytes": 1500527,
+      "sha256": "11e02409b5e6b28a45e29bc11c5b8b9cac358162dda9c1cde683bd48992bfed1"
+    },
+    "sample": {
+      "sha256": "59d0cfbbbf370193b2b1d59f56a2936021c5b53643fb47ff3357eed4c5b75f99",
+      "bounds": {
+        "minX": -16,
+        "maxX": 15,
+        "minZ": -16,
+        "maxZ": 15,
+        "minY": 58,
+        "maxY": 67
+      },
+      "chunks": 5,
+      "columns": 1024,
+      "states": [
+        "mcarcher_strata:banded_stone[axis=y]",
+        "mcarcher_strata:banded_stone[axis=x]",
+        "mcarcher_strata:banded_stone[axis=z]"
+      ],
+      "modded": 3072,
+      "sourceUnchanged": true
+    },
+    "profile": {
+      "columns": 327680,
+      "hills": 47705,
+      "peak": 87,
+      "modded": 983040,
+      "order": [
+        "y",
+        "x",
+        "z"
+      ],
+      "profileDifferences": 0
+    },
+    "revised": {
+      "columns": 327680,
+      "hills": 47705,
+      "peak": 87,
+      "modded": 983040,
+      "order": [
+        "y",
+        "z",
+        "x"
+      ],
+      "profileDifferences": 0
+    },
+    "original": {
+      "spec": {
+        "city": {
+          "water": "new",
+          "river": [
+            {
+              "x": -320,
+              "z": -154
+            },
+            {
+              "x": -243,
+              "z": -154
+            },
+            {
+              "x": -167,
+              "z": -118
+            },
+            {
+              "x": -90,
+              "z": -133
+            },
+            {
+              "x": -13,
+              "z": -82
+            },
+            {
+              "x": 51,
+              "z": -82
+            },
+            {
+              "x": 121,
+              "z": -41
+            },
+            {
+              "x": 191,
+              "z": -62
+            },
+            {
+              "x": 261,
+              "z": -6
+            },
+            {
+              "x": 319,
+              "z": -6
+            }
+          ],
+          "minWidth": 12,
+          "maxWidth": 24,
+          "waterY": 62,
+          "depth": 4,
+          "bank": 5,
+          "hills": 12,
+          "trees": 22,
+          "beach": true,
+          "biomes": true,
+          "waterBiome": "minecraft:river",
+          "bankBiome": "minecraft:meadow",
+          "hillBiome": "minecraft:forest",
+          "boulevard": "L2",
+          "street": "L4",
+          "walk": true,
+          "required": true,
+          "source": {
+            "id": "city-banded-ground",
+            "revision": 1,
+            "recipeId": "city-banded",
+            "recipeRevision": 1
+          }
+        },
+        "area": {
+          "minX": -320,
+          "minY": 36,
+          "minZ": -256,
+          "maxX": 319,
+          "maxY": 155,
+          "maxZ": 255
+        },
+        "connections": [
+          {
+            "x": 19,
+            "y": 64,
+            "z": -244,
+            "roadId": "north"
+          },
+          {
+            "x": -308,
+            "y": 64,
+            "z": 194,
+            "roadId": "west"
+          }
+        ],
+        "counts": {
+          "warehouse": 48,
+          "residential": 64,
+          "shop": 16
+        },
+        "seed": 1997,
+        "mainWidth": 7,
+        "branchWidth": 5,
+        "spacing": 54,
+        "sidewalk": 2,
+        "maxSlope": 6,
+        "setback": 2,
+        "gap": 3,
+        "waterBuffer": 2,
+        "noBuild": [],
+        "keepIds": [],
+        "excludedLotIds": [],
+        "zoning": {
+          "warehouse": "west",
+          "residential": "east",
+          "shop": "main"
+        },
+        "styles": {
+          "warehouse": {
+            "id": "industrial-90s",
+            "revision": 1
+          },
+          "road": {
+            "id": "industrial-90s",
+            "revision": 1
+          }
+        }
+      },
+      "algorithm": "waterside-1",
+      "objects": 268,
+      "batches": 66,
+      "buildings": {
+        "warehouse": 48,
+        "residential": 64,
+        "shop": 16
+      },
+      "access": 128,
+      "roads": [
+        [
+          "city-bridge",
+          "L3"
+        ],
+        [
+          "city-collector",
+          "L3"
+        ],
+        [
+          "city-boulevard",
+          "L2"
+        ],
+        [
+          "city-promenade",
+          "L7"
+        ],
+        [
+          "city-main",
+          "L4"
+        ],
+        [
+          "city-north-1",
+          "L4"
+        ],
+        [
+          "city-north-2",
+          "L4"
+        ],
+        [
+          "city-north-3",
+          "L4"
+        ],
+        [
+          "city-south-1",
+          "L4"
+        ],
+        [
+          "city-lane",
+          "L6"
+        ],
+        [
+          "city-yard",
+          "L5"
+        ]
+      ],
+      "routes": 135,
+      "freight": 53,
+      "walk": 80,
+      "scores": [
+        {
+          "selected": true,
+          "connected": true,
+          "ready": true,
+          "usable": 86734,
+          "missing": 0,
+          "earthwork": 375588,
+          "passed": 128,
+          "unresolved": 0,
+          "variant": 0,
+          "walkDetour": 6968,
+          "bridge": 44,
+          "tunnel": 0,
+          "piers": 3,
+          "greenLoss": 94580,
+          "reasons": []
+        },
+        {
+          "selected": false,
+          "connected": true,
+          "ready": true,
+          "usable": 86339,
+          "missing": 0,
+          "earthwork": 373409,
+          "passed": 128,
+          "unresolved": 0,
+          "variant": 1,
+          "walkDetour": 7293,
+          "bridge": 44,
+          "tunnel": 0,
+          "piers": 3,
+          "greenLoss": 96436,
+          "reasons": []
+        }
+      ],
+      "construction": {
+        "cut": 25566,
+        "fill": 350022,
+        "writes": 1535434,
+        "roadColumns": 50068,
+        "footprintColumns": 44512
+      },
+      "before": {
+        "chunks": 0,
+        "unknown": 0,
+        "water": 0,
+        "buffer": 0,
+        "protected": 0,
+        "reserved": 0,
+        "available": 327680
+      },
+      "survey": {
+        "chunks": 0,
+        "unknown": 0,
+        "water": 12783,
+        "buffer": 3444,
+        "protected": 0,
+        "reserved": 0,
+        "available": 311453
+      },
+      "layers": [
+        {
+          "id": "city-hills-west",
+          "stage": "land",
+          "changed": 147507,
+          "biomes": 0,
+          "chunks": 104,
+          "batches": 4
+        },
+        {
+          "id": "city-hills-east",
+          "stage": "land",
+          "changed": 128399,
+          "biomes": 0,
+          "chunks": 91,
+          "batches": 3
+        },
+        {
+          "id": "city-river",
+          "stage": "land",
+          "changed": 76423,
+          "biomes": 957,
+          "chunks": 98,
+          "batches": 4
+        },
+        {
+          "id": "city-bank",
+          "stage": "banks",
+          "changed": 6566,
+          "biomes": 0,
+          "chunks": 121,
+          "batches": 4
+        },
+        {
+          "id": "city-biome-hill",
+          "stage": "banks",
+          "changed": 0,
+          "biomes": 4664,
+          "chunks": 237,
+          "batches": 8
+        },
+        {
+          "id": "city-biome-bank",
+          "stage": "banks",
+          "changed": 0,
+          "biomes": 978,
+          "chunks": 137,
+          "batches": 5
+        },
+        {
+          "id": "city-trees",
+          "stage": "finish",
+          "changed": 110625,
+          "biomes": 0,
+          "chunks": 915,
+          "batches": 29
+        }
+      ]
+    },
+    "staleRejected": true
+  },
+  "source": {
+    "objects": 3,
+    "format": "mc-map-studio-3",
+    "bytes": 1500531,
+    "sha256": "168f182eba48bf5cbc6daa8457ff932c3f5e98bed5e25dfcd42888dd435d85f4"
+  },
+  "finished": {
+    "objects": 271,
+    "format": "mc-map-studio-4",
+    "bytes": 1930291,
+    "sha256": "9d5ea92194e523df7b0a01a1fcbb62c6d2a8e8c13bd20097d176981ae6cf072b"
+  },
+  "changed": {
+    "objects": 247,
+    "format": "mc-map-studio-4",
+    "bytes": 1932495,
+    "sha256": "4aa01766236d6c68fb2938fc286a85605d6b088791bf463e5aafa98f4c1e5bb5"
+  },
+  "automatic": {
+    "spec": {
+      "city": {
+        "water": "new",
+        "river": [
+          {
+            "x": -320,
+            "z": -154
+          },
+          {
+            "x": -243,
+            "z": -154
+          },
+          {
+            "x": -167,
+            "z": -118
+          },
+          {
+            "x": -90,
+            "z": -133
+          },
+          {
+            "x": -13,
+            "z": -82
+          },
+          {
+            "x": 51,
+            "z": -82
+          },
+          {
+            "x": 121,
+            "z": -41
+          },
+          {
+            "x": 191,
+            "z": -62
+          },
+          {
+            "x": 261,
+            "z": -6
+          },
+          {
+            "x": 319,
+            "z": -6
+          }
+        ],
+        "minWidth": 12,
+        "maxWidth": 24,
+        "waterY": 62,
+        "depth": 4,
+        "bank": 5,
+        "hills": 12,
+        "trees": 22,
+        "beach": true,
+        "biomes": true,
+        "waterBiome": "minecraft:river",
+        "bankBiome": "minecraft:meadow",
+        "hillBiome": "minecraft:forest",
+        "boulevard": "L2",
+        "street": "L4",
+        "walk": true,
+        "required": true,
+        "source": {
+          "id": "city-banded-ground",
+          "revision": 2,
+          "recipeId": "city-banded",
+          "recipeRevision": 2
+        }
+      },
+      "area": {
+        "minX": -320,
+        "minY": 36,
+        "minZ": -256,
+        "maxX": 319,
+        "maxY": 155,
+        "maxZ": 255
+      },
+      "connections": [
+        {
+          "x": 19,
+          "y": 64,
+          "z": -244,
+          "roadId": "north"
+        },
+        {
+          "x": -308,
+          "y": 64,
+          "z": 194,
+          "roadId": "west"
+        }
+      ],
+      "counts": {
+        "warehouse": 48,
+        "residential": 64,
+        "shop": 16
+      },
+      "seed": 1997,
+      "mainWidth": 7,
+      "branchWidth": 5,
+      "spacing": 54,
+      "sidewalk": 2,
+      "maxSlope": 6,
+      "setback": 2,
+      "gap": 3,
+      "waterBuffer": 2,
+      "noBuild": [],
+      "keepIds": [],
+      "excludedLotIds": [],
+      "zoning": {
+        "warehouse": "west",
+        "residential": "east",
+        "shop": "main"
+      },
+      "styles": {
+        "warehouse": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "road": {
+          "id": "industrial-90s",
+          "revision": 1
+        }
+      }
+    },
+    "algorithm": "waterside-1",
+    "objects": 268,
+    "batches": 66,
+    "buildings": {
+      "warehouse": 48,
+      "residential": 64,
+      "shop": 16
+    },
+    "access": 128,
+    "roads": [
+      [
+        "city-bridge",
+        "L3"
+      ],
+      [
+        "city-collector",
+        "L3"
+      ],
+      [
+        "city-boulevard",
+        "L2"
+      ],
+      [
+        "city-promenade",
+        "L7"
+      ],
+      [
+        "city-main",
+        "L4"
+      ],
+      [
+        "city-north-1",
+        "L4"
+      ],
+      [
+        "city-north-2",
+        "L4"
+      ],
+      [
+        "city-north-3",
+        "L4"
+      ],
+      [
+        "city-south-1",
+        "L4"
+      ],
+      [
+        "city-lane",
+        "L6"
+      ],
+      [
+        "city-yard",
+        "L5"
+      ]
+    ],
+    "routes": 135,
+    "freight": 53,
+    "walk": 80,
+    "scores": [
+      {
+        "selected": true,
+        "connected": true,
+        "ready": true,
+        "usable": 86734,
+        "missing": 0,
+        "earthwork": 375588,
+        "passed": 128,
+        "unresolved": 0,
+        "variant": 0,
+        "walkDetour": 6968,
+        "bridge": 44,
+        "tunnel": 0,
+        "piers": 3,
+        "greenLoss": 94580,
+        "reasons": []
+      },
+      {
+        "selected": false,
+        "connected": true,
+        "ready": true,
+        "usable": 86339,
+        "missing": 0,
+        "earthwork": 373409,
+        "passed": 128,
+        "unresolved": 0,
+        "variant": 1,
+        "walkDetour": 7293,
+        "bridge": 44,
+        "tunnel": 0,
+        "piers": 3,
+        "greenLoss": 96436,
+        "reasons": []
+      }
+    ],
+    "construction": {
+      "cut": 25566,
+      "fill": 350022,
+      "writes": 1535434,
+      "roadColumns": 50068,
+      "footprintColumns": 44512
+    },
+    "before": {
+      "chunks": 0,
+      "unknown": 0,
+      "water": 0,
+      "buffer": 0,
+      "protected": 0,
+      "reserved": 0,
+      "available": 327680
+    },
+    "survey": {
+      "chunks": 0,
+      "unknown": 0,
+      "water": 12783,
+      "buffer": 3444,
+      "protected": 0,
+      "reserved": 0,
+      "available": 311453
+    },
+    "layers": [
+      {
+        "id": "city-hills-west",
+        "stage": "land",
+        "changed": 147507,
+        "biomes": 0,
+        "chunks": 104,
+        "batches": 4
+      },
+      {
+        "id": "city-hills-east",
+        "stage": "land",
+        "changed": 128399,
+        "biomes": 0,
+        "chunks": 91,
+        "batches": 3
+      },
+      {
+        "id": "city-river",
+        "stage": "land",
+        "changed": 76423,
+        "biomes": 957,
+        "chunks": 98,
+        "batches": 4
+      },
+      {
+        "id": "city-bank",
+        "stage": "banks",
+        "changed": 6566,
+        "biomes": 0,
+        "chunks": 121,
+        "batches": 4
+      },
+      {
+        "id": "city-biome-hill",
+        "stage": "banks",
+        "changed": 0,
+        "biomes": 4664,
+        "chunks": 237,
+        "batches": 8
+      },
+      {
+        "id": "city-biome-bank",
+        "stage": "banks",
+        "changed": 0,
+        "biomes": 978,
+        "chunks": 137,
+        "batches": 5
+      },
+      {
+        "id": "city-trees",
+        "stage": "finish",
+        "changed": 110625,
+        "biomes": 0,
+        "chunks": 915,
+        "batches": 29
+      }
+    ]
+  },
+  "edit": {
+    "area": {
+      "minX": 0,
+      "minY": 36,
+      "minZ": -256,
+      "maxX": 319,
+      "maxY": 155,
+      "maxZ": 255
+    },
+    "lockAreas": [
+      {
+        "minX": -320,
+        "minY": 36,
+        "minZ": -256,
+        "maxX": -1,
+        "maxY": 155,
+        "maxZ": 255
+      }
+    ],
+    "city": {
+      "lockIds": [
+        "urban-lot-n--93-201-64"
+      ]
+    },
+    "uses": [
+      "residential"
+    ],
+    "counts": {
+      "residential": 56
+    },
+    "gap": 4
+  },
+  "sparse": {
+    "spec": {
+      "city": {
+        "water": "new",
+        "river": [
+          {
+            "x": -320,
+            "z": -154
+          },
+          {
+            "x": -243,
+            "z": -154
+          },
+          {
+            "x": -167,
+            "z": -118
+          },
+          {
+            "x": -90,
+            "z": -133
+          },
+          {
+            "x": -13,
+            "z": -82
+          },
+          {
+            "x": 51,
+            "z": -82
+          },
+          {
+            "x": 121,
+            "z": -41
+          },
+          {
+            "x": 191,
+            "z": -62
+          },
+          {
+            "x": 261,
+            "z": -6
+          },
+          {
+            "x": 319,
+            "z": -6
+          }
+        ],
+        "minWidth": 12,
+        "maxWidth": 24,
+        "waterY": 62,
+        "depth": 4,
+        "bank": 5,
+        "hills": 12,
+        "trees": 22,
+        "beach": true,
+        "biomes": true,
+        "waterBiome": "minecraft:river",
+        "bankBiome": "minecraft:meadow",
+        "hillBiome": "minecraft:forest",
+        "boulevard": "L2",
+        "street": "L4",
+        "walk": true,
+        "required": true,
+        "source": {
+          "id": "city-banded-ground",
+          "revision": 2,
+          "recipeId": "city-banded",
+          "recipeRevision": 2
+        }
+      },
+      "area": {
+        "minX": -320,
+        "minY": 36,
+        "minZ": -256,
+        "maxX": 319,
+        "maxY": 155,
+        "maxZ": 255
+      },
+      "connections": [
+        {
+          "x": 19,
+          "y": 64,
+          "z": -244,
+          "roadId": "north"
+        },
+        {
+          "x": -308,
+          "y": 64,
+          "z": 194,
+          "roadId": "west"
+        }
+      ],
+      "counts": {
+        "warehouse": 48,
+        "residential": 56,
+        "shop": 16
+      },
+      "seed": 1997,
+      "mainWidth": 7,
+      "branchWidth": 5,
+      "spacing": 54,
+      "sidewalk": 2,
+      "maxSlope": 6,
+      "setback": 2,
+      "gap": 4,
+      "waterBuffer": 2,
+      "noBuild": [],
+      "keepIds": [],
+      "excludedLotIds": [],
+      "zoning": {
+        "warehouse": "west",
+        "residential": "east",
+        "shop": "main"
+      },
+      "styles": {
+        "warehouse": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "road": {
+          "id": "industrial-90s",
+          "revision": 1
+        }
+      }
+    },
+    "algorithm": "waterside-1",
+    "objects": 244,
+    "batches": 65,
+    "buildings": {
+      "warehouse": 48,
+      "residential": 56,
+      "shop": 16
+    },
+    "access": 120,
+    "roads": [
+      [
+        "city-bridge",
+        "L3"
+      ],
+      [
+        "city-collector",
+        "L3"
+      ],
+      [
+        "city-boulevard",
+        "L2"
+      ],
+      [
+        "city-promenade",
+        "L7"
+      ],
+      [
+        "city-main",
+        "L4"
+      ],
+      [
+        "city-north-1",
+        "L4"
+      ],
+      [
+        "city-north-2",
+        "L4"
+      ],
+      [
+        "city-north-3",
+        "L4"
+      ],
+      [
+        "city-south-1",
+        "L4"
+      ],
+      [
+        "city-lane",
+        "L6"
+      ],
+      [
+        "city-yard",
+        "L5"
+      ]
+    ],
+    "routes": 127,
+    "freight": 53,
+    "walk": 72,
+    "scores": [
+      {
+        "selected": true,
+        "connected": true,
+        "ready": true,
+        "usable": 86734,
+        "missing": 0,
+        "earthwork": 377044,
+        "passed": 120,
+        "unresolved": 0,
+        "variant": 0,
+        "walkDetour": 6280,
+        "bridge": 44,
+        "tunnel": 0,
+        "piers": 3,
+        "greenLoss": 92268,
+        "reasons": []
+      }
+    ],
+    "construction": {
+      "cut": 25566,
+      "fill": 351478,
+      "writes": 1477454,
+      "roadColumns": 50068,
+      "footprintColumns": 42200
+    },
+    "before": {
+      "chunks": 0,
+      "unknown": 0,
+      "water": 0,
+      "buffer": 0,
+      "protected": 0,
+      "reserved": 0,
+      "available": 327680
+    },
+    "survey": {
+      "chunks": 0,
+      "unknown": 0,
+      "water": 12783,
+      "buffer": 3444,
+      "protected": 0,
+      "reserved": 0,
+      "available": 311453
+    },
+    "layers": [
+      {
+        "id": "city-hills-west",
+        "stage": "land",
+        "changed": 147507,
+        "biomes": 0,
+        "chunks": 104,
+        "batches": 4
+      },
+      {
+        "id": "city-hills-east",
+        "stage": "land",
+        "changed": 128399,
+        "biomes": 0,
+        "chunks": 91,
+        "batches": 3
+      },
+      {
+        "id": "city-river",
+        "stage": "land",
+        "changed": 76423,
+        "biomes": 957,
+        "chunks": 98,
+        "batches": 4
+      },
+      {
+        "id": "city-bank",
+        "stage": "banks",
+        "changed": 6566,
+        "biomes": 0,
+        "chunks": 121,
+        "batches": 4
+      },
+      {
+        "id": "city-biome-hill",
+        "stage": "banks",
+        "changed": 0,
+        "biomes": 4664,
+        "chunks": 237,
+        "batches": 8
+      },
+      {
+        "id": "city-biome-bank",
+        "stage": "banks",
+        "changed": 0,
+        "biomes": 978,
+        "chunks": 137,
+        "batches": 5
+      },
+      {
+        "id": "city-trees",
+        "stage": "finish",
+        "changed": 112081,
+        "biomes": 0,
+        "chunks": 923,
+        "batches": 29
+      }
+    ]
+  },
+  "game": {
+    "folder": "MCarcher-Songsha",
+    "bytes": 1278124,
+    "sha256": "9c43b52cc0397631aa09710bcc56255eece3bcfe8ac1a3ce0cdbc45ff47f78e4",
+    "batches": 18,
+    "fringe": 140,
+    "regions": 4,
+    "changes": 4010207,
+    "biomes": 6589,
+    "verified": {
+      "dataVersion": 3465,
+      "spawn": {
+        "x": 18,
+        "y": 65,
+        "z": -257
+      },
+      "chunks": 1428,
+      "cells": 140378112,
+      "air": 92160300,
+      "caveAir": 0,
+      "sources": 38074,
+      "quarts": 2193408,
+      "river": 957,
+      "blockDifferences": 0,
+      "biomeDifferences": 0
+    }
+  }
+}

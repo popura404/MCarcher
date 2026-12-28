@@ -45,7 +45,7 @@ export function terrainReport(c:NaturePreview,terrainId:string){
  const entries=(d:Record<string,number>)=>Object.fromEntries(Object.entries(d).sort((a,b)=>b[1]-a[1]).slice(0,128))
  return structuredClone({
   terrainId,ready,independent,objectId:item?.id,operation:item?.nature?.operation,area:item?.nature?.area,
-  retained:retained.slice(0,128),retainedCount:retained.length,report,
+  retained:retained.slice(0,128),retainedCount:retained.length,report,...(c.replacement?{replacement:c.replacement}:{}),
   stats:{...stats,rules:entries(stats.rules),materials:entries(stats.materials)},
   hint:independent?'复核后用 save_project 携带 terrainId、confirm=true 和新路径保存独立工程，不切换草稿。':
    '复核后用 apply_terrain 携带 terrainId 和 confirm=true 确认一次可撤销的修改。另行保存和导出。'

@@ -2,6 +2,7 @@ import type {SamplingContext} from '../agent-sample'
 import {bounds,type Bounds,type Project} from '../model'
 import {finishNetwork} from './roads'
 import {roadSite,RoadFailure} from './roads-site'
+import {objectDigest} from '../city/revisit'
 import {reviewKey} from './stage'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanIssue,PlanOptions,Survey} from './types'
 
@@ -19,7 +20,7 @@ export function compareDistricts(before:DistrictCandidate,after:DistrictCandidat
  for(const o of after.items){
   const previous=old.get(o.id)
   if(!previous)added.push(o.id)
-  else if(JSON.stringify(o)===JSON.stringify(previous))retained.push(o.id)
+  else if(o===previous||(o.kind==='terrain'?objectDigest(o)===objectDigest(previous):JSON.stringify(o)===JSON.stringify(previous)))retained.push(o.id)
   else changed.push(o.id)
   old.delete(o.id)
  }

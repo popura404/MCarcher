@@ -18,7 +18,8 @@ function chinese(value:string){
  if(!m)throw Error('数量未能识别，请用整数填写')
  return String((m[1]===undefined?0:Number(m[1]||1)*100)+(m[2]===undefined?0:Number(m[2]||1)*10)+Number(m[3]))
 }
-const normalize=(value:string)=>value.normalize('NFKC').replace(/\s+/g,'').replace(/[零〇一二两三四五六七八九十百]+/g,chinese)
+export const normalize=(value:string)=>value.normalize('NFKC').replace(/\s+/g,'')
+ .replace(/百分之([零〇一二两三四五六七八九十百\d]+)/g,'$1%').replace(/[零〇一二两三四五六七八九十百]+/g,chinese)
 
 function numeric(text:string){
  const out:Settings={}
@@ -59,6 +60,8 @@ function quantity(part:string,k:Use,pattern=aliases[k]){
  const after=new RegExp(noun+'(?:数量|需要|总共|合计|共计|共|建|要|有|改为|改成|设为|调整为|减少到|减少至|增加到|增加至|增至|减至|为|=|:)*(\\d+)'+unit+'?(?![\\d层格米年])','g')
  const found=[...part.matchAll(before)]
  const values=new Set((found.length?found:[...part.matchAll(after)]).map(m=>Number(m[1])))
+ const change=new RegExp(noun+'(?:从|由)\\d+'+unit+'?(?:减至|减少到|减少至|降到|降至|减到|增至|增加到|增加至|改为|调整为|→)(\\d+)','g')
+ for(const m of part.matchAll(change))values.add(Number(m[1]))
  if(new RegExp('(?:不建|不设|不要|取消|不需要|不安排|不布置|无)(?:新|任何)?'+noun).test(part))values.add(0)
  if(values.size>1)throw Error(names[k]+'数量不一致，请明确目标总数')
  return [...values][0] as number|undefined
@@ -75,16 +78,26 @@ function reference(site:Site,part:string){
   throw Error('没有匹配的工程风格，请指定预设名称或编号')
 }
 
+function uniqueNames(items:Site['objects'],part:string){
+ const names=new Set<string>()
+ for(const o of items){
+  if(!o.name||!part.includes(o.name))continue
+  if(names.has(o.name))throw Error('选区内有多个同名对象「'+o.name.slice(0,48)+'」，请在地图上选择或指定唯一编号')
+  names.add(o.name)
+ }
+}
+
 function protect(site:Site,part:string,ids:Set<string>){
  const allBuildings=/(?:原有|现有|原来|已有|原来的|所有|全部|旧)?建筑/.test(part)
  const allRoads=/(?:原有|现有|既有|已有|原来的|所有|全部|旧)道?路/.test(part)
  const factory=/(?:旧|原有|现有|原来|已有)(?:厂房|仓库)/.test(part)
  const matches=site.objects.filter(o=>part.includes(o.id)||o.name&&part.includes(o.name)||
   o.kind==='building'&&(allBuildings||factory&&o.style==='warehouse')||o.kind==='road'&&allRoads)
+ uniqueNames(matches,part)
  if(factory&&!matches.some(o=>o.kind==='building'&&o.style==='warehouse'))
   throw Error('选区内找不到要保留的旧厂房，请在地图上指定保留对象')
  for(const o of matches)ids.add(o.id)
- if(!matches.length&&!allBuildings&&!allRoads&&!/(?:绿带|绿化|河岸|水岸|水面|保护区|禁建|入口|通道|地块|方位|侧|道路|风格)/.test(part)
+ if(!matches.length&&!allBuildings&&!allRoads&&!/(?:绿带|绿化|河岸|水岸|水面|河道|河流|水体|河床|水系|林带|植被|群系|低丘|山丘|丘陵|沙滩|保护区|禁建|入口|通道|地块|方位|侧|道路|风格)/.test(part)
     &&!(site.previous&&uses.some(k=>new RegExp(aliases[k]).test(part))))
   throw Error('无法定位要保留的对象，请在选区内选择对象或标记禁建范围')
 }
@@ -94,24 +107,27 @@ export function readWords(site:Site){
  const text=normalize(raw)
  if(/^(?:随便|随意|不知道|不确定|你看着办|待定)(?:弄1下|建点什么|安排|建|吧)?[。!？?]*$/.test(text))
   throw Error('请先明确用途和规划目标')
- if(/(?:\d\.\d|负\d|(?:^|[=:为至到]|种子|间距|楼距|退距|宽度|建)-\d|\d千(?:栋|座|家|间)|\d(?:到|至|[-~])\d(?:栋|间|幢|座|家))/.test(text))
+ const numbers=site.spec.city?text.replace(/(水位|水面高程|河面高程|河面标高)(?:设为|改为|为|调至|调整为|=|:)?-\d+/g,''):text
+ if(/(?:\d\.\d|负\d|(?:^|[=:为至到]|种子|间距|楼距|退距|宽度|建)-\d|\d千(?:栋|座|家|间)|\d(?:到|至|[-~])\d(?:栋|间|幢|座|家))/.test(numbers))
   throw Error('请使用明确的非负整数指定数量和规划参数')
  const action=text.replace(/(?:不可|不要|不得|禁止|不能|不允许|不|别)(?:擅自|直接|再)?(?:拆除|拆掉|拆|移除|破坏|删除|清除|覆盖|改动|写入|施工)/g,'保留')
- if(/(?:删除|拆除|拆掉|拆迁|移除|推平|夷平|清空|破坏|覆盖原|强行|绕过保护|忽略保护|直接施工|写入|写回|自动确认|自动提交|导出存档|清除区块)/.test(action))
+ if(/(?:删除|拆除|拆掉|拆迁|移除|推平|夷平|清空|破坏|覆盖原|强行|绕过保护|忽略保护|跳过预检|绕过预检|直接施工|写入|写回|写档|写存档|自动确认|自动提交|导出存档|清除区块)/.test(action))
   throw Error('规划只生成待复核的新增方案，请去掉拆除、写入存档或绕过保护的要求')
  if(/(?:坐标|[xyz]\s*[:=]\s*-?\d|[（(]\s*-?\d+\s*[,，]\s*-?\d+\s*[,，]\s*-?\d+)/i.test(raw))
   throw Error('请在地图或表单中设置范围和接点，不使用文本中的坐标')
  const river=/沿河|沿着.{0,5}河|河岸|滨河|河边|河畔|河道|临河/.test(text)
- if(river&&!site.wet&&!site.project.world)throw Error('当前选区没有可识别的河道，请选择含河岸的范围或关联底图')
+ if(river&&!site.spec.city&&!site.wet&&!site.project.world)throw Error('当前选区没有可识别的河道，请选择含河岸的范围或关联底图')
  const industrial=/工业区|工业园|厂区|工业街区|工业风|工业地带/.test(text)
  const housing=/住宅区|小区|居民区|住宅街区/.test(text)
- const sparse=/更疏|稀疏|疏[1点些]|疏朗|降低密度|减少密度|宽松/.test(text)
+ const sparse=/更疏|稀疏|疏[1点些]|疏朗|疏化|(?:降低|减少)(?:住宅|仓库|商铺)?密度|宽松/.test(text)
  const dense=/更密|紧凑|密[1点些]|加密|提高密度|增加密度/.test(text)
  if(sparse&&dense)throw Error('同时要求加密和疏化，请明确密度方向')
- const revise=/局部|重算|只改|只把|改得|改成|改为|改到|调整现有|前[1个]方案|原方案|更疏|更密/.test(text)||
+ const revise=/局部|重算|只改|只把|改得|调整现有|前[1个]方案|原方案|更疏|更密/.test(text)||
+  (!site.spec.city||!!site.previous)&&/改成|改为|改到/.test(text)||
   !!site.previous&&(sparse||dense||/调整|重排|重新分配|锁定|[东西南北][侧边部面区]|楼距/.test(text))
  const roadOnly=/(?:只|仅)(?:规划|修建|铺设|建设|做|建|要|铺|设|生成)?(?:道路|路网|主路|主干路|主干道)|不建(?:楼|建筑)/.test(text)
- const settings=numeric(text),counts:Partial<Counts>={},zoning:Zoning={},styles:DistrictStyles={}
+ const settings=numeric(site.spec.city?text.replace(/(支路|主干道|主干路)\d+级/g,'$1'):text)
+ const counts:Partial<Counts>={},zoning:Zoning={},styles:DistrictStyles={}
  let factories:number|undefined
  const mentioned=new Set<Use>(),keepIds=new Set(site.spec.keepIds),roadIds=new Set<string>()
  const regions=new Set<Region>(),locks=new Set<Region>()
@@ -119,14 +135,17 @@ export function readWords(site:Site){
  const common:DistrictStyles={}
  function assign(style:StylePreset,targets:StyleKind[]){
   const dest=targets.length?styles:common
-  if(!targets.length)targets=style.appliesTo
+  if(!targets.length)targets=site.spec.city&&style.id==='industrial-90s'?['warehouse','road']:style.appliesTo
   for(const k of targets){
    if(!style.appliesTo.includes(k))throw Error('所选风格不适用于'+(k==='road'?'道路':names[k]))
    if(dest[k]&&dest[k]?.id!==style.id)throw Error('同一用途指定了不同风格，请选择一套')
    dest[k]={id:style.id,revision:style.revision}
   }
  }
- for(const clause of raw.split(/[。,.、;!?\n]+|(?:并且|并|再|和|与|以及)(?=(?:[东西南北][侧边部面区]|沿街|锁定|保留|调整|只把|建造|设置))/)){
+ // A trailing region in "锁定仓库和西侧区域" shares the first verb.
+ // Otherwise the ordinary clause split treats it as a second edit area.
+ const clauses=raw.replace(/((?:锁定|保留)[^。,;!?、\n]{1,48}?)(?:和|与|以及)(?=[东西南北][侧边部面区](?:区域|范围|地块|片区)?(?:[。,;!?、\n]|$))/g,'$1,锁定')
+ for(const clause of clauses.split(/[。,.、;!?\n]+|(?:并且|并|再|和|与|以及)(?=(?:[东西南北][侧边部面区]|沿街|锁定|保留|调整|只把|建造|设置))/)){
   if(!clause.trim())continue
   const part=normalize(clause)
   if(/保留|锁定|留下|保护原|不拆|不动|不改动|保持原/.test(part)){
@@ -136,6 +155,7 @@ export function readWords(site:Site){
   }
   if(/接入|连接|接上|对接|连通/.test(part)){
    const hits=site.roads.filter(o=>clause.includes(o.id)||o.name&&clause.includes(o.name))
+   uniqueNames(hits,clause)
    for(const road of hits)roadIds.add(road.id)
    if(!hits.length&&/(?:接入|连接|接上|对接|连通)(?:「|“|编号|ID|id)/.test(part))throw Error('指定接入道路不存在或不可用，请在地图中选择')
   }

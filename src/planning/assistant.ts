@@ -1,7 +1,7 @@
 import {$,errorText,escapeHtml as esc,invoke} from '../api'
 import type {Bounds,Project} from '../model'
 import {field,get,icon,input,pair,val} from '../ui'
-import {districtModelRequest,interpretDistrict,type DistrictUnderstanding} from '../urban/intent'
+import {districtModelRequest,interpretDistrictAt,type DistrictUnderstanding} from '../urban/intent'
 import type {DistrictCandidate,DistrictSpec} from '../urban/types'
 import {xyz} from './diagram'
 
@@ -37,11 +37,13 @@ export function assistantFields(){
 }
 function details(project:Project,answer:DistrictUnderstanding){
  const {spec,edit}=answer,b=spec?.area??edit?.area
- const result=[answer.summary]
+ const result=[answer.summary,...(answer.defaults?.length?['默认值 · '+answer.defaults.join('，')]:[])]
  if(b)result.push(range(b)+'　Y '+b.minY+'…'+b.maxY)
  if(spec){
   const {connections,mainWidth,branchWidth,spacing}=spec
-  result.push('主干路 '+mainWidth+' 格 · '+(spacing?'支路 '+branchWidth+' 格 · 间距 '+spacing+' 格':'不建支路'))
+  if(spec.city)result.push((spec.city.water==='none'?'大道 ':'滨河大道 ')+spec.city.boulevard+' · 街道 '+spec.city.street+
+   (spec.city.water==='new'?' · 水位 Y'+spec.city.waterY:spec.city.water==='existing'?' · 保留现有水位':''))
+  else result.push('主干路 '+mainWidth+' 格 · '+(spacing?'支路 '+branchWidth+' 格 · 间距 '+spacing+' 格':'不建支路'))
   const names=new Map(project.objects.map(o=>[o.id,o.name]))
   for(const [i,p] of connections.entries())result.push(String.fromCharCode(65+i)+'　'+(p.roadId?names.get(p.roadId)+'　':'')+xyz(p))
   if(spec.keepIds.length)result.push('保留 '+spec.keepIds.slice(0,8).map(id=>names.get(id)).join('、')+(spec.keepIds.length>8?' 等':''))
@@ -49,14 +51,17 @@ function details(project:Project,answer:DistrictUnderstanding){
  return result.map(line=>'<p>'+esc(line)+'</p>').join('')
 }
 
-export function planningAssistant(project:Project,actions:Actions,session:PlanningAssistant,carryPrompt:boolean){
+export function planningAssistant(ctx:import('../agent-sample').SamplingContext,actions:Actions,session:PlanningAssistant,carryPrompt:boolean){
+ const {project}=ctx
  const input=$<HTMLTextAreaElement>('planPrompt'),answer=$('planAnswer'),text=$('planUnderstanding')
  const fill=$('planFill'),dismiss=$('planDismiss'),stop=$('planAskStop')
  const ask=$<HTMLButtonElement>('planAsk'),local=$<HTMLButtonElement>('planLocal')
  const drawer=$('planEndpoint'),service=$('planService'),url=get('planUrl'),key=get('planKey')
  const normal='沿河建设九十年代工业区，西侧布置 18 栋仓库，东侧建设 10 栋住宅，沿街设置 4 间商铺，保留旧厂房和河岸绿化带。'
+ const channel='北边做低缓山丘。让一条宽窄变化的河从西北流向东南，内弯留沙滩。沿河修滨河大道和步道，南侧建九十年代工业区。主干道接外部公路，支路通到厂门。住宅之间留小巷和绿化，保留旧厂房与现有入口。'
  const sparse='只把东侧住宅改得更疏'
  const prompts=[carryPrompt?session.prompt??'':'','']
+ let survey:AbortController|undefined
  let index=0,token:string|undefined,result:DistrictUnderstanding|undefined
  function mode(edit:boolean){
   clear()
@@ -75,6 +80,7 @@ export function planningAssistant(project:Project,actions:Actions,session:Planni
   ask.innerHTML=icon('Sparkles')+(busy?'等待回复…':'发送并理解')
  }
  function clear(){
+  survey?.abort();survey=undefined
   if(token)void invoke('cancelAsk',{requestId:token}).catch(()=>{})
   token=undefined
   lock(false);result=undefined;answer.hidden=true;text.replaceChildren()
@@ -114,7 +120,19 @@ export function planningAssistant(project:Project,actions:Actions,session:Planni
     }
     actions.check();expanded(false)
    }
-   const value=interpretDistrict(project,prompt,base,previous,reply)
+   const controller=survey=new AbortController()
+   lock(true);actions.waiting(true)
+   let value:DistrictUnderstanding
+   try{
+    value=await interpretDistrictAt(ctx,prompt,base,previous,reply,{signal:controller.signal})
+    if(controller.signal.aborted)return
+   }catch(e){
+    if(controller.signal.aborted)return
+    throw e
+   }finally{
+    if(survey===controller){survey=undefined;lock(false)}
+   }
+   actions.check()
    const title=value.source==='local'?'本地理解':'模型建议'
    if(value.questions.length){
     show('<b>请补充要求</b>'+value.questions.map(q=>'<p>'+esc(q)+'</p>').join(''),false,true);return
@@ -130,7 +148,7 @@ export function planningAssistant(project:Project,actions:Actions,session:Planni
  input.value=prompts[0]
  url.oninput=()=>{key.value='';keyHint()}
  $('planAssistant').oninput=()=>clear()
- $('planExample').onclick=()=>{clear();input.value=index?sparse:normal;input.focus()}
+ $('planExample').onclick=()=>{clear();input.value=index?sparse:get('city.water').value==='new'?channel:normal;input.focus()}
  service.onclick=()=>expanded(drawer.hidden)
  local.onclick=()=>void understand(false)
  ask.onclick=()=>void understand(true)

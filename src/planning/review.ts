@@ -2,15 +2,20 @@ import {$,escapeHtml as esc} from '../api'
 import {lengthOf,type Point} from '../model'
 import {icon} from '../ui'
 import type {DistrictCandidate,DistrictLot,Street} from '../urban/types'
-import {frontage,lotLabel,uses,xyz,type Stage} from './diagram'
+import {frontage,lotLabel,uses,xyz,type Stage,stages,titles,lastStage} from './diagram'
 import type {planningMap} from './map'
 
-const stages:Stage[]=['roads','lots','buildings']
-const titles={roads:'道路',lots:'地块',buildings:'建筑'}
-const labels={roads:['已有','保护区','主路','支路'],lots:['已有','保护区','地块','留空'],buildings:['仓库','住宅','商铺','入口']}
+const classic:Stage[]=['roads','lots','buildings']
+const labels:Record<Stage,string[]>={
+ roads:['已有','保护区','主路','支路'],lots:['已有','保护区','地块','留空'],buildings:['仓库','住宅','商铺','入口'],
+ site:['已有','保护区'],land:['已有','保护区','丘陵'],banks:['已有','保护区','岸线'],finish:['仓库','住宅','商铺','入口']
+}
+function nav(steps:Stage[]){
+ return steps.map((s,i)=>'<button type="button" data-stage="'+s+'" '+(i?'disabled':'class="on"')+'>'+(i+1)+'　'+titles[s]+'</button>').join('')
+}
 export const stepControls=`
  <div class="planToolbar">
-  <div id="planStages">${stages.map((s,i)=>'<button type="button" data-stage="'+s+'" '+(i?'disabled':'class="on"')+'>'+(i+1)+'　'+titles[s]+'</button>').join('')}</div>
+  <div id="planStages">${nav(classic)}</div>
   <div class="planKey" id="planKey"></div>
  </div>`
 export const reviewDetails=`
@@ -33,7 +38,7 @@ export const nextControls=`
  <button type="button" id="planNext" class="primary" hidden></button>
  <button type="button" id="confirmPlan" class="primary" hidden>确认加入工程</button>`
 const percent=(grade:number)=>Math.round(grade*10)/10+'%'
-const grade=(s:Street)=>s.road.width+' 格宽 · '+lengthOf(s.road)+' 格长 · 最大纵坡 '+percent(s.grade)
+const grade=(s:Street)=>s.road.network?s.road.network.grade+' · '+lengthOf(s.road)+' 格长 · '+s.road.network.crossings.length+' 处过街 · '+s.road.network.spans.length+' 段特殊结构':s.road.width+' 格宽 · '+lengthOf(s.road)+' 格长 · 最大纵坡 '+percent(s.grade)
 const direction=(l:DistrictLot)=>'朝'+frontage[l.front]+' · '+l.width+' × '+l.depth+' · Y '+l.y+' · 入口 '+xyz(l.entry)
 const actual=(c:DistrictCandidate)=>Object.entries(uses).map(([id,name])=>{
  const use=id as keyof typeof uses
@@ -62,6 +67,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  const toggle=$<HTMLButtonElement>('togglePlanIssues')
  const lock=$<HTMLButtonElement>('lockLot')
  let current:DistrictCandidate|undefined,step:Stage='roads'
+ let lastValid=false
  let focus:Point|undefined
  function issueVisibility(hidden:boolean){
   const all=current?.issues??[],errors=all.filter(i=>i.level==='error').length,warnings=all.filter(i=>i.level==='warning').length
@@ -75,21 +81,22 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  toggle.onclick=()=>issueVisibility(!issues.hidden)
  function buttons(){
   const c=current,lot=c?.lots[target.selectedIndex-1]
-  const road=step==='roads',hidden=road||!lot||lot.status==='blocked'
+  const hidden=stages.indexOf(step)<4||!lot||lot.status==='blocked'
   lock.hidden=hidden||!c?.ready||lot.status==='excluded'
   const locked=!!lot&&controls.locked(lot.id)
   lock.innerHTML=icon(locked?'LockOpen':'Lock')+(locked?'解锁':'锁定')
   omit.hidden=hidden
-  omit.disabled=locked||!controls.canAccept()
+  omit.disabled=lastValid||locked||!controls.canAccept()
   omit.textContent=lot?.status==='excluded'?'恢复并重算':'排除并重算'
   accept.disabled=!c?.ready||!controls.canAccept()
-  preview.disabled=!c?.items.length||!controls.canAccept()
+  preview.disabled=!c?.items.length&&(!c?.city||!c.ready)||!controls.canAccept()
  }
  function detail(){
   const c=current
   if(!c)return
   const i=target.selectedIndex-1,s=c.network.roads[i],lot=c.lots[i]
-  const road=step==='roads',selected=road?s:lot
+  const early=stages.indexOf(step)<3
+  const road=step==='roads',selected=early?undefined:road?s:lot
   buttons()
   const buildingId=lot?.buildingId&&c.ids[lot.buildingId]
   const entry=buildingId?c.access.buildings.find(b=>b.id===buildingId)?.entry:undefined
@@ -98,8 +105,9 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   map.show(c,step,selected?.id)
   const {survey,network}=c
   const terrain='可用 '+survey.available+' 格 · 水面 '+survey.water+' 格 · 未知 '+survey.unknown+' 格'
-  const summary=road?'最大纵坡 '+percent(Math.max(0,...network.roads.map(s=>s.grade)))+' · 断头路 '+network.deadEnds.length+' · '+terrain:
-   step==='lots'?'选择地块查看临街方向、入口与可建尺寸，可逐块排除。':inspected(c)+' · 新增 '+c.items.length+' 个对象和 '+c.marks.length+' 个书签'
+  const summary=early?step==='site'?'原场地 · 可用 '+c.city!.before.available+' 格 · 未知 '+c.city!.before.unknown+' 格':terrain:
+   road&&c.city?'分级道路 '+network.roads.length+' 条 · '+terrain:road?'最大纵坡 '+percent(Math.max(0,...network.roads.map(s=>s.grade)))+' · 断头路 '+network.deadEnds.length+' · '+terrain:
+   step==='lots'?'选择地块查看临街方向、入口与可建尺寸，可逐块排除。':inspected(c)+(c.spec.revisit?' · 原址复核 '+c.items.length+' 个对象':' · 新增 '+c.items.length+' 个对象和 '+c.marks.length+' 个书签')
   text.textContent=selected?road?grade(s)+(s.detour?' · 绕行'+s.detour:''):
    (step==='lots'?direction(lot)+(lot.reason?' · '+lot.reason:''):description(c,lot)):summary
   text.title=text.textContent
@@ -121,9 +129,15 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const lot=current?.lots[target.selectedIndex-1]
   if(lot&&!lock.hidden)controls.lock(lot.id)
  }
+ const sequence=()=>current?.city?stages:classic
  function stage(s:Stage){
   const c=current
+  const steps=sequence()
+  if(!steps.includes(s))s=steps[0]
   step=s
+  const early=stages.indexOf(s)<3
+  const index=steps.indexOf(s),end=s===lastStage(c)
+  if($('planStages').childElementCount!==steps.length)$('planStages').innerHTML=nav(steps)
   $('planning').dataset.step=s
   key.innerHTML=labels[s].map(item=>'<span>'+item+'</span>').join('')
   if(c?.survey.water)key.innerHTML+='<span class="planWater">水面</span>'
@@ -134,12 +148,14 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   }
   details.hidden=!c
   buttons()
-  preview.title=s==='buildings'?'在编辑器内对照全部新增对象':'在编辑器内对照新增道路'
-  next.hidden=!c||s==='buildings';back.hidden=!c||s==='roads'
-  next.innerHTML='查看'+(s==='roads'?'地块':'建筑')+icon('ChevronRight')
-  accept.hidden=!c||s!=='buildings'
+  preview.innerHTML=icon('Eye')+(lastValid?'预览上个方案':'在地图预览')
+  preview.title='在编辑器对照'+(lastValid?'上个方案的':'')+titles[s]+'阶段与原场地'
+  next.hidden=!c||end;back.hidden=!c||!index
+  next.innerHTML='查看'+(titles[steps[index+1]]??'')+icon('ChevronRight')
+  accept.hidden=!c||!end
+  accept.textContent=c?.spec.revisit?'确认更新街区':'确认加入工程'
   run.className=c?'bordered':'primary'
-  issueVisibility(!!c&&s==='buildings'&&!c.issues.some(i=>i.level!=='info'))
+  issueVisibility(!!c&&(c.city?!c.issues.some(i=>i.level==='error'):end&&!c.issues.some(i=>i.level!=='info')))
   if(!c)return
   const {roads,joins}=c.network
   const length=roads.reduce((n,a)=>n+lengthOf(a.road),0)
@@ -147,7 +163,14 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
    '排除 '+c.lots.filter(l=>l.status==='excluded').length+' 块':c.ready?'可确认方案':'请先解决冲突'
   counts.textContent=s==='roads'?roads.length+' 条道路 · 总长 '+length+' 格 · 同高连接 '+joins.length+' 处':s==='lots'?
    c.lots.length+' 块地 · 已安排 '+c.lots.filter(l=>l.status==='built').length+' 块 · 留空 '+c.lots.filter(l=>l.status==='available'||l.status==='blocked').length+' 块':actual(c)
-  target.innerHTML=s==='roads'?'<option>全部道路</option>'+roads.map(a=>'<option>'+esc(a.road.name)+'</option>').join(''):
+  target.hidden=early
+  if(early){
+   status.textContent=s==='site'?'原场地':s==='land'?'山地与水系':'岸线与群系'
+   const measured=s==='site'?c.city!.before:c.survey
+   counts.textContent='可建 '+measured.available+' 格 · 岸带退避 '+measured.buffer+' 格 · 保护 '+measured.protected+' 格'
+  }else if(c.city&&s==='buildings')status.textContent=inspected(c)
+  if(lastValid)status.textContent='试算中止 · 图中为上个方案'
+  target.innerHTML=early?'<option>全区</option>':s==='roads'?'<option>全部道路</option>'+roads.map(a=>'<option>'+esc(a.road.name)+'</option>').join(''):
    '<option>全部地块</option>'+c.lots.map((l,i)=>'<option>'+lotLabel(i)+' · '+(l.status==='excluded'?'排除':l.use?uses[l.use]:'空地')+'</option>').join('')
   detail()
  }
@@ -155,8 +178,8 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const s=(e.target as Element).closest('button')?.dataset.stage as Stage|undefined
   if(s&&current)stage(s)
  }
- back.onclick=()=>stage(step==='buildings'?'lots':'roads')
- next.onclick=()=>stage(step==='roads'?'lots':'buildings')
+ back.onclick=()=>stage(sequence()[sequence().indexOf(step)-1])
+ next.onclick=()=>stage(sequence()[sequence().indexOf(step)+1])
  issues.onclick=e=>{
   const i=(e.target as Element).closest<HTMLElement>('[data-issue]')?.dataset.issue
   const p=current?.issues[Number(i)]?.point
@@ -167,17 +190,17 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   get step(){return step},
   pick,buttons,stage,
   clear(){
-   current=undefined
+   current=undefined;lastValid=false
    map.show();map.survey()
    issues.replaceChildren();counts.textContent=''
    stage('roads')
   },
-  show(c:DistrictCandidate,preferred:Stage,id=''){
-   current=c
+  show(c:DistrictCandidate,preferred:Stage,id='',fallback=false){
+   current=c;lastValid=fallback
    const rank={error:0,warning:1,info:2}
-   issues.innerHTML=c.issues.map((issue,i)=>({...issue,i})).sort((a,b)=>rank[a.level]-rank[b.level]).map(({level,message,point,i})=>'<div class="planIssue '+(level==='info'?'':'warn')+'" data-level="'+level+'">'+
+   issues.innerHTML=c.issues.map((issue,i)=>({...issue,i})).sort((a,b)=>rank[a.level]-rank[b.level]).map(({level,message,point,i,suggestion})=>'<div class="planIssue '+(level==='info'?'':'warn')+'" data-level="'+level+'">'+
     (point?'<button type="button" data-issue="'+i+'" title="定位到 '+xyz(point)+'">'+icon('LocateFixed')+'定位</button>':'')+
-    '<span>'+esc(message)+'</span></div>').join('')
+    '<span>'+esc(message)+(suggestion?'。'+esc(suggestion):'')+'</span></div>').join('')
    issues.scrollTop=0
    stage(preferred)
    if(id)pick(id)

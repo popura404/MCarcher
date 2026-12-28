@@ -7,6 +7,7 @@ import {validateCatalogData} from './catalog-data'
 import {validateLayer,encodeLayer,decodeLayer} from './terrain/archive'
 import {emitNature,natureColumn} from './terrain/store'
 import type {NatureLayer} from './terrain/types'
+import {validateCityPlans} from './city/records'
 import {readStylePresets} from './styles/data'
 import type {StylePreset} from './styles/types'
 import {validateTemplate} from '../engine/prefabs.ts'
@@ -24,6 +25,7 @@ export type ChangeSet={palette:string[],changes:number[][]}
 export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied',biomes?:ChangeSet}
 export type CatalogData={blocks:import('./registry').BlockInfo[],biomes?:string[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
 export interface Project{
+ cityPlans?:import('./city/types').CityRecord[]
  catalog?:CatalogData
  stylePresets?:StylePreset[]
  format:'mc-map-studio-1'|'mc-map-studio-2'|'mc-map-studio-3'|'mc-map-studio-4';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number,projectFolder?:string};
@@ -136,6 +138,7 @@ function decode(str:string){
  return new Uint16Array(a.buffer,a.byteOffset,a.byteLength/2)
 }
 export function serialize(p:Project,view:View){
+ if(p.cityPlans!==undefined)validateCityPlans(p.cityPlans)
  const format=projectFormat(p.objects,p.patches)
  if(format==='mc-map-studio-4')for(const o of p.objects)if(o.kind==='road'&&o.network)valid(o)
  if(format!=='mc-map-studio-1')validateAssemblies(p.objects,format)
@@ -188,6 +191,7 @@ export function parseProject(text:string):Project&{view:View}{
  if(!['mc-map-studio-1','mc-map-studio-2','mc-map-studio-3','mc-map-studio-4'].includes(p?.format)||typeof p.name!=='string'||!Array.isArray(p.objects)||!Array.isArray(p.marks)||!Array.isArray(p.library)||!Array.isArray(p.zones)||!Array.isArray(p.patches)||!Number.isInteger(p.ground)||Math.abs(p.ground)>4096)throw Error('工程格式错误')
  if(p.format<'mc-map-studio-3'&&p.patches.some((h:HistoryPatch)=>h?.biomes!==undefined))throw Error('群系历史须使用 mc-map-studio-3')
  if(p.world&&(!p.world.path||!p.world.dimension||typeof p.world.path!=='string'||typeof p.world.dimension!=='string'||!Number.isInteger(p.world.dataVersion)))throw Error('关联存档信息无效')
+ if(p.cityPlans!==undefined)validateCityPlans(p.cityPlans)
  if(p.catalog!==undefined)validateCatalogData(p.catalog)
  if(p.stylePresets!==undefined)p.stylePresets=readStylePresets(p.stylePresets)
  const assets=p.assets||[]

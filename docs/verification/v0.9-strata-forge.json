@@ -1,0 +1,92 @@
+{
+  "example": "strata catalog",
+  "fixture": {
+    "name": "MCarcher Strata QA",
+    "ground": 64,
+    "spawn": {
+      "x": 0,
+      "y": 65,
+      "z": 0
+    },
+    "chunks": 9,
+    "blocks": 884736,
+    "biomeCells": 13824
+  },
+  "registry": {
+    "mod": "mcarcher_strata",
+    "version": "0.1.0",
+    "block": {
+      "id": "mcarcher_strata:banded_stone",
+      "defaultState": "mcarcher_strata:banded_stone[axis=y]",
+      "blockEntity": false,
+      "properties": {
+        "axis": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "physics": {
+        "mcarcher_strata:banded_stone[axis=x]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        },
+        "mcarcher_strata:banded_stone[axis=y]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        },
+        "mcarcher_strata:banded_stone[axis=z]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        }
+      }
+    }
+  },
+  "sourceSHA256": "eb219ea63d6291934e5dfe210ba40ec549261b50bf204c38683ef64cc80351c9",
+  "sourceUnchanged": true,
+  "phases": [
+    {
+      "game": {
+        "phase": "cityCatalog",
+        "item": "mcarcher_strata:banded_stone",
+        "rotations": 2,
+        "miningStates": 3,
+        "chunks": 9,
+        "blocks": 884736,
+        "biomeCells": 13824,
+        "mismatches": 0,
+        "journals": {}
+      },
+      "postSave": {
+        "blocks": 884736,
+        "biomeCells": 13824,
+        "changedBlocks": 0,
+        "changedBiomes": 0,
+        "unexpected": 0
+      },
+      "harnessRestored": [
+        1008,
+        11
+      ]
+    }
+  ],
+  "elapsedMs": 14107
+}

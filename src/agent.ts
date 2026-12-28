@@ -19,7 +19,8 @@ import {request as networkRequest,type NetworkSpec} from './transport/request'
 import {networkReport} from './transport/report'
 import {inspectInWorker,networkInWorker} from './planning/client'
 import {showPlanning} from './planning/panel'
-import {interpretDistrict} from './urban/intent'
+import {interpretDistrictAt} from './urban/intent'
+import {savedCities} from './city/revisit'
 import {districtSpec} from './urban/spec'
 import type {DistrictSpec} from './urban/types'
 import {isPreviewing} from './proposal-preview'
@@ -99,7 +100,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
   if(name==='studio_status')return {connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
-   linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
+   cityPlans:savedCities(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
    ground:p.ground,minY:world?.minY??-64,maxY:world?.maxY??319,center:q,view:v,selected:p.objects.some(o=>o.id===selected&&!o.hidden)?selected:null,area:area??null,visibleObjects:p.objects.reduce((n,o)=>n+Number(!o.hidden),0),librarySize:p.library.length,
    pending:current().map(receipt),instructions:'Use read_map for schema, check terrain and materials, validate_design then submit_design. The editor requires human review. No tools write saves.'}
   if(name==='proposal_status'){
@@ -202,7 +203,10 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(name==='interpret_district'){
     const input={...a.base,area:a.base?.area??area}
     if(area&&!contained(input.area,area))throw Error('规划范围超出编辑器当前选区')
-    return interpretDistrict(p,a.prompt,input,undefined,a.reply)
+    const answer=await interpretDistrictAt(vp,a.prompt,input,undefined,a.reply,{signal})
+    checkCurrent()
+    if(p!==vp.project||sid!==session||a.revision!==rev)throw Error(stale)
+    return answer
    }
    if(busy||submitting||vp.original||p.world&&!world)throw Error('请先返回可编辑的工程并检查存档连接')
    const spec=districtSpec(p,a.spec)
@@ -214,7 +218,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(prev)return receipt(prev)
    if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
    const {warehouse,residential,shop}=spec.counts
-   const summary='街区规划 · 仓库 '+warehouse+' · 住宅 '+residential+' · 商铺 '+shop+' · 种子 '+spec.seed
+   const summary=(spec.revisit?'重勘已确认街区':spec.city?'联合规划':'街区规划')+' · 仓库 '+warehouse+' · 住宅 '+residential+' · 商铺 '+shop+' · 种子 '+spec.seed
    const ticket:Ticket={type:'district',proposalId:crypto.randomUUID(),revision:rev,status:'pending',title,text,spec,summary}
    checkCurrent()
    queueTicket(ticket)

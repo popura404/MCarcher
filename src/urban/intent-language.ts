@@ -1,7 +1,8 @@
 import {resolveStyle} from '../styles/presets'
+import {cityIntent,type CityIntent} from '../city/intent'
 import {contacts,half,labels,type Site} from './intent-site'
 import {kinds,uses,type Suggestion} from './intent-reply'
-import {names,readWords,type Words} from './intent-words'
+import {names,normalize,readWords,type Words} from './intent-words'
 import {DEFAULT_COUNTS,districtRevision,districtSpec} from './spec'
 import type {Counts,DistrictRevision,DistrictStyles,Zoning} from './types'
 
@@ -29,19 +30,19 @@ function styleNames(site:Site,styles?:DistrictStyles){
  return names.size?[...names].join('、'):'工程默认外观'
 }
 
-function revision(site:Site,w:Words,m?:Suggestion){
+function revision(site:Site,w:Words,m?:Suggestion,city?:CityIntent){
  const previous=site.previous
  if(!previous)throw Error('局部调整需要已有街区方案，请先生成整片预览')
  const prior=previous.spec.area
  if((Object.keys(prior) as (keyof typeof prior)[]).some(k=>prior[k]!==site.spec.area[k]))
   throw Error('规划范围已经改变，局部调整需以原方案范围为准')
  const selected=w.mentioned.size?[...w.mentioned]:m?.uses??[]
- if(!selected.length)throw Error('请指定局部需要重算的用途，例如东侧住宅')
+ if(!selected.length&&!city?.edit)throw Error('请指定局部需要重算的用途，例如东侧住宅')
  if(m?.uses&&(m.uses.length!==selected.length||m.uses.some(k=>!selected.includes(k))))throw Error('模型调整的用途超出本次要求，请重新选择')
  if(w.roadIds.length||Object.keys(w.settings).some(k=>k!=='gap'&&k!=='seed'))
   throw Error('局部调整会保留现有路网与退距，如需改变道路请重新规划整片')
  const region=w.region??m?.region
- const edit:DistrictRevision={uses:selected}
+ const edit:DistrictRevision={...(selected.length?{uses:selected}:{}),...(city?.edit?{city:city.edit}:{})}
  if(region)edit.area=half(previous.spec.area,region)
  if(w.locks.length)edit.lockAreas=[...(previous.lockAreas??[]).map(b=>({...b})),...w.locks.map(r=>half(prior,r))]
  const counts={...m?.counts,...w.counts},styles={...m?.styles,...w.styles}
@@ -61,11 +62,12 @@ function revision(site:Site,w:Words,m?:Suggestion){
  if(edit.gap!==undefined&&(w.sparse&&edit.gap<gap||w.dense&&edit.gap>gap))
   throw Error('楼间距调整与要求的疏密方向冲突')
  const {spec}=districtRevision(site.project,previous,edit)
+ if(!selected.length&&city)return {summary:'在原联合方案上局部调整。'+city.description,edit}
  const area=region?labels[region]:'指定用途'
  const changes=selected.map(k=>names[k]+' '+previous.placed[k]+' → '+spec.counts[k]+' 栋')
  const summary='仅重算'+area+'，'+changes.join('、')+'，楼距 '+gap+' → '+spec.gap+
   ' 格。保留道路、锁定片区和其他用途。风格为'+styleNames(site,edit.styles??spec.styles)+'，种子 '+spec.seed+'。'
- return {summary,edit}
+ return {summary:summary+(city?.edit?city.description:''),edit}
 }
 
 function targets(site:Site,w:Words,m?:Suggestion){
@@ -87,16 +89,22 @@ function targets(site:Site,w:Words,m?:Suggestion){
 }
 
 export function understand(site:Site,m?:Suggestion){
+ const city=cityIntent(site,normalize(site.prompt),m)
+ if(city){
+  site={...site,spec:{...site.spec,city:city.spec}}
+  if(m?.commonStyle&&m.styles.warehouse?.id==='industrial-90s')
+   m={...m,styles:{warehouse:m.styles.warehouse,road:m.styles.road}}
+ }
  const words=readWords(site)
  if(m)compatible(words,m)
- if(words.revise||m?.mode==='revise')return revision(site,words,m)
+ if(words.revise||m?.mode==='revise'||city?.edit)return revision(site,words,m,city)
  const {project,spec:base}=site
  const roads=/(规划|建设|新建|铺设)(?:1条)?(?:路网|道路)|建路|修路|道路网络|铺路|主干路|主干道|支路|接入道路/.test(words.text)
  const district=/(建设|建造|规划|布置|生成).{0,10}(街区|园区|片区|城区)/.test(words.text)
- if(!m&&!words.industrial&&!words.housing&&!words.mentioned.size&&!words.roadOnly&&!roads&&
+ if(!city&&!m&&!words.industrial&&!words.housing&&!words.mentioned.size&&!words.roadOnly&&!roads&&
     !district)
   throw Error('请说明要规划的用途、数量或道路，例如西侧仓库、东侧住宅、沿街商铺')
- if(roads&&!district&&!words.industrial&&!words.housing&&!words.mentioned.size&&!m)words.roadOnly=true
+ if(!city&&roads&&!district&&!words.industrial&&!words.housing&&!words.mentioned.size&&!m)words.roadOnly=true
  const counts=targets(site,words,m)
  const zoning:Zoning={
   ...(words.industrial?{warehouse:'west',residential:'east',shop:'main'} as const:{}),
@@ -105,19 +113,28 @@ export function understand(site:Site,m?:Suggestion){
  const styles:DistrictStyles={...base.styles,...m?.styles,...words.styles}
  if(!Object.keys(styles).length&&(words.industrial||words.housing)){
   const preset=site.styles.find(o=>o.id===(words.industrial?'industrial-90s':'residential-00s'))!
-  for(const k of preset.appliesTo)styles[k]={id:preset.id,revision:preset.revision}
+  for(const k of preset.appliesTo)if(!city||!words.industrial||k==='warehouse'||k==='road')
+   styles[k]={id:preset.id,revision:preset.revision}
  }
  const keepIds=[...new Set([...words.keepIds,...(m?.keepIds??[])])]
  const roadIds=[...new Set([...words.roadIds,...(m?.roadIds??[])])]
  const draft={...base,...m?.settings,...words.settings,counts,keepIds,
   ...(Object.keys(zoning).length?{zoning}:{}),...(Object.keys(styles).length?{styles}:{})}
  const spec=districtSpec(project,{...draft,connections:contacts(site,draft,roadIds)})
+ if(city&&!spec.connections.length&&/接外部|外部公路|外部道路|对外接点/.test(words.text))
+  throw Error('没有明确的外部接路点，请在选区内标出接入位置')
  const area=spec.area
  const buildings=uses.filter(k=>spec.counts[k]).map(k=>(zoning[k]?labels[zoning[k]]:'')+names[k]+' '+counts[k]+' 栋')
  const access=spec.connections.length?spec.connections.length+' 个接点':'自动选点'
  const summary=(area.maxX-area.minX+1)+' × '+(area.maxZ-area.minZ+1)+' 格，'+(buildings.join('、')||'仅规划道路')+
   '。'+styleNames(site,spec.styles)+'，'+(spec.spacing?'主干路与支路':'仅主干路')+'，'+access+
-  '。保留 '+spec.keepIds.length+' 个指定或锁定对象和保护区'+(words.river?'，避开水面及河岸绿带':'')+
+  '。保留 '+spec.keepIds.length+' 个指定或锁定对象和保护区'+(words.river&&!city?'，避开水面及河岸绿带':'')+
   '，种子 '+spec.seed+'。'
+ if(city){
+  const defaults=[...city.defaults]
+  if(!site.supplied?.counts&&!Object.keys(words.counts).length&&!Object.keys(m?.counts??{}).length)
+   defaults.unshift(buildings.join('、')||'仅规划道路')
+  return {summary:summary+city.description,spec,defaults}
+ }
  return {summary,spec}
 }

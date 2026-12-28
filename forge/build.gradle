@@ -30,6 +30,29 @@ dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.0'
 }
 
+// Optional content for the modded terrain example. Keep its registration,
+// resources and licence in a separate JAR from the construction tool.
+sourceSets {
+    strata {
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+tasks.register('strataJar', Jar) {
+    archiveBaseName = 'mcarcher-strata-1.20.1'
+    archiveVersion = '0.1.0'
+    from sourceSets.strata.output
+    from 'src/strata/LICENSE.txt'
+    manifest.attributes('Implementation-Version': archiveVersion.get())
+    finalizedBy 'reobfStrataJar'
+}
+reobf { strataJar {} }
+tasks.register('stageStrata', Sync) {
+    dependsOn 'strataClasses'
+    from sourceSets.strata.output
+    into layout.buildDirectory.dir('verification/strata')
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
@@ -86,6 +109,26 @@ if (!mcpQa) {
         mustRunAfter 'verifyTerrain'
         environment 'JAVA_HOME', System.getProperty('java.home')
         commandLine 'node', '--experimental-strip-types', 'test/terrain.mjs', '--bundle'
+    }
+
+    // Each run gets its own disposable world. No dependency on the earlier
+    // fixture block: the 0.9 suite excludes its registration from the JVM.
+    def cityTests = [
+        verifyStrataCatalog: '--strata-catalog',
+        verifyStrataSource : 'v0.9-strata-source.zip',
+        verifyCityWorld    : 'v0.9-city.zip',
+        verifyScaleWorld   : 'v0.9-scale.zip',
+        verifyCityBundle   : '--city-bundle'
+    ]
+    cityTests.each { name, target ->
+        tasks.register(name, Exec) {
+            dependsOn 'prepareRunGameTestServer', 'stageGameTests', 'stageStrata'
+            environment 'JAVA_HOME', System.getProperty('java.home')
+            commandLine 'node', '--experimental-strip-types', 'test/terrain.mjs', target
+        }
+    }
+    tasks.register('verifyCity') {
+        dependsOn 'strataJar', cityTests.keySet()
     }
 }
 

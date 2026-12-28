@@ -2,7 +2,7 @@ import type {SamplingContext} from '../agent-sample'
 import {planRoads} from './roads'
 import type {AlignmentReview,DistrictCandidate,DistrictSpec,PlanOptions,RoadNetwork,Survey} from './types'
 
-function metrics(c:DistrictCandidate):AlignmentReview{
+export function metrics(c:DistrictCandidate):AlignmentReview{
  const {access,construction,network,ready}=c
  return {
   selected:false,connected:network.connected,ready,

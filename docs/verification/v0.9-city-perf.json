@@ -1,0 +1,580 @@
+{
+  "version": "0.9.0",
+  "command": "node tools/city-bench.mjs <新目录> --runs 20 --cases C1,C3,C7",
+  "utc": "2026-12-28T13:43:29.111Z",
+  "environment": {
+    "node": "v24.14.0",
+    "os": "Windows_NT 10.0.26300",
+    "arch": "x64",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "logicalProcessors": 20,
+    "ramGiB": 23.64
+  },
+  "coldRuns": 1,
+  "warmRuns": 20,
+  "cancelRuns": 1,
+  "retries": 1,
+  "method": [
+    "每个场景独占一个 Node 子进程，载入示例并编译源码后首次执行为冷运行。C3 先用 Worker 生成并核对 C1 原候选，再测首次和后续局部重算。",
+    "通过桌面端 planInWorker 或 replanInWorker 每次启动实际规划 Worker。Node 线程适配消息端口，计时包括线程启动、传输、勘测和前后地貌图，不含断言、文件读写和桌面绘制。",
+    "阶段按客户端收到进度消息的时点分界。startup 到首条进度，relief 从收到勘测遮罩到开始布局，transfer 从核对联合方案到收到结果。两个备选方案按阶段累加。",
+    "单位毫秒。P50 为热运行中位数，P95 取排序后第 ceil(0.95 × 次数) 项。peakRssMiB 为子进程全生命周期高水位，包含校验，sampledPeakRssMiB 为调用期间每 25 ms 采样及返回时读数的峰值。",
+    "第一次比较路线时取消，延迟取请求拒绝和线程退出的较晚值。要求一秒内终止、没有结果返回，随后重试成功。取消与重试均不计入冷热耗时。",
+    "每轮核对输入和上一候选未变。比对完整候选、遮罩、地貌缓冲区的 SHA-256，再按示例标题在内存中确认并序列化，逐次比对发布工程解压后的 SHA-256。"
+  ],
+  "scenarios": {
+    "C1": {
+      "build": {
+        "esbuild": "0.27.7",
+        "workerSHA256": "82faaac7d54e65c5ce1d56f23131901cbe470249690d33de1402a2eef70881fd"
+      },
+      "archives": {
+        "v0.9-city-site.mcs": {
+          "sha256": "06ce527ebb58c51aecad69a0a6c1c475270cf379ee2634d982b88ae89f53f327",
+          "projectSHA256": "d0a415f47b75ebbf604c947afd856427d85933868d6590a4f739417dbe4f6efe"
+        },
+        "v0.9-city.mcs": {
+          "sha256": "1d1dcf75bfc4733187618593091a3a344bf96b1900565654ae9bd57ee53edb73",
+          "projectSHA256": "f79e261fa1d12260ab926aa0978ac653a573e35fc1bd54af513e01ebadfaab7f"
+        }
+      },
+      "area": {
+        "minX": -224,
+        "minY": 36,
+        "minZ": -144,
+        "maxX": 223,
+        "maxY": 155,
+        "maxZ": 143
+      },
+      "view": {
+        "x": 0,
+        "y": 64,
+        "z": 18,
+        "zoom": 2.38,
+        "angle": 3.3615926535897933,
+        "pitch": 0.99,
+        "mode": "3d",
+        "cut": null
+      },
+      "seed": 1997,
+      "operation": "plan",
+      "result": {
+        "algorithm": "waterside-1",
+        "variant": 1,
+        "buildings": {
+          "warehouse": 18,
+          "residential": 10,
+          "shop": 4
+        },
+        "entries": 33,
+        "roads": 9,
+        "reachableRoutes": 37,
+        "objects": 68,
+        "batches": 29,
+        "construction": {
+          "cut": 17334,
+          "fill": 134127,
+          "writes": 521970,
+          "roadColumns": 24575,
+          "footprintColumns": 10905
+        },
+        "layers": 7
+      },
+      "sourceSHA256": "f8a5a82f9147068639e191ee13f802e4deb336c68a21a52122561f7bea1483db",
+      "reviewSHA256": "0561097dfbfed8a386237146d48806500d8a959c5fec3032096de860ccee0841",
+      "projectSHA256": "f79e261fa1d12260ab926aa0978ac653a573e35fc1bd54af513e01ebadfaab7f",
+      "matchingPreviews": 22,
+      "matchingProjects": 22,
+      "inputUnchanged": true,
+      "timings": {
+        "elapsedMs": {
+          "cold": 2619.62,
+          "p50": 2459.58,
+          "p95": 2960.52,
+          "max": 3463,
+          "warm": [
+            2960.52,
+            3463,
+            2665.52,
+            2783.05,
+            2528.94,
+            2598.26,
+            2596.83,
+            2441.66,
+            2477.51,
+            2373.61,
+            2431.52,
+            2616.12,
+            2415.71,
+            2631.13,
+            2364.34,
+            2390.61,
+            2346.45,
+            2432.93,
+            2347.21,
+            2372.14
+          ]
+        },
+        "phasesMs": {
+          "startup": {
+            "cold": 50.23,
+            "p50": 50.63,
+            "p95": 53.6,
+            "max": 54.41
+          },
+          "survey": {
+            "cold": 5.04,
+            "p50": 5.18,
+            "p95": 5.7,
+            "max": 7.63
+          },
+          "land": {
+            "cold": 411.02,
+            "p50": 378.11,
+            "p95": 475.59,
+            "max": 477.59
+          },
+          "relief": {
+            "cold": 57.11,
+            "p50": 51.68,
+            "p95": 54.35,
+            "max": 71.01
+          },
+          "layout": {
+            "cold": 513.87,
+            "p50": 484.49,
+            "p95": 685.83,
+            "max": 710.48
+          },
+          "batches": {
+            "cold": 142.49,
+            "p50": 129.4,
+            "p95": 195.35,
+            "max": 216.36
+          },
+          "trees": {
+            "cold": 693.89,
+            "p50": 683.89,
+            "p95": 780.51,
+            "max": 1100.55
+          },
+          "traffic": {
+            "cold": 543.98,
+            "p50": 503.11,
+            "p95": 579.27,
+            "max": 586.53
+          },
+          "water": {
+            "cold": 84.02,
+            "p50": 79.15,
+            "p95": 86.52,
+            "max": 112.63
+          },
+          "access": {
+            "cold": 96.95,
+            "p50": 94.63,
+            "p95": 115.49,
+            "max": 119.16
+          },
+          "transfer": {
+            "cold": 21.02,
+            "p50": 20.47,
+            "p95": 22.09,
+            "max": 26.5
+          }
+        },
+        "baseRssMiB": 108.39,
+        "sampledPeakRssMiB": 647.99,
+        "peakRssMiB": 649.85,
+        "cancel": {
+          "trigger": {
+            "label": "比较滨河路线与街区",
+            "done": 0,
+            "total": 2
+          },
+          "requestedAfterMs": 479.24,
+          "rejection": "AbortError",
+          "rejectMs": 0.42,
+          "threadExitedMs": 4.78,
+          "latencyMs": 4.78,
+          "workerResults": 0,
+          "acceptedResults": 0,
+          "retryMs": 2302.14
+        }
+      }
+    },
+    "C3": {
+      "build": {
+        "esbuild": "0.27.7",
+        "workerSHA256": "82faaac7d54e65c5ce1d56f23131901cbe470249690d33de1402a2eef70881fd"
+      },
+      "archives": {
+        "v0.9-city-site.mcs": {
+          "sha256": "06ce527ebb58c51aecad69a0a6c1c475270cf379ee2634d982b88ae89f53f327",
+          "projectSHA256": "d0a415f47b75ebbf604c947afd856427d85933868d6590a4f739417dbe4f6efe"
+        },
+        "v0.9-city.mcs": {
+          "sha256": "1d1dcf75bfc4733187618593091a3a344bf96b1900565654ae9bd57ee53edb73",
+          "projectSHA256": "f79e261fa1d12260ab926aa0978ac653a573e35fc1bd54af513e01ebadfaab7f"
+        },
+        "v0.9-city-sparse.mcs": {
+          "sha256": "a47c4ee3941fc493532cdf055dbcda38b35fce7aac2d686742f9a4fb746ef4c8",
+          "projectSHA256": "0b1ade4e29fef7ec406f6450ac331a3aa2a888b825933e00dc8b49db1b42e500"
+        }
+      },
+      "area": {
+        "minX": -224,
+        "minY": 36,
+        "minZ": -144,
+        "maxX": 223,
+        "maxY": 155,
+        "maxZ": 143
+      },
+      "view": {
+        "x": 0,
+        "y": 64,
+        "z": 18,
+        "zoom": 2.38,
+        "angle": 3.3615926535897933,
+        "pitch": 0.99,
+        "mode": "3d",
+        "cut": null
+      },
+      "seed": 1997,
+      "operation": "replan",
+      "setupMs": 2517.27,
+      "result": {
+        "algorithm": "waterside-1",
+        "variant": 1,
+        "buildings": {
+          "warehouse": 18,
+          "residential": 7,
+          "shop": 4
+        },
+        "entries": 30,
+        "roads": 9,
+        "reachableRoutes": 34,
+        "objects": 55,
+        "batches": 30,
+        "construction": {
+          "cut": 17334,
+          "fill": 135436,
+          "writes": 503363,
+          "roadColumns": 24575,
+          "footprintColumns": 9970
+        },
+        "layers": 7,
+        "retained": 44
+      },
+      "sourceSHA256": "1b41cc38eee835b41abf839a72aab67ff202ce50d96e2d8718911d7a152864c4",
+      "previousSHA256": "943b7d69fbcdf51ce4c5e282c1ad781688fc8f1bbaa32f199247375e9fe7b737",
+      "reviewSHA256": "8a0f61d04a5ad2b1d60ebe24337ad2ac5b3b382f9de08c7c8722c0002dc86653",
+      "projectSHA256": "0b1ade4e29fef7ec406f6450ac331a3aa2a888b825933e00dc8b49db1b42e500",
+      "matchingPreviews": 22,
+      "matchingProjects": 22,
+      "inputUnchanged": true,
+      "timings": {
+        "elapsedMs": {
+          "cold": 1329.37,
+          "p50": 1375.49,
+          "p95": 1512.3,
+          "max": 1552.72,
+          "warm": [
+            1363.12,
+            1332.3,
+            1320.5,
+            1341.76,
+            1316.84,
+            1331.99,
+            1376.49,
+            1382.52,
+            1334.03,
+            1373.35,
+            1352.06,
+            1388.01,
+            1437.55,
+            1415.56,
+            1374.48,
+            1421.96,
+            1512.3,
+            1461.52,
+            1552.72,
+            1394.27
+          ]
+        },
+        "phasesMs": {
+          "startup": {
+            "cold": 63.34,
+            "p50": 66.9,
+            "p95": 77.94,
+            "max": 85.07
+          },
+          "survey": {
+            "cold": 5.17,
+            "p50": 5.2,
+            "p95": 6.83,
+            "max": 7.34
+          },
+          "land": {
+            "cold": 108.46,
+            "p50": 106.08,
+            "p95": 111.77,
+            "max": 117.4
+          },
+          "relief": {
+            "cold": 56.86,
+            "p50": 53.78,
+            "p95": 57.11,
+            "max": 58.68
+          },
+          "layout": {
+            "cold": 267.81,
+            "p50": 283.13,
+            "p95": 314.65,
+            "max": 326.87
+          },
+          "batches": {
+            "cold": 85.52,
+            "p50": 87.18,
+            "p95": 103.39,
+            "max": 110.97
+          },
+          "trees": {
+            "cold": 346.02,
+            "p50": 361.29,
+            "p95": 385.19,
+            "max": 390.37
+          },
+          "traffic": {
+            "cold": 252.13,
+            "p50": 259.71,
+            "p95": 319.27,
+            "max": 323.2
+          },
+          "water": {
+            "cold": 43.84,
+            "p50": 47.26,
+            "p95": 52.45,
+            "max": 66.59
+          },
+          "access": {
+            "cold": 79.22,
+            "p50": 85.1,
+            "p95": 101.55,
+            "max": 105.29
+          },
+          "transfer": {
+            "cold": 20.99,
+            "p50": 21.04,
+            "p95": 22.32,
+            "max": 22.6
+          }
+        },
+        "baseRssMiB": 452.32,
+        "sampledPeakRssMiB": 576.07,
+        "peakRssMiB": 582.31,
+        "cancel": {
+          "trigger": {
+            "label": "比较滨河路线与街区",
+            "done": 0,
+            "total": 1
+          },
+          "requestedAfterMs": 241.64,
+          "rejection": "AbortError",
+          "rejectMs": 0.48,
+          "threadExitedMs": 3.26,
+          "latencyMs": 3.26,
+          "workerResults": 0,
+          "acceptedResults": 0,
+          "retryMs": 1589.96
+        }
+      }
+    },
+    "C7": {
+      "build": {
+        "esbuild": "0.27.7",
+        "workerSHA256": "82faaac7d54e65c5ce1d56f23131901cbe470249690d33de1402a2eef70881fd"
+      },
+      "archives": {
+        "v0.9-scale-site-r2.mcs": {
+          "sha256": "168f182eba48bf5cbc6daa8457ff932c3f5e98bed5e25dfcd42888dd435d85f4",
+          "projectSHA256": "bea9db16f74198a6dd8d196a46bac727379a5170388c58bbf47456a9c4047cbd"
+        },
+        "v0.9-scale.mcs": {
+          "sha256": "9d5ea92194e523df7b0a01a1fcbb62c6d2a8e8c13bd20097d176981ae6cf072b",
+          "projectSHA256": "0e9d49a46a4bbcacf83a4dbb08bd10eaa4d285edbc74e3adb134e1dbe9fa0b36"
+        }
+      },
+      "area": {
+        "minX": -320,
+        "minY": 36,
+        "minZ": -256,
+        "maxX": 319,
+        "maxY": 155,
+        "maxZ": 255
+      },
+      "view": {
+        "x": 0,
+        "y": 64,
+        "z": 24,
+        "zoom": 1.49,
+        "angle": 3.3615926535897933,
+        "pitch": 0.99,
+        "mode": "3d",
+        "cut": null
+      },
+      "seed": 1997,
+      "operation": "plan",
+      "result": {
+        "algorithm": "waterside-1",
+        "variant": 0,
+        "buildings": {
+          "warehouse": 48,
+          "residential": 64,
+          "shop": 16
+        },
+        "entries": 128,
+        "roads": 11,
+        "reachableRoutes": 135,
+        "objects": 268,
+        "batches": 66,
+        "construction": {
+          "cut": 25566,
+          "fill": 350022,
+          "writes": 1535434,
+          "roadColumns": 50068,
+          "footprintColumns": 44512
+        },
+        "layers": 7,
+        "source": {
+          "id": "city-banded-ground",
+          "revision": 2,
+          "recipeId": "city-banded",
+          "recipeRevision": 2
+        }
+      },
+      "sourceSHA256": "9af8052691c4b5a99581d47bfb83552f06178672fbcb5426ccfd6e88c994d9d2",
+      "reviewSHA256": "6c1c99eafac7c5bf22d3e3406f914b9ce1892579b4264bffc00589fd451c6a7b",
+      "projectSHA256": "0e9d49a46a4bbcacf83a4dbb08bd10eaa4d285edbc74e3adb134e1dbe9fa0b36",
+      "matchingPreviews": 22,
+      "matchingProjects": 22,
+      "inputUnchanged": true,
+      "timings": {
+        "elapsedMs": {
+          "cold": 9822.53,
+          "p50": 8744.3,
+          "p95": 10660.85,
+          "max": 11914.01,
+          "warm": [
+            8726.4,
+            8051.19,
+            8083.25,
+            8451.19,
+            8204.99,
+            8734.88,
+            8198.43,
+            8570.4,
+            8517.62,
+            11914.01,
+            9587.85,
+            9292.35,
+            8953.56,
+            8910.11,
+            8649.4,
+            8753.71,
+            10230.42,
+            10428.88,
+            10660.85,
+            9471.16
+          ]
+        },
+        "phasesMs": {
+          "startup": {
+            "cold": 748.82,
+            "p50": 665.34,
+            "p95": 829.38,
+            "max": 1013.32
+          },
+          "survey": {
+            "cold": 10.45,
+            "p50": 11.2,
+            "p95": 13.32,
+            "max": 13.9
+          },
+          "land": {
+            "cold": 1788.22,
+            "p50": 1534.04,
+            "p95": 1892.1,
+            "max": 2039.53
+          },
+          "relief": {
+            "cold": 302.18,
+            "p50": 297.11,
+            "p95": 348.35,
+            "max": 374.65
+          },
+          "layout": {
+            "cold": 1715.66,
+            "p50": 1356.49,
+            "p95": 1805.54,
+            "max": 2000.91
+          },
+          "batches": {
+            "cold": 556.96,
+            "p50": 457.85,
+            "p95": 626.84,
+            "max": 683.98
+          },
+          "trees": {
+            "cold": 2448.58,
+            "p50": 2093.64,
+            "p95": 2428.34,
+            "max": 2826.88
+          },
+          "traffic": {
+            "cold": 1637.92,
+            "p50": 1676.32,
+            "p95": 2119.11,
+            "max": 2674.53
+          },
+          "water": {
+            "cold": 127.65,
+            "p50": 137.59,
+            "p95": 167.7,
+            "max": 219.46
+          },
+          "access": {
+            "cold": 371.82,
+            "p50": 395.02,
+            "p95": 541.52,
+            "max": 545.62
+          },
+          "transfer": {
+            "cold": 114.26,
+            "p50": 106.92,
+            "p95": 150.36,
+            "max": 155.75
+          }
+        },
+        "baseRssMiB": 534.54,
+        "sampledPeakRssMiB": 1071.11,
+        "peakRssMiB": 1186.92,
+        "cancel": {
+          "trigger": {
+            "label": "比较滨河路线与街区",
+            "done": 0,
+            "total": 2
+          },
+          "requestedAfterMs": 2550.73,
+          "rejection": "AbortError",
+          "rejectMs": 0.42,
+          "threadExitedMs": 9.24,
+          "latencyMs": 9.24,
+          "workerResults": 0,
+          "acceptedResults": 0,
+          "retryMs": 9415.37
+        }
+      }
+    }
+  }
+}

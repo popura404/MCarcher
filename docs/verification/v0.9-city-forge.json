@@ -1,0 +1,42 @@
+{
+  "example": "v0.9-city.zip",
+  "fixture": {
+    "name": "南汀机厂 · 沿河新街",
+    "ground": 64,
+    "spawn": {
+      "x": 13,
+      "y": 65,
+      "z": -144
+    },
+    "chunks": 600,
+    "blocks": 58982400,
+    "biomeCells": 921600
+  },
+  "archiveSHA256": "4cd9e34130a0ef2176943e411b3c384bf2b9e9d6c1d3672e92d1ae1c39d4064c",
+  "sourceSHA256": "e365a4c4a59368c9065051c39ae1120a9c0e07a2ec6ce6571493ed2d5d44d2bf",
+  "sourceUnchanged": true,
+  "phases": [
+    {
+      "game": {
+        "phase": "example",
+        "chunks": 600,
+        "blocks": 58982400,
+        "biomeCells": 921600,
+        "mismatches": 0,
+        "journals": {}
+      },
+      "postSave": {
+        "blocks": 58982400,
+        "biomeCells": 921600,
+        "changedBlocks": 0,
+        "changedBiomes": 0,
+        "unexpected": 0
+      },
+      "harnessRestored": [
+        1008,
+        11
+      ]
+    }
+  ],
+  "elapsedMs": 15700
+}

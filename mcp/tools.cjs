@@ -41,7 +41,7 @@ function tool(name,description,properties={},required=[],write=false,destructive
  return {name,description,inputSchema:obj(properties,required),annotations:{readOnlyHint:!write,destructiveHint:destructive,idempotentHint:!write,openWorldHint:false}}
 }
 const tools=[
- tool('studio_status','Start here. Get revision, draft state, world extent, chunkEdits permission, counts and cache stats. Starts empty unless configured.'),
+ tool('studio_status','Start here. Get revision, draft state, world extent, chunkEdits permission, counts, saved cityPlans and cache stats. Starts empty unless configured.'),
  tool('list_styles','List built-in and project palette presets with material checks and style revision numbers. Use {id, revision} as ref.',{offset,limit}),
  tool('edit_style','Edit project presets only. create: draft. extract: objectId and name. copy or rename: ref and name. update: ref and full draft. delete: ref. Already styled objects are independent.',{
   revision,action:one('create','extract','copy','rename','update','delete'),draft:styleDraft,ref,objectId:id,name:str(80)
@@ -87,10 +87,10 @@ const tools=[
  tool('interpret_district','Resolve a neighborhood request against base.area or a previous districtId. Optional reply is a model parameter suggestion as JSON text. Review questions, summary and spec/edit with the user before planning. No network call or changes.',{
   revision,...district.intent,districtId:str(64)
  },['revision','prompt']),
- tool('plan_district','Preview one editable neighborhood in a private draft. Existing objects and protections are preserved. Omit connections for automatic alignment. Use list_styles for palette references. Inspect all batches, access and issues before confirmation.',{
+ tool('plan_district','Preview one editable neighborhood in a private draft. To resurvey a saved city pass only its area and revisit from studio_status plus revision. Make changes in a later replan_district. For joint planning, set city.water to new, existing or none. New river handles must run west to east in the agreed area. Existing objects and protections are preserved. Omit connections for automatic alignment. Use list_styles for palette references. Inspect all batches, access and issues before confirmation.',{
   revision,...district.parameters
  },['revision','area']),
- tool('replan_district','Make a new private candidate from a ready districtId. Use local lot and road IDs, total counts for the selected uses, and optional area. Affected entrances block street removal until explicitly reassigned. Retain locks by omitting them. No draft changes.',{
+ tool('replan_district','Make a new private candidate from a ready districtId. Use local lot and road IDs, total counts for the selected uses, and optional area. Affected entrances block street removal until explicitly reassigned. Use city.params to update nature or grades to review reclassification. Retain locks by omitting them. No draft changes.',{
   revision,districtId:str(64),edit:district.edit
  },['revision','districtId','edit']),
  tool('apply_district','After explicit user confirmation, recheck the world and apply the exact reviewed neighborhood in one undoable change. Does not save or export.',{

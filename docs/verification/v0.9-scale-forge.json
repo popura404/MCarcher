@@ -1,0 +1,95 @@
+{
+  "example": "v0.9-scale.zip",
+  "fixture": {
+    "name": "松沙港 · 山前新区",
+    "ground": 64,
+    "spawn": {
+      "x": 18,
+      "y": 65,
+      "z": -257
+    },
+    "chunks": 1428,
+    "blocks": 140378112,
+    "biomeCells": 2193408
+  },
+  "registry": {
+    "mod": "mcarcher_strata",
+    "version": "0.1.0",
+    "block": {
+      "id": "mcarcher_strata:banded_stone",
+      "defaultState": "mcarcher_strata:banded_stone[axis=y]",
+      "blockEntity": false,
+      "properties": {
+        "axis": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "physics": {
+        "mcarcher_strata:banded_stone[axis=x]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        },
+        "mcarcher_strata:banded_stone[axis=y]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        },
+        "mcarcher_strata:banded_stone[axis=z]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        }
+      }
+    }
+  },
+  "archiveSHA256": "9c43b52cc0397631aa09710bcc56255eece3bcfe8ac1a3ce0cdbc45ff47f78e4",
+  "sourceSHA256": "044d4a85921a9cb9904c20e96988f4d54341e58c16ad39b88c8b4569e7c94259",
+  "sourceUnchanged": true,
+  "phases": [
+    {
+      "game": {
+        "phase": "example",
+        "chunks": 1428,
+        "blocks": 140378112,
+        "biomeCells": 2193408,
+        "mismatches": 0,
+        "modded": {
+          "mcarcher_strata:banded_stone[axis=x]": 319234,
+          "mcarcher_strata:banded_stone[axis=z]": 317082,
+          "mcarcher_strata:banded_stone[axis=y]": 314897
+        },
+        "journals": {}
+      },
+      "postSave": {
+        "blocks": 140378112,
+        "biomeCells": 2193408,
+        "changedBlocks": 0,
+        "changedBiomes": 0,
+        "unexpected": 0
+      },
+      "harnessRestored": [
+        1008,
+        11
+      ]
+    }
+  ],
+  "elapsedMs": 20637
+}

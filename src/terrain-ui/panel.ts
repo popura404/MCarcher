@@ -18,12 +18,16 @@ type Initial={request:NatureRequest,summary?:string,reviewOnly?:boolean}
 const count=(n:number)=>n.toLocaleString('zh-CN')
 const info=(label:string,value:string|number)=>'<div class="ntLine"><span>'+esc(label)+'</span><b>'+esc(typeof value==='number'?count(value):value)+'</b></div>'
 function stats(c:NaturePreview){
- const s=c.stats,r=c.report
+ const s=c.stats,r=c.report,d=c.replacement
  const lines=(entries:Record<string,number>)=>Object.entries(entries).sort((a,b)=>b[1]-a[1]).slice(0,48).map(([name,n])=>info(name,n)).join('')
  const issues=s.problems.map(({reason,count,point:p,fatal},i)=>
   '<button data-issue="'+i+'" type="button" class="'+(fatal?'warn':'')+'">'+icon('MapPin')+' '+esc(reason)+' × '+count+'<small>'+[p.x,p.y,p.z].join(' / ')+'</small></button>').join('')
  return row(c.ready?'试算结果':'暂时无法确认',
-  info('改动方块',s.changed)+info('群系单元',s.biomes)+info('覆盖列',s.columns)+
+  (d?info('图层修订',d.before+' → '+d.after)+
+   (d.recipeBefore||d.recipeAfter?info('配方修订',(d.recipeBefore??'默认')+' → '+(d.recipeAfter??'默认')):'')+
+   info('与上版不同的方块',d.changedBlocks)+info('变化列 / 含邻域',count(d.changedColumns)+' / '+count(d.neighbourhood))+
+   info('地表高程变化列',d.surfaceColumns)+info('复查地基 / 入口 / 水系',d.foundations+' / '+d.entrances+' / '+d.waterways):'')+
+  info(d?'相对原地层写入':'改动方块',s.changed)+info('群系单元',s.biomes)+info('覆盖列',s.columns)+
   info('填方 / 挖方',count(s.filled)+' / '+count(s.cut))+info('替换 / 跳过',count(s.replaced)+' / '+count(s.skipped))+
   info('区块 / 分批',s.chunks+' / '+s.batches.length)+
   ('unmatched' in r?info('未匹配 / 未知',r.unmatched+' / '+r.unknown)+lines(r.losses):

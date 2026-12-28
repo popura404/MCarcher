@@ -56,7 +56,12 @@ final class ExportGameTests {
     }
 
     void compare(JsonObject result, boolean inspect) throws IOException {
-        try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(Path.of("expected.bin"))))) {
+        compare(result, inspect, Path.of("expected.bin"));
+    }
+
+    void compare(JsonObject result, boolean inspect, Path reference) throws IOException {
+        var modded = new JsonObject();
+        try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(reference)))) {
             h.assertTrue(in.readInt() == 0x4d435432, "unexpected expectation stream");
             int chunks = in.readInt();
             h.assertTrue(chunks > 0 && chunks <= 8192, "unexpected chunk count");
@@ -66,13 +71,24 @@ final class ExportGameTests {
                 int count = in.readInt();
                 h.assertTrue(count > 0 && count <= 65536, "bad expected palette");
                 var palette = new BlockState[count];
-                for (int j = 0; j < count; j++) palette[j] = states.computeIfAbsent(in.readUTF(), States::parse);
+                var modNames = new String[count];
+                for (int j = 0; j < count; j++) {
+                    var name = in.readUTF();
+                    palette[j] = states.computeIfAbsent(name, States::parse);
+                    if (!name.startsWith("minecraft:")) modNames[j] = name;
+                }
                 for (int sy = -4; sy < 20; sy++) {
                     var section = chunk.getSection(chunk.getSectionIndex(sy * 16));
                     for (int cursor = 0, end; cursor < 4096; ) {
                         end = cursor + in.readUnsignedShort();
                         h.assertTrue(end > cursor && end <= 4096, "bad expected block run");
-                        var expected = palette[in.readUnsignedShort()];
+                        int code = in.readUnsignedShort();
+                        var expected = palette[code];
+                        var name = modNames[code];
+                        if (name != null) {
+                            int prior = modded.has(name) ? modded.get(name).getAsInt() : 0;
+                            modded.addProperty(name, prior + end - cursor);
+                        }
                         while (cursor < end) {
                             int x = cursor & 15, y = cursor >> 8, z = (cursor >> 4) & 15;
                             var observed = section.getBlockState(x, y, z);
@@ -103,6 +119,7 @@ final class ExportGameTests {
             result.addProperty("blocks", chunks*98304);
             result.addProperty("biomeCells", chunks*1536);
             result.addProperty("mismatches", 0);
+            if (modded.size() > 0) result.add("modded", modded);
         }
     }
 

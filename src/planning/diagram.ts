@@ -2,7 +2,10 @@ import {escapeHtml as esc} from '../api'
 import {bounds,center,type Bounds,type Point} from '../model'
 import type {DistrictCandidate,DistrictLot,Use} from '../urban/types'
 
-export type Stage='roads'|'lots'|'buildings'
+export type Stage='site'|'land'|'banks'|'roads'|'lots'|'buildings'|'finish'
+export const stages:Stage[]=['site','land','banks','roads','lots','buildings','finish']
+export const titles:Record<Stage,string>={site:'场地',land:'地貌',banks:'岸带',roads:'道路',lots:'地块',buildings:'建筑',finish:'复核'}
+export const lastStage=(c?:DistrictCandidate)=>c?.city?'finish':'buildings'
 export const frontage={north:'北',east:'东',south:'南',west:'西'}
 export const uses={warehouse:'仓库',residential:'住宅',shop:'商铺'}
 export const lotLabel=(index:number)=>'地块 '+String(index+1).padStart(2,'0')
@@ -53,13 +56,14 @@ function route(c:DistrictCandidate,id:string,k:number){
 }
 /** The diagram keeps candidate-local keys. Use the ID table to locate the
  * exact reviewed footprint, including rotation, for the last stage. */
-export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected=''){
- if(stage==='roads')return ''
+export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',showLots=true){
+ if(stages.indexOf(stage)<4)return ''
  const objects=new Map(c.items.map(o=>[o.id,o]))
  return c.lots.map((l,i)=>{
   const building=l.buildingId?objects.get(c.ids[l.buildingId]):undefined
   const vacant=l.status==='blocked'||l.status==='excluded'
-  const drawn=stage==='buildings'&&building?.kind==='building'?building:undefined
+  const drawn=(stage==='buildings'||stage==='finish')&&building?.kind==='building'?building:undefined
+  if(!drawn&&!showLots)return ''
   const b=drawn?bounds(drawn):l.bounds,{x,z}=center(b)
   const color=drawn?useColor[drawn.style]:vacant?'#98655f':'#92bfe9'
   const text=drawn?uses[drawn.style]:String(i+1).padStart(2,'0')

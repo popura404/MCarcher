@@ -8,6 +8,8 @@ export type DistrictStyles=Partial<Record<Use|'road',StyleRef>>
 export type Zoning=Partial<Record<Use,'any'|'west'|'east'|'north'|'south'|'main'>>
 export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
+ revisit?:string
+ city?:import('../city/types').CitySpec
  area:Bounds
  connections:Connection[]
  counts:Counts
@@ -31,6 +33,7 @@ export interface DistrictSpec {
 /** Targets are totals for the whole proposal. Retained buildings count
  * toward the requested total and never move to meet a new gap. */
 export interface DistrictRevision {
+ city?:import('../city/types').CityEdit
  area?:Bounds
  uses?:Use[]
  lockLotIds?:string[]
@@ -56,6 +59,7 @@ export interface DistrictDiff {
  accessAfter:number
 }
 export interface PlanOptions {
+ relief?:boolean
  signal?:AbortSignal
  onProgress?:(stage:string,done:number,total:number)=>void
  onSurvey?:(survey:Survey)=>void
@@ -66,6 +70,8 @@ export interface PlanIssue {
  level:'info'|'warning'|'error'
  code:string
  message:string
+ suggestion?:string
+ stage?:import('../city/types').CityStage
  point?:Point
  id?:string
 }
@@ -135,6 +141,8 @@ export interface LotPlan {
  shortfall:Counts
 }
 export interface PlanBatch {
+ /** Contiguous slice of a single natural layer's chunk table. */
+ tiles?:{start:number,count:number}
  ids:string[]
  estimated:number
  writes:number
@@ -160,6 +168,8 @@ export interface AlignmentReview {
 }
 /** Temporary IDs stay in the review graph. Only items and marks enter a project. */
 export interface DistrictCandidate {
+ comparison?:import('../city/relief').Comparison
+ city?:import('../city/types').CityReview
  spec:DistrictSpec
  alternatives?:AlignmentReview[]
  /** The initial values before any scoped edit. spec keeps the last values

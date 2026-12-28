@@ -24,9 +24,9 @@ export async function checkAccess(ctx:SamplingContext,spec:DistrictSpec,items:It
 }
 
 /** A palette edit cannot close the entrance to an adjacent, unselected home. */
-export function checkChangedAccess(ctx:SamplingContext,objects:Item[],issues:PlanIssue[],options:PlanOptions={}){
+export function checkChangedAccess(ctx:SamplingContext,objects:Item[],issues:PlanIssue[],options:PlanOptions={},scope?:Set<string>){
  const next=districtCandidate(ctx,objects)
- const affected=new Set(affectedBuildings(ctx.project.objects,objects,16,next.index))
+ const affected=scope??new Set(affectedBuildings(ctx.project.objects,objects,16,next.index))
  const entries=objects.filter(o=>o.kind==='building'&&!o.hidden&&affected.has(o.id))
  return compareAccess(ctx,next,new Set(),entries,affected,new Set(),issues,options)
 }

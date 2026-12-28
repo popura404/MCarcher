@@ -3,8 +3,9 @@ import type {World} from '../world/index.cjs'
 import type {Project} from '../src/model'
 import {cleanName} from '../src/design-limits'
 import {planDistrict,replanDistrict} from '../src/urban/plan'
-import {interpretDistrict} from '../src/urban/intent'
+import {interpretDistrictAt} from '../src/urban/intent'
 import {verifySite} from '../src/urban/evidence'
+import {choiceNotes} from '../src/city/comparison'
 import {districtProject} from '../src/urban/stage'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec} from '../src/urban/types'
 import {sampling} from './map'
@@ -32,15 +33,26 @@ function report(c:DistrictCandidate,districtId:string){
  const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
  const {buildings,...counts}=access
  return structuredClone({
+  ...(c.city?{city:{
+   algorithm:c.city.record.algorithm,variant:c.city.record.variant,locks:c.city.locks,
+   before:c.city.before,scores:c.city.scores,decisions:choiceNotes(c.city.scores),stages:['site','land','banks','network','lots','buildings','finish'],
+   layers:c.city.layers.map(({id,stage,stats})=>({id,stage,columns:stats.columns,changed:stats.changed,
+    biomes:stats.biomes,chunks:stats.chunks,batches:stats.batches.length})),
+   routes:c.city.routes.slice(0,256).map(r=>({...r,roads:r.roads.slice(0,64)})),
+   dependencies:c.city.record.links.slice(0,512).map(({id,needs,lot,stage})=>({id,lot,stage,needs:needs.slice(0,32),total:needs.length}))
+  }}:{}),
   districtId,ready,spec,survey,placed,shortfall,batches,construction:c.construction,alternatives:c.alternatives,
   diff:c.diff,lockLotIds:c.lockLotIds,lockAreas:c.lockAreas,
   connected:network.connected,joins:network.joins,deadEnds:network.deadEnds,
   roads:network.roads.map(({id,role,grade,dependsOn,detour,road})=>({
-   id,objectId:ids[id],role,grade,dependsOn,detour,points:road.points,width:road.width,sidewalk:road.sidewalk,
+   id,objectId:ids[id],role,grade,dependsOn,detour,...(road.network?{level:road.network.grade,points:road.network.controls.slice(0,64),controls:road.network.controls.length,
+    spans:road.network.spans.slice(0,32).map(s=>({from:s.from,to:s.to,kind:s.kind}))}:{points:road.points}),width:road.width,sidewalk:road.sidewalk,
    material:road.material,sidewalkMaterial:road.sidewalkMaterial,lamps:road.lamps,foundation:road.foundation
   })),
   lots:lots.map(l=>({...l,objectId:l.buildingId?ids[l.buildingId]:undefined})),
-  buildings:items.filter(o=>o.kind==='building').map(o=>({...o,name:cleanName(o.name)})),
+  buildings:items.filter(o=>o.kind==='building').map(o=>c.city?
+   {id:o.id,name:cleanName(o.name),style:o.style,x:o.x,y:o.y,z:o.z,width:o.width,depth:o.depth,floors:o.floors,
+    rotation:o.rotation,assembly:o.assembly,wall:o.wall,roof:o.roof,floor:o.floor}:{...o,name:cleanName(o.name)}),
   access:{...counts,buildings:buildings.map(({id,status,entry,openWidth,entryWidth,target,roadId,distance})=>
    ({id,status,entry,openWidth,entryWidth,target,roadId,distance}))},
   issueCount:issues.length,issues:issues.slice().sort((a,b)=>Number(b.level==='error')-Number(a.level==='error')).slice(0,128),
@@ -56,11 +68,11 @@ export class DistrictReviews {
   if(!c)throw Error('街区候选已过期或已取消，请重新规划')
   return c
  }
- interpret(ctx:Context,prompt:string,base?:Partial<DistrictSpec>,districtId?:string,reply?:string){
+ async interpret(ctx:Context,prompt:string,base?:Partial<DistrictSpec>,districtId?:string,reply?:string){
   const prev=districtId===undefined?undefined:this.get(districtId)
   if(prev&&!prev.ready)throw Error('请选取一份已通过复核的街区候选')
   if(prev&&base)throw Error('局部重算请沿用原方案的选区与接点，不要另传 base')
-  return structuredClone(interpretDistrict(ctx.project,prompt,base,prev,reply))
+  return structuredClone(await interpretDistrictAt(sampling(ctx),prompt,base,prev,reply,{signal:ctx.signal}))
  }
  async revise(ctx:Context,districtId:string,edit:DistrictRevision,check:()=>void){
   const previous=this.get(districtId)
@@ -81,7 +93,10 @@ export class DistrictReviews {
  private store(candidate:DistrictCandidate){
   const id=randomUUID()
   const result=report(candidate,id)
-  if(this.reviews.size>=4)this.reviews.delete(this.reviews.keys().next().value!)
+  if(this.reviews.size>=4){
+   const discarded=[...this.reviews].find(([,review])=>!review.ready)
+   this.reviews.delete(discarded?.[0]??this.reviews.keys().next().value!)
+  }
   this.reviews.set(id,candidate)
   return result
  }
@@ -100,7 +115,11 @@ export class DistrictReviews {
   ctx.signal.throwIfAborted()
   check()
   if(this.get(id)!==c)throw Error('街区候选已变更，请重新规划')
-  return {next:districtProject(ctx.project,c),result:{applied:true,districtId:id,
-   objectIds:c.items.map(o=>o.id),added:c.items.length,placed:c.placed,batches:c.batches.length,saveRequired:true}}
+  const next=districtProject(ctx.project,c)
+  const existing=new Set(ctx.project.objects.map(o=>o.id))
+  const ids=new Set(next.objects.map(o=>o.id))
+  return {next,result:{applied:true,districtId:id,
+   objectIds:c.items.map(o=>o.id),added:c.items.filter(o=>!existing.has(o.id)).length,
+   ...(c.spec.revisit?{reviewed:c.items.length,removed:ctx.project.objects.filter(o=>!ids.has(o.id)).length}:{}),placed:c.placed,batches:c.batches.length,saveRequired:true}}
  }
 }

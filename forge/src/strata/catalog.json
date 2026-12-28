@@ -1,0 +1,51 @@
+{
+  "format": "mc-map-catalog-1",
+  "minecraft": "1.20.1",
+  "dataVersion": 3465,
+  "blocks": [
+    {
+      "id": "mcarcher_strata:banded_stone",
+      "defaultState": "mcarcher_strata:banded_stone[axis=y]",
+      "blockEntity": false,
+      "properties": {
+        "axis": [
+          "x",
+          "y",
+          "z"
+        ]
+      },
+      "physics": {
+        "mcarcher_strata:banded_stone[axis=x]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        },
+        "mcarcher_strata:banded_stone[axis=y]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        },
+        "mcarcher_strata:banded_stone[axis=z]": {
+          "support": true,
+          "replaceable": false,
+          "walkThrough": false,
+          "gravity": false,
+          "fluid": false,
+          "attached": false,
+          "blockEntity": false,
+          "paintable": true
+        }
+      }
+    }
+  ]
+}

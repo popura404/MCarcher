@@ -1,6 +1,8 @@
 # 方域 MCarcher
 
-**v0.8.0** · [多级道路入门](docs/多级道路.md) · [七级图册](docs/examples/v0.8-atlas.mcs) · [岚江桥隧](docs/examples/v0.8-crossing.mcs) · [青湾路网](docs/examples/v0.8-network.mcs) · [完整世界](docs/examples/v0.8-network.zip) · [验收报告](docs/verification/v0.8.md)
+**v0.9.0** · [地貌与城市联合规划](docs/联合规划.md) · [南汀机厂工程](docs/examples/v0.9-city.mcs) · [松沙港工程](docs/examples/v0.9-scale.mcs) · [世界与模组](docs/verification/v0.9-game.md) · [验收报告](docs/verification/v0.9.md)
+
+**v0.8** · [多级道路入门](docs/多级道路.md) · [七级图册](docs/examples/v0.8-atlas.mcs) · [岚江桥隧](docs/examples/v0.8-crossing.mcs) · [青湾路网](docs/examples/v0.8-network.mcs) · [完整世界](docs/examples/v0.8-network.zip) · [验收报告](docs/verification/v0.8.md)
 
 **v0.7** · [自然环境入门](docs/自然环境.md) · [双来源对照](docs/examples/v0.7-comparison.mcs) · [云脊河湾工程](docs/examples/v0.7-mixed.mcs) · [完整世界](docs/examples/v0.7-mixed.zip) · [验收报告](docs/verification/v0.7.md)
 
@@ -9,6 +11,12 @@
 方域 MCarcher 是面向 **Minecraft Java 版 1.20.1** 的地图设计项目，提供独立 MCP 服务和桌面编辑器。独立服务通过本地 stdio 接入 Codex 等 AI 客户端，支持读取大型存档、规划道路、生成建筑和编辑选区。桌面编辑器提供俯视、三维和漫游视图，支持模型预览、局部调整和设计提案复核。
 
 [MCP 接口](docs/MCP.md) · [桌面编辑器](docs/桌面编辑器.md) · [街区图册](docs/大陆街区图册.md) · [建筑图册](docs/千禧年建筑.md) · [区块管理与恢复](docs/区块管理.md) · [Forge 施工](forge/README.md) · [开发与构建](docs/开发与构建.md) · [v0.3 至 v0.9 开发计划](docs/开发计划.md)
+
+[![松沙港，地层、弯河、桥梁和 128 栋建筑的自动结果](docs/images/v0.9-city-scale-3d.png)](docs/联合规划.md)
+
+打开 **规划街区**，用中文或表单指定新河、山丘、岸带、分级道路和建筑目标。七个阶段共用同一份候选。可检查水深和坡度，定位锁定区与跨界依赖，或只降低东侧住宅密度。重开已确认的街区时，点 **重新勘测** 可继续编辑。
+
+[南汀机厂世界](docs/examples/v0.9-city.zip)只用原版方块。[松沙港世界](docs/examples/v0.9-scale.zip)需要 Forge 47.4.0 与随附的纹层岩模组。两张图均由种子 1997 自动生成，保留了原场地的道路接点。打开配套工程可直接查看分层设计。
 
 [![青湾滨河机厂与工人新村，自动分级路网](docs/images/v0.8-network-3d.png)](docs/多级道路.md)
 
@@ -92,7 +100,7 @@ npm run desktop
 
 后续启动命令为 `npm run desktop`。桌面协作配置位于 **MCP 连接 → 开启当前工程**，当前地图画面共享默认关闭。[桌面协作协议](docs/桌面编辑器.md#与-agent-协作)列出连接配置与提案复核流程。
 
-在 Windows 上用 `npm run desktop:portable` 可生成含编辑器、MCP 和示例的独立运行目录。保留整个目录，双击 `MCarcher.exe`，按 Ctrl+Shift+O 打开“示例”下的 `v0.6-site.mcs`，按[沿河教程](docs/智能街区规划.md)试算。再次构建前请将旧运行目录和自行编辑的文件妥善另存，构建命令不会覆盖同名目录。
+在 Windows 上用 `npm run desktop:portable` 可生成含编辑器、MCP、示例与截图的独立运行目录。保留整个目录，双击 `MCarcher.exe`，按 Ctrl+Shift+O 打开“示例”下的 `v0.9-city.mcs`，按[联合规划教程](docs/联合规划.md)重勘与调整。如需同时打包两个模组，请先[完成离线构建](docs/开发与构建.md#联合规划复现)。再次构建前请将旧运行目录和自行编辑的文件妥善另存，构建命令不会覆盖同名目录。
 
 ## 独立服务的设计流程
 

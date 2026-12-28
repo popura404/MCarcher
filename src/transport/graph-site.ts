@@ -1,14 +1,15 @@
 import {inBounds,type Emit,type Point,type RoadSurface} from '../../engine/model.ts'
 import {positionAt,projectOn} from '../../engine/graded-geometry.ts'
 import type {GradedCell} from '../../engine/road-types.ts'
+import {normals} from '../district-walk'
 import {design,type Project,type Road} from '../model'
 import {materialResolver} from '../terrain/properties'
 import type {TerrainGrid} from '../terrain/types'
 import {supportLayers} from '../urban/roads-site'
 import {carries,closed,gradeAccess,position,xyz} from './graph-access'
+import {overlay,type Written} from './graph-overlay'
 import type {Issue,Junction,NetworkGraph,RouteMode} from './types'
 
-type Written={owner:string,state:string}
 export type Paving=GradedCell&{road:Road,index:number,zone?:Junction}
 
 export function fault(code:string,message:string,p:Point,roadId?:string):Issue{
@@ -48,26 +49,24 @@ export function routeSite(project:Project,grid:TerrainGrid,graph:NetworkGraph){
   lengths.set(r.id,length)
  }
  const resolve=materialResolver(grid.catalog?.blocks??project.catalog?.blocks)
- const cells:Paving[]=[],at=new Map<string,Paving>(),columns=new Set<number>()
- const width=clip.maxX-clip.minX+1,depth=clip.maxZ-clip.minZ+1
- const numeric=Number.isSafeInteger(width*depth*(grid.maxY-grid.minY+1))
- const idx=(x:number,y:number,z:number)=>numeric?((y-grid.minY)*depth+z-clip.minZ)*width+x-clip.minX:x+','+y+','+z
- const written=new Map<number|string,Written>(),states=new Map<string,Written>()
+ const cells:Paving[]=[],at=new Map<string,Paving>(),columns=new Map<number,Paving|null>()
+ const written=overlay(clip),states=new Map<string,Written>()
  const protectedAt=(x:number,y:number,z:number)=>project.zones.some(b=>inBounds(b,x,y,z))
  let owner=''
  const emit:Emit=(x,y,z,state)=>{
   if(protectedAt(x,y,z))return
-  if(written.size>4_000_000)throw Error('道路复核覆盖超过四百万格，请缩小范围')
   let value=states.get(state)
   if(!value||value.owner!==owner){value={owner,state};states.set(state,value)}
-  written.set(idx(x,y,z),value)
+  written.put(x,y,z,value)
  }
  emit.source=id=>{owner=id}
  emit.roadSurface=s=>{
   const road=roads.get(s.roadId)
   if(!road)return
   const c:Paving={...(s.cell??legacy(road,s)),road,index:cells.length}
-  cells.push(c);at.set(position(c),c);columns.add(c.x*67108864+c.z)
+  cells.push(c);at.set(position(c),c)
+  const k=c.x*67108864+c.z
+  columns.set(k,columns.has(k)?null:c)
  }
  design(items,emit,clip)
 
@@ -101,7 +100,7 @@ export function routeSite(project:Project,grid:TerrainGrid,graph:NetworkGraph){
   if(!inBounds(clip,x,y,z))return
   const raw=grid.block(x,y,z)
   if(raw===undefined)return
-  return written.get(idx(x,y,z))?.state??raw
+  return written.get(x,y,z)?.state??raw
  }
  function clear(x:number,y:number,z:number,roadId?:string){
   const state=final(x,y,z)
@@ -132,7 +131,7 @@ export function routeSite(project:Project,grid:TerrainGrid,graph:NetworkGraph){
    if(other&&id!==roadId&&gradeAccess(road,other)==='forbidden')
     return {...fault('ACCESS_FORBIDDEN','此处道路等级不允许直接步行接入',c,roadId),objectId:id}
   }
-  const actual=written.get(idx(x,y,z))
+  const actual=written.get(x,y,z)
   if(actual?.owner!==roadId)return fault('OVERWRITE',actual?'路面已被 '+actual.owner+' 覆盖':'受保护或缺少设计路面',c,roadId)
   const base=support(c,roadId)
   if(base)return base
@@ -153,18 +152,46 @@ export function routeSite(project:Project,grid:TerrainGrid,graph:NetworkGraph){
   for(let j=y-1;j>=grid.minY;j--){
    const problem=support({x,y:j,z},roadId)
    if(problem)return problem
-   if(written.get(idx(x,j,z))?.owner===roadId){depth=0;continue}
+   if(written.get(x,j,z)?.owner===roadId){depth=0;continue}
    if(++depth>=supportLayers&&!resolve(final(x,j,z)!).gravity&&!grid.role?.(x,j,z))break
   }
   if(depth<supportLayers)return fault('NO_SUPPORT','地基未到达连续承重层',c,roadId)
  }
  const memo=new Map<RouteMode,(Issue|null|undefined)[]>()
  function verify(c:Paving,mode:RouteMode){
-  let checked=memo.get(mode)
-  if(!checked){checked=[];memo.set(mode,checked)}
+  // Vehicle and freight clearance coincide on roads already requiring
+  // three or more free blocks. Lower profiles still need separate tests.
+  const key=mode==='freight'&&c.clearance>=3?'vehicle':mode
+  let checked=memo.get(key)
+  if(!checked){checked=[];memo.set(key,checked)}
   if(checked[c.index]===undefined)checked[c.index]=inspect(c,mode)??null
   return checked[c.index]??undefined
  }
- return {project,grid,graph,roads,slopes,cells,at,columns,final,support,clear,verify,lengths,ringEntries,zones}
+ // A district can have 128 doors using the same arteries. Reuse the
+ // ordered geometric neighbours only for this painted snapshot. Lane
+ // direction, turns, grade eligibility and clearance remain per search.
+ const adjacent:(Paving[]|undefined)[]=[]
+ function neighbours(c:Paving){
+  const known=adjacent[c.index]
+  if(known)return known
+  const out:Paving[]=[]
+  for(const [dx,dz] of normals){
+   const x=c.x+dx,z=c.z+dz
+   const single=columns.get(x*67108864+z)
+   if(single){
+    if(Math.abs(single.y-c.y)<=1)out.push(single)
+   }else if(single===null){
+    // Multiple decks in one column need exact lookup in the original
+    // order (same height, down, up), including same-voxel overwrites.
+    for(const dy of [0,-1,1]){
+     const next=at.get(x+','+(c.y+dy)+','+z)
+     if(next)out.push(next)
+    }
+   }
+  }
+  adjacent[c.index]=out
+  return out
+ }
+ return {project,grid,graph,roads,slopes,cells,at,columns,final,support,clear,verify,neighbours,lengths,ringEntries,zones}
 }
 export type RouteSite=ReturnType<typeof routeSite>

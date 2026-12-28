@@ -1,10 +1,12 @@
 import {escapeHtml as esc} from '../api'
 import {bounds,center,hit,limit,span,touches,type Bounds,type Item,type Point,type Road} from '../model'
+import type {XZ} from '../city/types'
 import {nearestJoin} from '../network'
-import {icon} from '../ui'
+import {cityImage,cityItems,reading} from './city-map'
+import {get,icon} from '../ui'
 import type {Viewport} from '../viewport'
 import type {Connection,DistrictCandidate} from '../urban/types'
-import {boxSize as size,exclusionBox,junctions,lotLayer,terrainMask,type Stage} from './diagram'
+import {boxSize as size,exclusionBox,junctions,lotLayer,stages,terrainMask,type Stage} from './diagram'
 
 export const pinName=(i:number)=>String.fromCharCode(65+i)
 export const mapControls=`
@@ -13,7 +15,7 @@ export const mapControls=`
    <pattern id="planGrid" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M 0 16 V 0 H 16" fill="none" stroke="#384859" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern>
    <pattern id="planKeep" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M -1 1 L 1 -1 M 0 5 L 5 0 M 4 6 L 6 4" stroke="#ff9987" stroke-width=".4" opacity=".62"/></pattern>
   </defs>
-  <g data-layer="base"></g><g data-layer="proposal"></g><g data-layer="pins"></g>
+  <g data-layer="base"></g><g data-layer="proposal"></g><g data-layer="river"></g><g data-layer="pins"></g>
   <g data-layer="revision" pointer-events="none"></g>
   <g data-layer="guides" pointer-events="none"></g>
  </svg>
@@ -36,6 +38,7 @@ function roadLine(o:Road,role:'main'|'branch'|'old'){
 interface Actions {
  move(i:number,p:Connection):void
  pick(id:string):void
+ moveRiver(i:number,p:XZ):void
  block(b:Bounds):void
 }
 interface Adjustments {area?:Bounds,locks:Bounds[],lotIds:Set<string>,removed:Set<string>}
@@ -44,9 +47,14 @@ const outline=(b:Bounds,color:string,solid=false)=>
  (solid?'':'stroke-dasharray="6 4" ')+'vector-effect="non-scaling-stroke"/>'
 export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
  const svg=host.querySelector<SVGSVGElement>('#planningMap')!
- const [base,proposal,pins,revision,guides]=svg.querySelectorAll<SVGGElement>('[data-layer]')
+ const [base,proposal,river,pins,revision,guides]=svg.querySelectorAll<SVGGElement>('[data-layer]')
  const scaleBar=host.querySelector<HTMLElement>('.planScale')!
  let area:Bounds,points:Connection[]=[],local:Item[]=[]
+ let line:XZ[]=[]
+ const layers=()=>({surface:get('surface').value,roads:get('layer.roads').checked,lots:get('layer.lots').checked,
+  buildings:get('layer.buildings').checked,trees:get('layer.trees').checked})
+ const legend=host.querySelector<HTMLElement>('#cityLayers')!,readingText=host.querySelector<HTMLElement>('#mapReading')!
+ legend.oninput=()=>paint()
  let exclusions:Bounds[]=[],drawing=false,mask=''
  let adjustment:Adjustments|undefined,drawColor=''
  let candidate:DistrictCandidate|undefined,stage:Stage='roads',selected=''
@@ -64,12 +72,20 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   return '<text x="'+x+'" y="'+z+'" text-anchor="middle" dominant-baseline="middle" font-size="'+12/k+'" stroke="#101823" paint-order="stroke" stroke-width="'+3/k+'">'+esc(text.length<=n?name:text.slice(0,n-1).join('')+'…')+'</text>'
  }
  function drawPins(){
+  river.innerHTML=!line.length||candidate&&stage!=='land'&&stage!=='banks'?'':'<polyline stroke="#b1e9ff" stroke-dasharray="5 3" vector-effect="non-scaling-stroke" fill="none" points="'+
+   line.map(p=>(p.x+.5)+','+(p.z+.5)).join(' ')+'"/>'+line.map((p,i)=>
+    '<g transform="translate('+(p.x+.5)+' '+(p.z+.5)+') scale('+1/k+')" data-handle="'+i+'"><title>河道 '+(i+1)+' · '+p.x+', '+p.z+
+    '</title><circle r="6" stroke="#cbf0ff" stroke-width="2" fill="#28669b"/>'+
+    (i===0||i===line.length-1?'<text y="-11" text-anchor="middle" fill="#d9f1ff" stroke="#172d41" stroke-width="3" paint-order="stroke" font-size="12">'+(i?'出水':'入水')+'</text>':'')+'</g>').join('')
   pins.innerHTML=points.map((p,i)=>'<g transform="translate('+(p.x+.5)+' '+(p.z+.5)+') scale('+1/k+')" data-pin="'+i+'"><title>接点 '+pinName(i)+'　'+[p.x,p.y,p.z].join(', ')+'</title>'+
     '<circle r="11" fill="#1c3152" stroke="#b7d7ff" stroke-width="2"/><text y=".4" text-anchor="middle" dominant-baseline="central" fill="#fff" font-size="13" font-weight="600">'+pinName(i)+'</text></g>').join('')
  }
  function drawProposal(){
-  proposal.innerHTML=candidate?candidate.network.roads.map(s=>roadLine(s.road,s.role)).join('')+
-   junctions(candidate,k)+lotLayer(candidate,stage,k,selected):''
+  const view=layers(),city=candidate?.city,at=stages.indexOf(stage)
+  const roads=!city||at>=3&&view.roads
+  const lots=city&&(!view.buildings||at===4)?'lots':stage
+  proposal.innerHTML=candidate?(roads?candidate.network.roads.map(s=>roadLine(s.road,s.role)).join('')+junctions(candidate,k):'')+
+   (!city||at>=4&&(lots==='lots'?view.lots:view.buildings)?lotLayer(candidate,lots,k,selected,!city||view.lots):''):''
   drawChanges()
  }
  function drawChanges(){
@@ -90,7 +106,10 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
  function paint(){
   view()
   let lines='',solids='',zones=''
+  const reviewed=candidate?.spec.revisit
+  const hidden=reviewed?new Set(vp.project.cityPlans?.find(r=>r.links[0].id===reviewed)?.links.map(l=>l.id)):undefined
   for(const o of local){
+   if(hidden?.has(o.id))continue
    if(o.kind==='road'){lines+=roadLine(o,'old');continue}
    if(o.kind==='terrain')continue
    const b=bounds(o)
@@ -101,7 +120,8 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   for(const b of boxes)if(touches(b,area)){
    zones+=exclusionBox(b,b.name,b.id)+'<g fill="#ffbaaf">'+label(b,b.name)+'</g>'
   }
-  base.innerHTML='<rect '+size(area)+' fill="#202e3a"/>'+mask+'<rect '+size(area)+' fill="url(#planGrid)" stroke="#7e9fbb" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>'+lines+solids+zones
+  const surface=candidate?.city?cityImage(candidate,stage,layers()):mask
+  base.innerHTML='<rect '+size(area)+' fill="#202e3a"/>'+surface+'<rect '+size(area)+' fill="url(#planGrid)" stroke="#7e9fbb" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>'+lines+solids+zones
   drawProposal();drawPins()
   const blocks=2**Math.ceil(Math.log2(48/k))
   scaleBar.style.width=blocks*k+'px'
@@ -124,7 +144,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   if(mode==='fit')fit()
   else zoom(mode==='in'?1.5:1/1.5)
  }
- let drag:{id:number,i:number,x:number,z:number,u:number,v:number,object?:string,start?:Point}|undefined
+ let drag:{id:number,i:number,x:number,z:number,u:number,v:number,object?:string,start?:Point,handle?:number}|undefined
  const worldPoint=(e:PointerEvent,y:number)=>({
   x:limit(Math.floor(X(e.clientX)),area.minX,area.maxX),y,z:limit(Math.floor(Z(e.clientY)),area.minZ,area.maxZ)
  })
@@ -134,11 +154,16 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   const target=e.target as Element,pin=target.closest<SVGGElement>('[data-pin]')
   const key=target.closest<SVGGElement>('[data-road],[data-lot]')?.dataset
   const object=key?.lot??(key?.role!=='old'?key?.road:undefined)
-  drag={id:e.pointerId,i:adjustment?-1:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,start:drawing?worldPoint(e,area.minY):undefined}
+  const node=target.closest<SVGGElement>('[data-handle]')
+  drag={handle:node?Number(node.dataset.handle):undefined,id:e.pointerId,i:adjustment?-1:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,start:drawing?worldPoint(e,area.minY):undefined}
   guides.replaceChildren()
   svg.setPointerCapture(e.pointerId)
  }
  svg.onpointermove=e=>{
+  if(!drag&&candidate?.city){
+   const {x,z}=worldPoint(e,0)
+   readingText.textContent=reading(candidate,x,z,stage==='site'||layers().surface==='original')
+  }
   if(!drag||drag.id!==e.pointerId)return
   const {i}=drag
   if(drag.start){
@@ -146,6 +171,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
    guides.innerHTML=drawColor?outline(b,drawColor):exclusionBox(b,'禁建')
    return
   }
+  if(drag.handle!==undefined){actions.moveRiver(drag.handle,worldPoint(e,0));return}
   if(i<0){x=drag.x-(e.clientX-drag.u)/k;z=drag.z-(e.clientY-drag.v)/k;view();return}
   if(!points[i])return
   const a=limit(Math.floor(X(e.clientX)),area.minX,area.maxX),b=limit(Math.floor(Z(e.clientY)),area.minZ,area.maxZ)
@@ -175,6 +201,8 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
    x=p.x+.5;z=p.z+.5;k=Math.max(6,k);paint()
    guides.innerHTML='<circle cx="'+x+'" cy="'+z+'" r="'+16/k+'" fill="none" stroke="#ffdc8e" stroke-width="2.5" vector-effect="non-scaling-stroke"/>'
   },
+  handles(p:XZ[]){line=p;drawPins()},
+  visible(c:DistrictCandidate){return cityItems(c,stage,layers())},
   pins(p:Connection[]){points=p;drawPins()},
   adjust(values?:Adjustments){adjustment=values;drawChanges()},
   blockMode(enabled:boolean,color=''){
@@ -187,7 +215,18 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
    mask=data?terrainMask(area,data):'';paint()
   },
   show(c?:DistrictCandidate,step:Stage='roads',id=''){
-   candidate=c;stage=step;selected=id;drawProposal();guides.replaceChildren()
+   const update=!!c?.city||!!candidate?.city
+   candidate=c;stage=step;selected=id
+   legend.hidden=!c?.city
+   if(update){
+    const at=stages.indexOf(step)
+    get('surface').disabled=at===0
+    for(const [name,limit] of [['roads',3],['lots',4],['buildings',5],['trees',6]] as const)
+     get('layer.'+name).disabled=at<limit
+    readingText.textContent=at===0?'原地表 · 移动鼠标勘测':'移动鼠标查看水深与坡度'
+    paint()
+   }else drawProposal()
+   guides.replaceChildren()
   }
  }
 }

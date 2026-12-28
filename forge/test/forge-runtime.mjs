@@ -13,7 +13,7 @@ export const quoted=s=>'"'+s.replaceAll('\\','/')+'"'
 const mod=/^(?:bootstraplauncher|securejarhandler|asm(?:-commons|-util|-analysis|-tree)?|JarJarFileSystems)-[0-9].*\.jar$/
 const modules=cp.filter(s=>mod.test(path.basename(s))).join(path.delimiter)
 
-export async function launchGameTest({host,classes,modId,namespace,spawn}){
+export async function launchGameTest({host,classes,modId,namespace,spawn,strata=false}){
   const testRoot=await fs.realpath(path.join(root,'build/verification'))
   const origin=await fs.realpath(host)
   if(!origin.startsWith(testRoot+path.sep)||!modules.includes('bootstraplauncher'))throw Error('unexpected GameTest location or classpath')
@@ -33,6 +33,12 @@ export async function launchGameTest({host,classes,modId,namespace,spawn}){
     '--fml.forgeVersion','47.4.0','--fml.mcVersion','1.20.1','--fml.forgeGroup','net.minecraftforge',
     '--fml.mcpVersion','20230612.114412',...(spawn?['--spawnPos',spawn.join(',')]:[])
   ].join('\n'))
+  const mods=[modId+'%%'+classes]
+  if(strata){
+    const content=path.join(testRoot,'strata')
+    await fs.access(path.join(content,'META-INF/mods.toml'))
+    mods.push('mcarcher_strata%%'+content)
+  }
   execFileSync(java('java'),['@'+args],{cwd:origin,windowsHide:true,stdio:'inherit',timeout:900_000,
-    env:{...process.env,MOD_CLASSES:modId+'%%'+classes,MCP_MAPPINGS:path.join(root,'build/createSrgToMcp/output.srg')}})
+    env:{...process.env,MOD_CLASSES:mods.join(path.delimiter),MCP_MAPPINGS:path.join(root,'build/createSrgToMcp/output.srg')}})
 }
