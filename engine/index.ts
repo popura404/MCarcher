@@ -1,4 +1,6 @@
 export * from './model.ts'
+export * from './road-types.ts'
+export * from './graded.ts'
 export { buildingPlan, type BuildingPlan } from './buildings.ts'
 export { validateTemplate } from './prefabs.ts'
 export { captureTemplate } from './prefabs.ts'

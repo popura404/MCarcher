@@ -4,7 +4,7 @@ import type {Project} from '../model'
  * worker clone. The host also enforces its revision and re-reads Anvil chunks.
  * Process large numeric buffers directly, without copying height maps or
  * millions of template coordinates into the candidate sent back to the UI. */
-export function sourceStamp(project:Project){
+export function sourceStamp(project:Project,extra?:unknown){
  let a=2166136261,b=5381
  function numbers(list:Uint16Array|Int32Array|number[]){
   a=Math.imul(a^list.length,16777619)
@@ -34,6 +34,10 @@ export function sourceStamp(project:Project){
   }else if(o.kind==='prefab'){
    const {template,...rest}=o,{blocks,...details}=template
    value([rest,details]);numbers(blocks)
+  }else if(o.kind==='road'){
+   const {points,...settings}=o
+   value(settings)
+   for(const p of points)numbers([p.x,p.y,p.z])
   }else value(o)
  }
  for(const {palette,ids,status,changes,biomes} of patches){
@@ -42,5 +46,6 @@ export function sourceStamp(project:Project){
   for(const row of biomes?.changes??[])numbers(row)
  }
  for(const block of catalog?.blocks??[])value(block)
+ if(extra!==undefined)value(extra)
  return (a>>>0).toString(16)+'-'+(b>>>0).toString(16)
 }

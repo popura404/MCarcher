@@ -1,0 +1,958 @@
+{
+  "version": "0.8.0",
+  "R3": {
+    "matrix": [
+      {
+        "from": "L1",
+        "to": "L1",
+        "rule": "ramp",
+        "ordinaryVehicle": false,
+        "rampLength": 72,
+        "reverse": false
+      },
+      {
+        "from": "L1",
+        "to": "L2",
+        "rule": "ramp",
+        "ordinaryVehicle": false,
+        "rampLength": 72,
+        "reverse": false
+      },
+      {
+        "from": "L1",
+        "to": "L3",
+        "rule": "ramp",
+        "ordinaryVehicle": false,
+        "rampLength": 74,
+        "reverse": false
+      },
+      {
+        "from": "L1",
+        "to": "L4",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L1",
+        "to": "L5",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L1",
+        "to": "L6",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L1",
+        "to": "L7",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L2",
+        "to": "L1",
+        "rule": "ramp",
+        "ordinaryVehicle": false,
+        "rampLength": 72,
+        "reverse": false
+      },
+      {
+        "from": "L2",
+        "to": "L2",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L2",
+        "to": "L3",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L2",
+        "to": "L4",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L2",
+        "to": "L5",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L2",
+        "to": "L6",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L2",
+        "to": "L7",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 53
+      },
+      {
+        "from": "L3",
+        "to": "L1",
+        "rule": "ramp",
+        "ordinaryVehicle": false,
+        "rampLength": 70,
+        "reverse": false
+      },
+      {
+        "from": "L3",
+        "to": "L2",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L3",
+        "to": "L3",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L3",
+        "to": "L4",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L3",
+        "to": "L5",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L3",
+        "to": "L6",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L3",
+        "to": "L7",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 56
+      },
+      {
+        "from": "L4",
+        "to": "L1",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L4",
+        "to": "L2",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L4",
+        "to": "L3",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L4",
+        "to": "L4",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L4",
+        "to": "L5",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L4",
+        "to": "L6",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L4",
+        "to": "L7",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 59
+      },
+      {
+        "from": "L5",
+        "to": "L1",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L5",
+        "to": "L2",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L5",
+        "to": "L3",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L5",
+        "to": "L4",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L5",
+        "to": "L5",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L5",
+        "to": "L6",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L5",
+        "to": "L7",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 59
+      },
+      {
+        "from": "L6",
+        "to": "L1",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L6",
+        "to": "L2",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L6",
+        "to": "L3",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L6",
+        "to": "L4",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L6",
+        "to": "L5",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L6",
+        "to": "L6",
+        "rule": "junction",
+        "ordinaryVehicle": true
+      },
+      {
+        "from": "L6",
+        "to": "L7",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 62
+      },
+      {
+        "from": "L7",
+        "to": "L1",
+        "rule": "forbidden",
+        "ordinaryVehicle": false
+      },
+      {
+        "from": "L7",
+        "to": "L2",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 52
+      },
+      {
+        "from": "L7",
+        "to": "L3",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 55
+      },
+      {
+        "from": "L7",
+        "to": "L4",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 58
+      },
+      {
+        "from": "L7",
+        "to": "L5",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 59
+      },
+      {
+        "from": "L7",
+        "to": "L6",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 61
+      },
+      {
+        "from": "L7",
+        "to": "L7",
+        "rule": "walk",
+        "ordinaryVehicle": false,
+        "walkLength": 62
+      }
+    ],
+    "junctions": [
+      {
+        "kind": "T",
+        "nodes": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 0,
+            "layer": 0,
+            "id": "arm1-a",
+            "roads": [
+              "arm0",
+              "arm1"
+            ],
+            "kind": "T",
+            "arms": 3
+          }
+        ],
+        "legalTurns": 6,
+        "reachable": 6,
+        "shortest": 88,
+        "longest": 88,
+        "lamps": 49,
+        "insetLights": 0,
+        "lampsOnLanesOrJunctions": 0
+      },
+      {
+        "kind": "cross",
+        "nodes": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 0,
+            "layer": 0,
+            "id": "J:0,64,0@0",
+            "roads": [
+              "arm0",
+              "arm1"
+            ],
+            "kind": "cross",
+            "arms": 4
+          }
+        ],
+        "legalTurns": 12,
+        "reachable": 12,
+        "shortest": 88,
+        "longest": 88,
+        "lamps": 64,
+        "insetLights": 0,
+        "lampsOnLanesOrJunctions": 0
+      },
+      {
+        "kind": "Y",
+        "nodes": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 0,
+            "layer": 0,
+            "id": "J:0,64,0@0",
+            "roads": [
+              "arm0",
+              "arm1",
+              "arm2"
+            ],
+            "kind": "Y",
+            "arms": 3
+          }
+        ],
+        "legalTurns": 6,
+        "reachable": 6,
+        "shortest": 112,
+        "longest": 130,
+        "lamps": 16,
+        "insetLights": 36,
+        "lampsOnLanesOrJunctions": 0
+      },
+      {
+        "kind": "skew",
+        "nodes": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 0,
+            "layer": 0,
+            "id": "J:0,64,0@0",
+            "roads": [
+              "arm0",
+              "arm1"
+            ],
+            "kind": "skew",
+            "arms": 4
+          }
+        ],
+        "legalTurns": 12,
+        "reachable": 12,
+        "shortest": 88,
+        "longest": 136,
+        "lamps": 31,
+        "insetLights": 33,
+        "lampsOnLanesOrJunctions": 0
+      },
+      {
+        "kind": "multi",
+        "nodes": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 0,
+            "layer": 0,
+            "id": "arm2-b",
+            "roads": [
+              "arm0",
+              "arm1",
+              "arm2"
+            ],
+            "kind": "multi",
+            "arms": 5
+          }
+        ],
+        "legalTurns": 20,
+        "reachable": 20,
+        "shortest": 88,
+        "longest": 112,
+        "lamps": 62,
+        "insetLights": 16,
+        "lampsOnLanesOrJunctions": 0
+      },
+      {
+        "kind": "roundabout",
+        "nodes": [
+          {
+            "x": 22,
+            "y": 64,
+            "z": 0,
+            "layer": 0,
+            "id": "arm0-a",
+            "roads": [
+              "arm0",
+              "ring"
+            ],
+            "kind": "roundabout",
+            "arms": 3
+          },
+          {
+            "x": 0,
+            "y": 64,
+            "z": 22,
+            "layer": 0,
+            "id": "arm1-a",
+            "roads": [
+              "arm1",
+              "ring"
+            ],
+            "kind": "roundabout",
+            "arms": 3
+          },
+          {
+            "x": -22,
+            "y": 64,
+            "z": 0,
+            "layer": 0,
+            "id": "arm2-a",
+            "roads": [
+              "arm2",
+              "ring"
+            ],
+            "kind": "roundabout",
+            "arms": 3
+          },
+          {
+            "x": 0,
+            "y": 64,
+            "z": -22,
+            "layer": 0,
+            "id": "arm3-a",
+            "roads": [
+              "arm3",
+              "ring"
+            ],
+            "kind": "roundabout",
+            "arms": 3
+          }
+        ],
+        "legalTurns": 12,
+        "reachable": 12,
+        "shortest": 88,
+        "longest": 168,
+        "lamps": 24,
+        "insetLights": 0,
+        "lampsOnLanesOrJunctions": 0
+      }
+    ],
+    "forbiddenTurn": {
+      "code": "TURN_FORBIDDEN",
+      "level": "error",
+      "message": "此处禁止转入 普通支路",
+      "point": {
+        "x": 0,
+        "y": 64,
+        "z": 0
+      },
+      "roadId": "main",
+      "objectId": "branch"
+    },
+    "reverseAllowed": true,
+    "terminals": [
+      {
+        "type": "circle",
+        "clear": true,
+        "restricted": false,
+        "reason": {
+          "level": "error",
+          "code": "ROAD_PROTECTED",
+          "message": "保护区「回车区障碍」占用施工位置",
+          "point": {
+            "x": 0,
+            "y": 64,
+            "z": 6
+          },
+          "suggestion": "请移动路线或调整标高，避开需要保留的位置",
+          "roadId": "tip",
+          "count": 1
+        }
+      },
+      {
+        "type": "tee",
+        "clear": true,
+        "restricted": false,
+        "reason": {
+          "level": "error",
+          "code": "ROAD_PROTECTED",
+          "message": "保护区「回车区障碍」占用施工位置",
+          "point": {
+            "x": 0,
+            "y": 64,
+            "z": 6
+          },
+          "suggestion": "请移动路线或调整标高，避开需要保留的位置",
+          "roadId": "tip",
+          "count": 1
+        }
+      },
+      {
+        "type": "end",
+        "clear": true,
+        "restricted": true
+      }
+    ]
+  },
+  "R4": {
+    "path": {
+      "id": "park",
+      "mode": "walk",
+      "roads": [
+        "foyer",
+        "avenue",
+        "foyer",
+        "riverside"
+      ],
+      "length": 78,
+      "first": {
+        "x": 18,
+        "y": 66,
+        "z": 54
+      },
+      "last": {
+        "x": -30,
+        "y": 65,
+        "z": 24
+      },
+      "sha256": "f46031f7f0bb4460869a26103f1f781c3bed82f5ee943f1301f5509319a6559c"
+    },
+    "crossing": {
+      "x": 18,
+      "y": 66,
+      "z": 38
+    },
+    "blocked": {
+      "code": "CLEARANCE",
+      "level": "error",
+      "message": "净空被 minecraft:bricks 占用",
+      "point": {
+        "x": 17,
+        "y": 68,
+        "z": 38
+      },
+      "roadId": "avenue",
+      "objectId": "home"
+    },
+    "removed": {
+      "code": "NO_CROSSING",
+      "level": "error",
+      "message": "此处没有可用过街点，不能借用车道",
+      "point": {
+        "x": 18,
+        "y": 66,
+        "z": 38
+      },
+      "roadId": "avenue",
+      "objectId": "home"
+    }
+  },
+  "R6": {
+    "levels": [
+      67,
+      77
+    ],
+    "maxSlope": 0.16666666666666666,
+    "slopedRun": 60,
+    "rampWithLandings": 84,
+    "off": [
+      true,
+      true,
+      false,
+      false
+    ],
+    "on": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "ascending": {
+      "id": "journey",
+      "mode": "vehicle",
+      "roads": [
+        "low",
+        "ramp",
+        "high"
+      ],
+      "length": 178,
+      "first": {
+        "x": -86,
+        "y": 67,
+        "z": 0
+      },
+      "last": {
+        "x": 0,
+        "y": 77,
+        "z": -64
+      },
+      "sha256": "49b9fb6811c1f71ed52ddb803ee4009ba7395ab036854615d472e9b1d148e558"
+    },
+    "reverse": {
+      "code": "ROAD_DIRECTION",
+      "level": "error",
+      "message": "匝道禁止反向驶入",
+      "point": {
+        "x": 0,
+        "y": 77,
+        "z": 16
+      },
+      "roadId": "ramp"
+    },
+    "short": {
+      "code": "RAMP_SLOPE",
+      "level": "error",
+      "roadId": "short",
+      "point": {
+        "x": 59,
+        "y": 77,
+        "z": 0
+      },
+      "message": "匝道坡度过大，水平路程至少需要 60 格，还差 1 格",
+      "shortfall": 1,
+      "suggestion": "延长水平路程、调整接点标高或提前起坡"
+    }
+  },
+  "R7": {
+    "area": {
+      "minX": -64,
+      "maxX": 63,
+      "minZ": -72,
+      "maxZ": 71,
+      "minY": 52,
+      "maxY": 87
+    },
+    "terrain": {
+      "heightmap": "7ecd873bb9cb7b73c33a7a5058059bb07e147a1bb6b9910541d5aee1a5e8b691",
+      "wet": "f02f96a34e3bcc04b00a814c998818ec5bb223c1cde90cb4caf146551cdc0f59",
+      "recipe": "aedcf3ca6f92f52f760f078cd2004705269d394791999088c808c5ac3988141e",
+      "layers": 11,
+      "columns": 18432,
+      "wetColumns": 3456,
+      "operations": [
+        {
+          "id": "river-valley",
+          "writes": 168690
+        },
+        {
+          "id": "landing",
+          "writes": 9520
+        },
+        {
+          "id": "beam",
+          "writes": 988
+        }
+      ]
+    },
+    "network": {
+      "nodes": 9,
+      "directedEdges": 16,
+      "cut": 319,
+      "fill": 277,
+      "works": 0,
+      "checkedEntrances": 2,
+      "routes": [
+        {
+          "id": "warehouse",
+          "mode": "freight",
+          "roads": [
+            "avenue",
+            "loading"
+          ],
+          "length": 89,
+          "first": {
+            "x": 48,
+            "y": 66,
+            "z": 38
+          },
+          "last": {
+            "x": -25,
+            "y": 66,
+            "z": 54
+          },
+          "sha256": "4d893e76b493bad4d9ae9d0e5859dfa4529da494d010c88dfe61d923cda7b544"
+        },
+        {
+          "id": "park",
+          "mode": "walk",
+          "roads": [
+            "foyer",
+            "avenue",
+            "foyer",
+            "riverside"
+          ],
+          "length": 78,
+          "first": {
+            "x": 18,
+            "y": 66,
+            "z": 54
+          },
+          "last": {
+            "x": -30,
+            "y": 65,
+            "z": 24
+          },
+          "sha256": "f46031f7f0bb4460869a26103f1f781c3bed82f5ee943f1301f5509319a6559c"
+        }
+      ],
+      "crossing": {
+        "x": 18,
+        "y": 66,
+        "z": 38
+      },
+      "afterRegrade": [
+        {
+          "id": "warehouse",
+          "mode": "freight",
+          "roads": [
+            "avenue",
+            "loading"
+          ],
+          "length": 89,
+          "first": {
+            "x": 48,
+            "y": 66,
+            "z": 38
+          },
+          "last": {
+            "x": -25,
+            "y": 66,
+            "z": 54
+          },
+          "sha256": "d0c2a74321285ca811c7cca5eeccef4db523122506fbb8c84d34a4bad48b07e2"
+        },
+        {
+          "id": "park",
+          "mode": "walk",
+          "roads": [
+            "foyer",
+            "avenue",
+            "foyer",
+            "riverside"
+          ],
+          "length": 78,
+          "first": {
+            "x": 18,
+            "y": 66,
+            "z": 54
+          },
+          "last": {
+            "x": -30,
+            "y": 65,
+            "z": 24
+          },
+          "sha256": "f46031f7f0bb4460869a26103f1f781c3bed82f5ee943f1301f5509319a6559c"
+        }
+      ]
+    },
+    "unsupported": {
+      "structure": {
+        "level": "error",
+        "code": "ROAD_SUPPORT",
+        "message": "地层承重未核实或无法支撑 mapstudio:fixture_beam[axis=y]",
+        "point": {
+          "x": -9,
+          "y": 65,
+          "z": 34
+        },
+        "suggestion": "请复核逐层承重，改用连续的稳定地层或移动基础",
+        "roadId": "avenue",
+        "count": 201
+      },
+      "route": {
+        "code": "UNKNOWN_SUPPORT",
+        "level": "error",
+        "message": "承重性质未知 mapstudio:fixture_beam[axis=y]",
+        "point": {
+          "x": 9,
+          "y": 65,
+          "z": 40
+        },
+        "roadId": "avenue",
+        "objectId": "warehouse"
+      }
+    },
+    "blockedCrossing": {
+      "code": "CLEARANCE",
+      "level": "error",
+      "message": "净空被 minecraft:bricks 占用",
+      "point": {
+        "x": 17,
+        "y": 68,
+        "z": 38
+      },
+      "roadId": "avenue",
+      "objectId": "home"
+    },
+    "removedCrossing": {
+      "code": "NO_CROSSING",
+      "level": "error",
+      "message": "此处没有可用过街点，不能借用车道",
+      "point": {
+        "x": 18,
+        "y": 66,
+        "z": 38
+      },
+      "roadId": "avenue",
+      "objectId": "home"
+    },
+    "regrade": {
+      "id": "avenue",
+      "from": "L4",
+      "to": "L3",
+      "before": 9,
+      "after": 15,
+      "invalidated": [],
+      "buildings": [
+        "home",
+        "warehouse"
+      ],
+      "entrances": [
+        "warehouse",
+        "home"
+      ]
+    },
+    "removal": {
+      "id": "foyer",
+      "from": "L7",
+      "to": "移除",
+      "before": 2,
+      "after": 0,
+      "invalidated": [
+        "foyer-a",
+        "foyer-b",
+        "J:18,66,38@0"
+      ],
+      "buildings": [
+        "home"
+      ],
+      "entrances": [
+        "home"
+      ]
+    },
+    "lostRoute": {
+      "code": "ROAD_NOT_FOUND",
+      "level": "warning",
+      "message": "指定接入道路已隐藏或已删除",
+      "point": {
+        "x": 18,
+        "y": 66,
+        "z": 54
+      },
+      "roadId": "foyer",
+      "objectId": "home"
+    },
+    "history": {
+      "actions": [
+        "preview_network",
+        "apply_network",
+        "undo",
+        "redo",
+        "undo"
+      ],
+      "unchanged": "warehouse",
+      "projectSha256": "2a36218d4270eeb5a44401b00e96a8fccfc20b1c18eb2e6334587285391de283",
+      "graphSha256": "f89bb8f3dd8282620c83f68fc281c464a18525722ce155bfe47db0e9e61cbaeb",
+      "projectDifferences": 0,
+      "graphDifferences": 0,
+      "routeDifferences": 0
+    },
+    "world": {
+      "dataVersion": 3465,
+      "spawn": {
+        "x": 0,
+        "y": 67,
+        "z": 58
+      },
+      "chunks": 80,
+      "cells": 663552,
+      "air": 388619,
+      "caveAir": 0,
+      "sources": 6912,
+      "quarts": 10368,
+      "river": 0,
+      "blockDifferences": 0,
+      "biomeDifferences": 0,
+      "patches": [
+        "e23e00a458dc43a7e779934b83aa8bccb6039fbef62d40294823d8c355e7da18"
+      ],
+      "writes": 296485,
+      "designCells": 18906,
+      "copiesChecked": 2
+    }
+  }
+}

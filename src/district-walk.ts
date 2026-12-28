@@ -44,6 +44,7 @@ export function walkers(g:DistrictGrid){
   const {x,y,z}=at,low=g.get(x,y,z),high=g.get(x,y+1,z),base=g.get(x,y-1,z)
   const feet=classify(low),head=classify(high),floor=classify(base)
   const above={x,y:y+1,z},below={x,y:y-1,z}
+  if(base.objectId&&g.restricted.get(g.index(x,y-1,z))===base.objectId)return {code:'ENTRY_BLOCKED',at:below}
   const obstructs=(s:Shape)=>s==='solid'||s==='obstacle'||s==='stairs'
   if(obstructs(feet))return {code:'ENTRY_BLOCKED',at}
   if(obstructs(head))return {code:'ENTRY_BLOCKED',at:above}

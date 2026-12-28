@@ -11,13 +11,14 @@ export const savedView=(vp:Viewport)=>documentView??vp.view
 
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{nature?:boolean;frame?:Bounds;independent?:Project;building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{network?:boolean;nature?:boolean;frame?:Bounds;independent?:Project;building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
- const changes=changed.filter(o=>o.kind!=='prefab'||!o.binding)
+ const removed=options.network?p.objects.filter(r=>r.kind==='road'&&!objects.some(o=>o.id===r.id)):[]
+ const changes=[...changed.filter(o=>o.kind!=='prefab'||!o.binding),...removed]
  if(!changes.length)throw Error('请先勾选一项改动')
  const footprints=changes.map(o=>o.kind==='building'&&o.assembly?groupBounds(objects,o):bounds(o))
- const extent=itemsBounds(changed)
+ const extent=itemsBounds([...changed,...removed])
  const site=options.site
  const panorama=!!site&&!vp.world&&(site.maxX-site.minX>=300||site.maxZ-site.minZ>=240)
  const frame=options.frame??(panorama?{...site,minY:extent.minY,maxY:extent.maxY}:extent)
@@ -35,7 +36,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{na
  const shell=document.createElement('section')
  const targets=changes.map((o,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(o.name.slice(0,40))+'</option>').join('')
  shell.id='mapPreview'
- const title=options.nature?'自然环境预览':options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
+ const title=options.network?'多级道路预览':options.nature?'自然环境预览':options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
  shell.innerHTML='<div class="previewBar"><b>'+title+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">全部改动 · '+changes.length+' 项</option>'+targets+'</select>'+
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
   '<i class="sep"></i>'+(previous?button('previous','History','上一方案'):'')+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+

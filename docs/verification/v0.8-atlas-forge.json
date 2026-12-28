@@ -1,0 +1,41 @@
+{
+  "example": "v0.8-atlas.zip",
+  "fixture": {
+    "name": "方域 · 七级道路图册",
+    "ground": 64,
+    "spawn": {
+      "x": 145,
+      "y": 65,
+      "z": -104
+    },
+    "chunks": 340,
+    "blocks": 33423360,
+    "biomeCells": 522240
+  },
+  "archiveSHA256": "72a19bd32af02d1a3ba5530e750e6019652c46093657c29a87bb1ff9d7bcde86",
+  "sourceSHA256": "75aafdabe54b84696eebc883b5222283cf798189009bf8628eb36662610924a6",
+  "sourceUnchanged": true,
+  "phases": [
+    {
+      "game": {
+        "phase": "example",
+        "chunks": 340,
+        "blocks": 33423360,
+        "biomeCells": 522240,
+        "mismatches": 0,
+        "journals": {}
+      },
+      "postSave": {
+        "blocks": 33423360,
+        "biomeCells": 522240,
+        "changedBlocks": 0,
+        "changedBiomes": 0,
+        "unexpected": 0
+      },
+      "harnessRestored": [
+        1008,
+        11
+      ]
+    }
+  ]
+}

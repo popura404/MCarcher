@@ -1,0 +1,537 @@
+{
+  "version": "0.8.0",
+  "command": "node tools/crossing-example.mjs .qa/new-crossing",
+  "seed": 1997,
+  "area": {
+    "minX": -160,
+    "maxX": 159,
+    "minZ": -96,
+    "maxZ": 95,
+    "minY": 56,
+    "maxY": 119
+  },
+  "width": 320,
+  "depth": 192,
+  "site": {
+    "bytes": 627194,
+    "sha256": "63710d30ea7d6a312fc06c36bd76ff6918097bd5e84d45971d5ccf5a069e9153"
+  },
+  "project": {
+    "bytes": 650411,
+    "sha256": "645d05e338b6866c013cb5fc30e5af5561203620eacb1c531404e761bbb2c550"
+  },
+  "layers": [
+    {
+      "name": "岚江盆地 · 高程与地层",
+      "kind": "heightmap",
+      "changed": 794530,
+      "biomes": 0,
+      "cut": 0,
+      "filled": 465402,
+      "skipped": 0
+    },
+    {
+      "name": "山北 · 针叶林群系",
+      "kind": "biome",
+      "changed": 0,
+      "biomes": 1512,
+      "cut": 0,
+      "filled": 0,
+      "skipped": 0
+    },
+    {
+      "name": "山南 · 低山草甸",
+      "kind": "biome",
+      "changed": 0,
+      "biomes": 681,
+      "cut": 0,
+      "filled": 0,
+      "skipped": 0
+    },
+    {
+      "name": "岚江 · 三十二格保留航道",
+      "kind": "river",
+      "changed": 36615,
+      "biomes": 428,
+      "cut": 9222,
+      "filled": 0,
+      "skipped": 0,
+      "maxDepth": 4,
+      "wetColumns": 5986
+    },
+    {
+      "name": "曲玉湖 · 林缘浅滩",
+      "kind": "lake",
+      "changed": 8178,
+      "biomes": 97,
+      "cut": 1234,
+      "filled": 0,
+      "skipped": 0,
+      "maxDepth": 5,
+      "wetColumns": 1234
+    },
+    {
+      "name": "南坡 · 湖畔石径",
+      "kind": "brush",
+      "changed": 305,
+      "biomes": 0,
+      "cut": 0,
+      "filled": 0,
+      "skipped": 0
+    },
+    {
+      "name": "西岭 · 云杉林",
+      "kind": "plants",
+      "changed": 2761,
+      "biomes": 0,
+      "cut": 0,
+      "filled": 2761,
+      "skipped": 0,
+      "planted": 38
+    },
+    {
+      "name": "东岭 · 高山针叶林",
+      "kind": "plants",
+      "changed": 3044,
+      "biomes": 0,
+      "cut": 0,
+      "filled": 3044,
+      "skipped": 0,
+      "planted": 42
+    },
+    {
+      "name": "江湾 · 落叶林",
+      "kind": "plants",
+      "changed": 3198,
+      "biomes": 0,
+      "cut": 0,
+      "filled": 3198,
+      "skipped": 0,
+      "planted": 45
+    },
+    {
+      "name": "湖东 · 白桦林",
+      "kind": "plants",
+      "changed": 2183,
+      "biomes": 0,
+      "cut": 0,
+      "filled": 2183,
+      "skipped": 0,
+      "planted": 30
+    },
+    {
+      "name": "桥下 · 河谷野花",
+      "kind": "plants",
+      "changed": 339,
+      "biomes": 0,
+      "cut": 0,
+      "filled": 339,
+      "skipped": 11,
+      "planted": 339
+    }
+  ],
+  "review": {
+    "algorithm": "corridors-1",
+    "cut": 4800,
+    "fill": 0,
+    "piers": 13,
+    "works": 6516,
+    "batches": [
+      {
+        "ids": [
+          "lanjiang",
+          "eastbank",
+          "south-ramp"
+        ],
+        "estimated": 53703,
+        "writes": 45967
+      }
+    ],
+    "roads": [
+      {
+        "id": "lanjiang",
+        "grade": "L3",
+        "layer": 0,
+        "chainage": 288,
+        "direction": "both",
+        "maxSlope": 0.125,
+        "spans": [
+          {
+            "from": 38,
+            "to": 90,
+            "kind": "bridge",
+            "keepWater": true,
+            "foundation": "minecraft:stone_bricks",
+            "rail": "minecraft:cyan_terracotta"
+          },
+          {
+            "from": 192,
+            "to": 256,
+            "kind": "tunnel",
+            "lampSpacing": 8,
+            "light": "minecraft:sea_lantern"
+          }
+        ],
+        "structuralVoxels": 4066
+      },
+      {
+        "id": "eastbank",
+        "grade": "L4",
+        "layer": 1,
+        "chainage": 164,
+        "direction": "both",
+        "maxSlope": 0.16666666666666666,
+        "spans": [
+          {
+            "from": 0,
+            "to": 164,
+            "kind": "viaduct",
+            "foundation": "minecraft:polished_andesite",
+            "rail": "minecraft:light_gray_concrete",
+            "pierSpacing": 16
+          }
+        ],
+        "structuralVoxels": 3338
+      },
+      {
+        "id": "south-ramp",
+        "grade": "L5",
+        "layer": 0,
+        "chainage": 90.86795680042036,
+        "direction": "forward",
+        "maxSlope": 0.16666666666666666,
+        "spans": [
+          {
+            "from": 0,
+            "to": 90.86795680042036,
+            "kind": "ramp",
+            "foundation": "minecraft:polished_andesite",
+            "rail": "minecraft:light_gray_concrete",
+            "pierSpacing": 16
+          }
+        ],
+        "structuralVoxels": 1116
+      }
+    ],
+    "graph": {
+      "nodes": [
+        {
+          "x": -144,
+          "y": 67,
+          "z": -18,
+          "layer": 0,
+          "id": "lanjiang-a",
+          "roads": [
+            "lanjiang"
+          ],
+          "kind": "external",
+          "arms": 1
+        },
+        {
+          "x": 144,
+          "y": 67,
+          "z": -18,
+          "layer": 0,
+          "id": "lanjiang-b",
+          "roads": [
+            "lanjiang"
+          ],
+          "kind": "external",
+          "arms": 1
+        },
+        {
+          "x": -8,
+          "y": 77,
+          "z": -82,
+          "layer": 1,
+          "id": "eastbank-a",
+          "roads": [
+            "eastbank"
+          ],
+          "kind": "external",
+          "arms": 1
+        },
+        {
+          "x": -8,
+          "y": 77,
+          "z": 82,
+          "layer": 1,
+          "id": "eastbank-b",
+          "roads": [
+            "eastbank"
+          ],
+          "kind": "external",
+          "arms": 1
+        },
+        {
+          "x": 26,
+          "y": 67,
+          "z": -18,
+          "layer": 0,
+          "id": "south-ramp-a",
+          "roads": [
+            "lanjiang",
+            "south-ramp"
+          ],
+          "kind": "T",
+          "arms": 3
+        },
+        {
+          "x": -8,
+          "y": 77,
+          "z": 44,
+          "layer": 1,
+          "id": "south-ramp-b",
+          "roads": [
+            "eastbank",
+            "south-ramp"
+          ],
+          "kind": "T",
+          "arms": 3
+        }
+      ],
+      "edges": [
+        {
+          "from": "lanjiang-a",
+          "to": "south-ramp-a",
+          "roadId": "lanjiang",
+          "grade": "L3",
+          "length": 170,
+          "layer": 0,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "south-ramp-a",
+          "to": "lanjiang-a",
+          "roadId": "lanjiang",
+          "grade": "L3",
+          "length": 170,
+          "layer": 0,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "south-ramp-a",
+          "to": "lanjiang-b",
+          "roadId": "lanjiang",
+          "grade": "L3",
+          "length": 118,
+          "layer": 0,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "lanjiang-b",
+          "to": "south-ramp-a",
+          "roadId": "lanjiang",
+          "grade": "L3",
+          "length": 118,
+          "layer": 0,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "eastbank-a",
+          "to": "south-ramp-b",
+          "roadId": "eastbank",
+          "grade": "L4",
+          "length": 126,
+          "layer": 1,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "south-ramp-b",
+          "to": "eastbank-a",
+          "roadId": "eastbank",
+          "grade": "L4",
+          "length": 126,
+          "layer": 1,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "south-ramp-b",
+          "to": "eastbank-b",
+          "roadId": "eastbank",
+          "grade": "L4",
+          "length": 38,
+          "layer": 1,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "eastbank-b",
+          "to": "south-ramp-b",
+          "roadId": "eastbank",
+          "grade": "L4",
+          "length": 38,
+          "layer": 1,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "south-ramp-a",
+          "to": "south-ramp-b",
+          "roadId": "south-ramp",
+          "grade": "L5",
+          "length": 90.86795680042036,
+          "layer": 0,
+          "vehicles": true,
+          "pedestrians": true,
+          "freight": true
+        },
+        {
+          "from": "south-ramp-b",
+          "to": "south-ramp-a",
+          "roadId": "south-ramp",
+          "grade": "L5",
+          "length": 90.86795680042036,
+          "layer": 0,
+          "vehicles": false,
+          "pedestrians": true,
+          "freight": false
+        }
+      ],
+      "issues": []
+    },
+    "before": [
+      {
+        "id": "west-east",
+        "mode": "vehicle",
+        "reachable": true,
+        "length": 264,
+        "roads": [
+          "lanjiang"
+        ],
+        "codes": []
+      },
+      {
+        "id": "north-south",
+        "mode": "vehicle",
+        "reachable": true,
+        "length": 140,
+        "roads": [
+          "eastbank"
+        ],
+        "codes": []
+      },
+      {
+        "id": "entry",
+        "mode": "vehicle",
+        "reachable": false,
+        "length": 0,
+        "roads": [],
+        "codes": [
+          "ROAD_DISCONNECTED"
+        ]
+      }
+    ],
+    "after": [
+      {
+        "id": "west-east",
+        "mode": "vehicle",
+        "reachable": true,
+        "length": 264,
+        "roads": [
+          "lanjiang"
+        ],
+        "codes": []
+      },
+      {
+        "id": "north-south",
+        "mode": "vehicle",
+        "reachable": true,
+        "length": 140,
+        "roads": [
+          "eastbank"
+        ],
+        "codes": []
+      },
+      {
+        "id": "entry",
+        "mode": "vehicle",
+        "reachable": true,
+        "length": 180,
+        "roads": [
+          "lanjiang",
+          "south-ramp",
+          "eastbank"
+        ],
+        "codes": []
+      },
+      {
+        "id": "backwards",
+        "mode": "vehicle",
+        "reachable": false,
+        "length": 0,
+        "roads": [],
+        "codes": [
+          "ROAD_DIRECTION"
+        ]
+      }
+    ],
+    "shortfall": {
+      "code": "RAMP_SLOPE",
+      "level": "error",
+      "roadId": "short",
+      "point": {
+        "x": 59,
+        "y": 77,
+        "z": 0
+      },
+      "message": "匝道坡度过大，水平路程至少需要 60 格，还差 1 格",
+      "shortfall": 1,
+      "suggestion": "延长水平路程、调整接点标高或提前起坡"
+    }
+  },
+  "checks": {
+    "channelWidth": 32,
+    "wet": 544,
+    "sourceCells": 1853,
+    "waterLost": 0,
+    "tunnelLength": 64,
+    "clearanceCells": 4800,
+    "lights": 8,
+    "walls": 1024,
+    "lowerY": 67,
+    "upperY": 77,
+    "overlapColumns": 135
+  },
+  "world": {
+    "prefix": "MCarcher-Lanjiang",
+    "zipBytes": 367369,
+    "sha256": "37e9a0a14afa015564f016c04f545daa55d236b9b15cb31372500aa37bf8049b",
+    "batches": 4,
+    "chunks": 240,
+    "regions": 4,
+    "writes": 942232,
+    "biomeWrites": 2718,
+    "verified": {
+      "dataVersion": 3465,
+      "spawn": {
+        "x": -80,
+        "y": 68,
+        "z": -12
+      },
+      "chunks": 240,
+      "cells": 23592960,
+      "air": 15197906,
+      "caveAir": 0,
+      "sources": 24161,
+      "quarts": 368640,
+      "river": 525,
+      "blockDifferences": 0,
+      "biomeDifferences": 0
+    }
+  }
+}

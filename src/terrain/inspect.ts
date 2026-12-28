@@ -12,12 +12,12 @@ import {biomeColor} from './tint'
 
 /** Evidence is collected by the host's watchSite wrapper before any
  * historical cells are restored on a private copy. No world writes here. */
-export async function readGrid(ctx:SamplingContext,area:Bounds,options:PlanOptions={},halo=0,project:Project=ctx.project){
+export async function readGrid(ctx:SamplingContext,area:Bounds,options:PlanOptions={},halo=0,project:Project=ctx.project,reserveEntry=true){
  checkArea(area)
  if(project.world&&!ctx.world)throw Error('关联存档离线，请先重新关联')
  const {signal,onProgress}=options
  signal?.throwIfAborted()
- if(!ctx.world)return createGrid(project,area)
+ if(!ctx.world)return createGrid(project,area,undefined,undefined,reserveEntry)
  const coords:Coord[]=[]
  for(let z=(area.minZ-halo)>>4;z<=(area.maxZ+halo)>>4;z++)
   for(let x=(area.minX-halo)>>4;x<=(area.maxX+halo)>>4;x++)coords.push([x,z])
@@ -37,7 +37,7 @@ export async function readGrid(ctx:SamplingContext,area:Bounds,options:PlanOptio
   }
  }
  onProgress?.('精读地形与群系',coords.length,coords.length)
- return createGrid(project,area,chunks,ctx.world)
+ return createGrid(project,area,chunks,ctx.world,reserveEntry)
 }
 
 export interface TerrainRaster {

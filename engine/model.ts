@@ -1,10 +1,11 @@
+import type {GradedCell,RoadNetwork} from './road-types.ts'
 /** Integer world block coordinates. All range endpoints are inclusive. */
 export interface Point { x:number; y:number; z:number }
 export interface Bounds { minX:number; minY:number; minZ:number; maxX:number; maxY:number; maxZ:number }
 export type Clip = Partial<Bounds>
 /** source is optional. The desktop compiler uses it to track which design
  * owns the last write at a position, without duplicating geometry rules. */
-export type RoadSurface = Point & {roadId:string,kind:'lane'|'sidewalk'|'lamp_base'}
+export type RoadSurface = Point & {roadId:string,kind:'lane'|'sidewalk'|'lamp_base',cell?:GradedCell}
 export type Emit = ((x:number, y:number, z:number, state:string) => void) & {
   source?:(id:string)=>void
   /** Merged road tops only. Subsequent design layers can still cover these. */
@@ -14,6 +15,8 @@ export type ReadBlock = (x:number, y:number, z:number) => string | undefined
 interface Common { id:string; name:string }
 export interface Road extends Common {
   kind:'road'
+  /** Legacy roads omit this property and retain their original rasterizer. */
+  network?:RoadNetwork
   /** Y is the top road block, directly below the player's feet. */
   points:Point[]
   width:number
@@ -159,6 +162,15 @@ export function makePrefab(id:string,x:number,y:number,z:number,template:Templat
   }
 }
 export function roadRadius(r:Road):number {
+  if(r.network){
+    const width=r.width+2*r.sidewalk
+    const bulb=r.network.ports.some(p=>p.end==='circle'||p.end==='tee')
+    // The spatial index uses this radius for individual sampled edges.
+    // Structure margins are symmetric even when an even-width section
+    // itself is offset half a block to the positive side.
+    if(r.network.works?.length)return (bulb?width:Math.floor(width/2))+3.5
+    return bulb?width+.5:width/2
+  }
   return limitInt(r.width,1,255,7)/2+Math.max(r.lamps?1:0,limitInt(r.sidewalk,0,64,2))
 }
 
@@ -216,6 +228,23 @@ export function objectBounds(obj:SceneObject):Bounds {
   if (obj.kind==='road') {
     if (!obj.points.length) return {minX:0,minY:0,minZ:0,maxX:-1,maxY:-1,maxZ:-1}
     const {minX,minY,minZ,maxX,maxY,maxZ}=roadPath(obj.points).bounds
+    if(obj.network){
+      const width=obj.width+2*obj.sidewalk,radius=width/2,neg=Math.ceil(radius)-1,pos=Math.floor(radius)
+      let clear=limitInt(obj.clearance,0,64)
+      for(const span of obj.network.spans)if(span.clearance!==undefined)clear=Math.max(clear,span.clearance)
+      const b={minX:minX-neg,maxX:maxX+pos,minZ:minZ-neg,maxZ:maxZ+pos,
+        minY:minY-limitInt(obj.foundation,0,64),maxY:maxY+Math.max(obj.lamps?5:0,clear)}
+      for(const q of obj.network.ports)if(q.end==='circle'||q.end==='tee'){
+        b.minX=Math.min(b.minX,q.x-width);b.maxX=Math.max(b.maxX,q.x+width)
+        b.minZ=Math.min(b.minZ,q.z-width);b.maxZ=Math.max(b.maxZ,q.z+width)
+      }
+      for(const w of obj.network.works??[]){
+        b.minX=Math.min(b.minX,w.x);b.maxX=Math.max(b.maxX,w.x)
+        b.minZ=Math.min(b.minZ,w.z);b.maxZ=Math.max(b.maxZ,w.z)
+        b.minY=Math.min(b.minY,w.lo);b.maxY=Math.max(b.maxY,w.hi)
+      }
+      return b
+    }
     // Integer-width even roads are offset half a block in the positive
     // direction. Their negative margin is one cell smaller.
     const radius=roadRadius(obj),neg=Math.ceil(radius)-1,pos=Math.floor(radius)

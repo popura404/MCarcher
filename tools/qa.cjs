@@ -78,6 +78,7 @@ async function main(){
   for(const name of ['terrain-samples','terrain','biomes','bundle']){
    if(process.argv.includes('--'+name))return await require('./terrain-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force,name})
   }
+  if(process.argv.includes('--road-network'))return await require('./network-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--ai-planning'))return await require('./ai-planning-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--styles'))return await require('./styles-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})
   if(process.argv.includes('--planning'))return await require('./planning-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force})

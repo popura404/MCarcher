@@ -29,7 +29,12 @@ function inheritsFinish(b:Building){
 export function paintStyle(item:Item,preset:StylePreset):Item{
  if(item.kind==='road'){
   if(!preset.road||!preset.appliesTo.includes('road'))return item
-  return overlay(item,preset.road,roadKeys)
+  const painted=overlay(item,preset.road,roadKeys)
+  const n=item.network
+  if(!n||n.style?.id===preset.id&&n.style.revision===preset.revision)return painted
+  // Explicit band and chainage overrides belong to the author. A new
+  // style changes only the inherited palette, never its section/geometry.
+  return {...painted,network:{...n,style:{id:preset.id,revision:preset.revision}}}
  }
  if(item.kind!=='building'||!preset.building||!preset.appliesTo.includes(item.style))return item
  const next=overlay(item,preset.building,[...buildingKeys,'facade','finish'])

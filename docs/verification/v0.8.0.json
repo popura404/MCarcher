@@ -1,0 +1,200 @@
+{
+  "version": "0.8.0",
+  "core": [
+    {
+      "name": "check",
+      "command": "npm.cmd run check",
+      "exit": 0,
+      "milliseconds": 5245
+    },
+    {
+      "name": "build",
+      "command": "npm.cmd run build",
+      "exit": 0,
+      "milliseconds": 781
+    },
+    {
+      "name": "test",
+      "command": "npm.cmd test",
+      "exit": 0,
+      "milliseconds": 76104
+    },
+    {
+      "name": "smoke",
+      "command": "npm.cmd run smoke",
+      "exit": 0,
+      "milliseconds": 10223
+    }
+  ],
+  "desktop": [
+    {
+      "name": "desktop-check",
+      "command": "npm.cmd run desktop:check",
+      "exit": 0,
+      "milliseconds": 4518
+    },
+    {
+      "name": "desktop-build",
+      "command": "npm.cmd run desktop:build",
+      "exit": 0,
+      "milliseconds": 918
+    },
+    {
+      "name": "desktop-test",
+      "command": "npm.cmd run desktop:test",
+      "exit": 0,
+      "milliseconds": 1067
+    }
+  ],
+  "scenes": [
+    {
+      "name": "qa-quick-start",
+      "command": "node tools/qa.cjs --quick-start",
+      "exit": 0,
+      "milliseconds": 5094
+    },
+    {
+      "name": "qa-flat",
+      "command": "node tools/qa.cjs --flat",
+      "exit": 0,
+      "milliseconds": 6228
+    },
+    {
+      "name": "qa-selection",
+      "command": "node tools/qa.cjs --selection",
+      "exit": 0,
+      "milliseconds": 3979
+    },
+    {
+      "name": "qa-districts",
+      "command": "node tools/qa.cjs --districts",
+      "exit": 0,
+      "milliseconds": 21578
+    },
+    {
+      "name": "qa-city-world",
+      "command": "node tools/qa.cjs --city-world",
+      "exit": 0,
+      "milliseconds": 14877
+    },
+    {
+      "name": "qa-mcp",
+      "command": "node tools/qa.cjs --mcp",
+      "exit": 0,
+      "milliseconds": 13750
+    },
+    {
+      "name": "qa-patch-review",
+      "command": "node tools/qa.cjs --patch-review",
+      "exit": 0,
+      "milliseconds": 4170
+    },
+    {
+      "name": "qa-planning",
+      "command": "node tools/qa.cjs --planning",
+      "exit": 0,
+      "milliseconds": 18133
+    },
+    {
+      "name": "qa-styles",
+      "command": "node tools/qa.cjs --styles",
+      "exit": 0,
+      "milliseconds": 16813
+    },
+    {
+      "name": "qa-ai-planning",
+      "command": "node tools/qa.cjs --ai-planning",
+      "exit": 0,
+      "milliseconds": 33954
+    },
+    {
+      "name": "qa-terrain",
+      "command": "node tools/qa.cjs --terrain",
+      "exit": 0,
+      "milliseconds": 11476
+    },
+    {
+      "name": "qa-biomes",
+      "command": "node tools/qa.cjs --biomes",
+      "exit": 0,
+      "milliseconds": 13880
+    },
+    {
+      "name": "qa-bundle",
+      "command": "node tools/qa.cjs --bundle",
+      "exit": 0,
+      "milliseconds": 6131
+    },
+    {
+      "name": "qa-road-network",
+      "command": "node tools/qa.cjs --road-network",
+      "exit": 0,
+      "milliseconds": 16406
+    }
+  ],
+  "forge": [
+    {
+      "name": "forge-build",
+      "command": ".\\gradlew.bat --no-daemon --offline build",
+      "exit": 0,
+      "milliseconds": 12781
+    },
+    {
+      "name": "forge-town",
+      "command": ".\\gradlew.bat --no-daemon --offline verifySavedTown",
+      "exit": 0,
+      "milliseconds": 30051
+    },
+    {
+      "name": "forge-terrain",
+      "command": ".\\gradlew.bat --no-daemon --offline verifyTerrain",
+      "exit": 0,
+      "milliseconds": 53280
+    },
+    {
+      "name": "forge-linked-bundle",
+      "command": ".\\gradlew.bat --no-daemon --offline verifyLinkedBundle",
+      "exit": 0,
+      "milliseconds": 64009
+    },
+    {
+      "name": "forge-mcp",
+      "command": ".\\gradlew.bat --no-daemon --offline -PmcpQa verifyMcpPatch",
+      "exit": 0,
+      "milliseconds": 35906
+    }
+  ],
+  "tests": {
+    "test": {
+      "tests": 789,
+      "pass": 789,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "smoke": {
+      "tests": 21,
+      "pass": 21,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "desktop-test": {
+      "tests": 27,
+      "pass": 27,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  },
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32",
+    "arch": "x64"
+  },
+  "distinctPassed": 816,
+  "smokeIncludedInMain": true
+}

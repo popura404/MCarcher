@@ -4,6 +4,7 @@ import {previewNature,inspectNature,previewRasters} from '../terrain/plan'
 import {key} from '../model'
 import {SceneIndex} from '../spatial'
 import {verifySite} from '../urban/evidence'
+import {previewNetwork} from '../transport/plan'
 import {previewStyle} from '../styles/preview'
 import {planDistrict,replanDistrict} from '../urban/plan'
 import type {PlanOptions} from '../urban/types'
@@ -38,6 +39,10 @@ async function plan({project,world,op}:Start){
   }
  }
  const onProgress=(stage:string,done:number,total:number)=>send({kind:'progress',stage,done,total})
+ if(op.kind==='network'){
+  send({kind:'network',preview:await previewNetwork(ctx,op.spec,{onProgress})})
+  return
+ }
  if(op.kind==='nature'){
   const preview=await previewNature(ctx,op.request,{onProgress})
   const {before,after}=await previewRasters(ctx,op.request,preview,{onProgress},op.y,op.before)

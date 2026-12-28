@@ -11,6 +11,7 @@ import {assistantFields,planningAssistant,type PlanningAssistant} from './assist
 import {planChoices} from './choices'
 import {planInWorker,replanInWorker,verifyInWorker} from './client'
 import type {Stage} from './diagram'
+import {showNetwork} from '../transport-ui/panel'
 import {planFields,planningForm,siteBounds} from './form'
 import {mapControls,planningMap} from './map'
 import {planningReport,reportFields} from './report'
@@ -75,6 +76,8 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   block:b=>local?revision.block(b):form.block(b),
   pick:id=>review.pick(id)
  })
+ const network=$<HTMLButtonElement>('planNetwork')
+ network.hidden=!!initial
  const form=planningForm(vp,area,map,invalidate,choices,!!selection||!!provided)
  const revision=planningRevision(map,choices,edited)
  const report=planningReport(map,project.objects)
@@ -123,6 +126,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   all.disabled=!!job||waiting
   all.textContent='恢复全部地块 ('+omitted.size+')'
   run.disabled=!!job||waiting
+  network.disabled=!!job||waiting||!!initial
   run.innerHTML=local?icon('RefreshCw')+'局部试算':candidate?icon('RefreshCw')+'重新规划':icon('Route')+'试算街区'
   run.title=waiting?'先核对理解结果，或收起后继续手动规划':local?'只重算调整的范围和用途':'按当前参数重新规划整片街区'
   review.buttons()
@@ -275,6 +279,19 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   if(live())return
   job?.abort();assistant.clear();map.dispose()
   modal.removeEventListener('close',release)
+ }
+ network.onclick=()=>{
+  if(job||waiting||initial)return
+  try{
+   check()
+   const {area,spacing,styles,connections,seed,maxSlope,noBuild,keepIds}=form.read([])
+   if(connections.length<2)throw Error('自动路网至少需要两个外部接点')
+   const style=styles?.road
+   const grades={L2:{style},L3:{style},L4:{style,spacing},L5:{style},L7:{style}}
+   showNetwork(vp,area,center,current,publish,{limits:{noBuild,keepIds},auto:{
+    connections:connections.map(({x,y,z})=>({x,y,z})),grades,seed,maxSlope:1/maxSlope,keepWater:true,targets:[]}})
+   release()
+  }catch(e){fail(e)}
  }
  modal.addEventListener('close',release)
  mode(false)

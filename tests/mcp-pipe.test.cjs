@@ -109,11 +109,11 @@ test('editor stdio offers review tools offline without exposing the independent 
   assert.equal(hello.result.serverInfo.version,require('../desktop/package.json').version);
   assert.match(hello.result.instructions,/submit_design/);
   assert.doesNotMatch(hello.result.instructions,/apply_design/);
-  assert.equal(list.result.tools.length,20);
+  assert.equal(list.result.tools.length,22);
   const district=list.result.tools.find(t=>t.name==='inspect_district');
   assert.ok(district.annotations.readOnlyHint&&!district.annotations.destructiveHint);
   assert.equal(district.inputSchema.properties.planId,undefined);
-  assert.deepEqual(list.result.tools.filter(t => !t.annotations.readOnlyHint).map(t => t.name),['submit_design','submit_district','submit_terrain']);
+  assert.deepEqual(list.result.tools.filter(t => !t.annotations.readOnlyHint).map(t => t.name),['submit_design','submit_district','submit_terrain','submit_network']);
   assert.equal(status.result.isError,true);
   assert.match(status.result.content[0].text,/启用/);
   assert.equal(blocked.error.code,-32602);

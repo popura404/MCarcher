@@ -52,7 +52,10 @@ export async function roadSite(ctx:SamplingContext,spec:DistrictSpec,survey:Surv
  for(const o of ctx.index.query(area)){
   if(o.kind!=='road')continue
   await pause()
-  const reserved=!!o.locked||!!o.hidden||keep.has(o.id)
+  // Ungraded district roads have no ramp or designated walking connector.
+  // Crossing an expressway, a path or a ramp at grade would bypass its rules.
+  const restricted=o.network&&(o.network.grade==='L1'||!o.network.vehicles||o.network.connector)
+  const reserved=!!o.locked||!!o.hidden||keep.has(o.id)||!!restricted
   if(!o.hidden)roads.push(o)
   const visible=o.hidden?{...o,hidden:false}:o
   const b=bounds(visible)

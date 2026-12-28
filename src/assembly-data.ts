@@ -51,19 +51,36 @@ function sameTemplate(a:Template,b:Template){
   a.blocks.length===b.blocks.length&&a.blocks.every((v,i)=>v===b.blocks[i])
 }
 export function projectFormat(objects:Item[],patches:Project['patches']=[]):Project['format']{
+ if(objects.some(o=>o.kind==='road'&&o.network))return 'mc-map-studio-4'
  if(objects.some(o=>o.kind==='terrain'&&o.nature)||patches.some(h=>h.biomes))return 'mc-map-studio-3'
  return objects.some(o=>'assembly' in o||'binding' in o)?'mc-map-studio-2':'mc-map-studio-1'
+}
+/** Never replace an older file the first time it needs a newer reader. */
+export function requiresNewFile(before:Project['format']|undefined,after:Project['format']){
+ return !!before&&after>before&&after>='mc-map-studio-3'
 }
 // Check both directions *after* unpacking and validating the assets. Never
 // repair a stale snapshot on load: it could have been deliberately edited.
 export function validateAssemblies(objects:Item[],format:Project['format']){
- if(format!=='mc-map-studio-3'&&projectFormat(objects)==='mc-map-studio-3')throw Error('自然图层须使用 mc-map-studio-3')
+ const needed=projectFormat(objects)
+ if(format<'mc-map-studio-4'&&needed==='mc-map-studio-4')throw Error('分级道路须使用 mc-map-studio-4')
+ if(format<'mc-map-studio-3'&&needed==='mc-map-studio-3')throw Error('自然图层须使用 mc-map-studio-3')
  if(format==='mc-map-studio-1'){
   if(projectFormat(objects)!==format)throw Error('联动对象必须使用 mc-map-studio-2 工程格式')
   return
  }
  const byId=new Map(objects.map(o=>[o.id,o]))
  if(byId.size!==objects.length)throw Error('对象编号重复')
+ if(needed==='mc-map-studio-4'){
+  const seen=new Set<string>()
+  for(const o of objects)if(o.kind==='road'&&o.network){
+   for(const p of [...o.network.ports,...o.network.crossings]){
+    if(seen.has(p.id))throw Error('道路接点或过街点编号重复 '+p.id)
+    seen.add(p.id)
+   }
+   for(const t of o.network.turns)if(byId.get(t.to)?.kind!=='road')throw Error('转向目标道路不存在 '+t.to)
+  }
+ }
  for(const o of objects){
   if('assembly' in o){
    if(o.kind!=='building'||!o.assembly||!exact(o.assembly,['recipe','version','slots'])||

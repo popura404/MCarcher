@@ -231,8 +231,19 @@ async function sourceHash(){
 }
 
 await setup()
-let input,legacyReader,registry
+let input,legacyReader,registry,archiveSHA256
+async function archiveHash(name){
+  assert.match(name,/^[A-Za-z0-9._-]+\.zip$/)
+  const file=path.join(root,'../docs/examples',name)
+  const digest=createHash('sha256')
+  const handle=await fs.open(file,'r')
+  try{
+    for await(const data of handle.createReadStream({autoClose:false}))digest.update(data)
+  }finally{await handle.close()}
+  return digest.digest('hex')
+}
 if(example){
+  archiveSHA256=await archiveHash(example)
   await extractExample(example,original)
   const world=await storage.openWorld(original)
   try{
@@ -278,6 +289,7 @@ for(const phase of example?['example']:bundleMode?['bundleApply','bundleUndo']:[
   phases.push({game:result,checkpoint,postSave,history,harnessRestored})
   console.log('Post-save '+phase,postSave)
 }
-const result={example:example??(bundleMode?'linked bundle':'T4 T8 T10 T11'),fixture,registry,legacyReader,sourceSHA256:sha256,sourceUnchanged:true,phases}
+if(example)assert.equal(await archiveHash(example),archiveSHA256,'example ZIP changed during verification')
+const result={example:example??(bundleMode?'linked bundle':'T4 T8 T10 T11'),fixture,registry,legacyReader,archiveSHA256,sourceSHA256:sha256,sourceUnchanged:true,phases}
 await write(path.join(temp,'verified.json'),JSON.stringify(result,null,2)+'\n')
 console.log('Forge export report '+path.join(temp,'verified.json'))

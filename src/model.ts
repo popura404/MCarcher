@@ -1,4 +1,5 @@
 import {objectBounds,generate,canonicalState,AIR} from '../engine/index.ts'
+import {validateNetworkRoad} from '../engine/graded.ts'
 import {validateHeightfield,sampleHeight,type Heightfield} from './heightfield'
 import {validateArchitecture,validatePlans,validateFitout} from './architecture'
 export {validatePlans} from './architecture'
@@ -25,7 +26,7 @@ export type CatalogData={blocks:import('./registry').BlockInfo[],biomes?:string[
 export interface Project{
  catalog?:CatalogData
  stylePresets?:StylePreset[]
- format:'mc-map-studio-1'|'mc-map-studio-2'|'mc-map-studio-3';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number,projectFolder?:string};
+ format:'mc-map-studio-1'|'mc-map-studio-2'|'mc-map-studio-3'|'mc-map-studio-4';name:string;ground:number;world?:{path:string,dimension:string,name:string,dataVersion:number,projectFolder?:string};
  objects:Item[];zones:Zone[];library:Template[];marks:(Point&{name:string})[];patches:HistoryPatch[]
 }
 export type View={selected?:string;node?:number;models?:boolean;x:number,y:number,z:number,zoom:number,angle:number,pitch:number,mode:'3d'|'map'|'walk',cut:number|null}
@@ -47,6 +48,7 @@ export const lengthOf=(o:Road)=>Math.round(o.points.slice(1).reduce((n,p,i)=>n+M
 export function shift(o:Item,x:number,y:number,z:number):Item{
  if(o.kind==='terrain'&&o.nature)throw Error('自然图层按世界坐标取样，请在自然环境中调整落点再预览')
  const add=(p:Point)=>pt(p.x+x,p.y+y,p.z+z)
+ if(o.kind==='road'&&o.network)throw Error('分级道路需重新检查桥隧和接点，请在多级道路面板中移动控制点后试算')
  if(o.kind==='road')return {...o,points:o.points.map(add)}
  if(o.kind==='terrain')return {...o,...add(o),min:o.min+y,max:o.max+y,sea:o.sea+y}
  return {...o,...add(o)}
@@ -61,6 +63,7 @@ export function valid(o:Item):Item{
  if(o.kind==='road'){
   if(!Array.isArray(o.points)||o.points.length<2||o.points.length>32768)throw Error('道路需要两个或更多点')
   o.points.forEach(coord)
+  if(o.network!==undefined)validateNetworkRoad(o)
   if(o.points.some((p,i)=>i&&p.x===o.points[i-1].x&&p.z===o.points[i-1].z))throw Error('相邻路点重合')
   if(!Number.isInteger(o.width)||o.width<1||o.width>255||!Number.isInteger(o.sidewalk)||o.sidewalk<0||o.sidewalk>64)throw Error('道路宽度无效')
   ;[o.material,o.markingMaterial,o.sidewalkMaterial].forEach(canonicalState)
@@ -134,12 +137,16 @@ function decode(str:string){
 }
 export function serialize(p:Project,view:View){
  const format=projectFormat(p.objects,p.patches)
+ if(format==='mc-map-studio-4')for(const o of p.objects)if(o.kind==='road'&&o.network)valid(o)
  if(format!=='mc-map-studio-1')validateAssemblies(p.objects,format)
  const styles=p.stylePresets===undefined?{}:{stylePresets:readStylePresets(p.stylePresets)}
  const assets=new Map<Template,number>(),heights=new Map<Uint16Array,number>()
  function ref<T>(map:Map<T,number>,v:T){if(!map.has(v))map.set(v,map.size);return map.get(v)!}
  const library=p.library.map(t=>ref(assets,t))
- const objects=p.objects.map(o=>o.kind==='prefab'?{...o,template:ref(assets,o.template)}:
+ // Point deltas reconstruct the points array after the header. Use the
+ // same order for full saves, recovery files and incremental v4 archives.
+ function graded(o:Road){const {points,...head}=o;return {...head,points}}
+ const objects=p.objects.map(o=>o.kind==='road'&&o.network?graded(o):o.kind==='prefab'?{...o,template:ref(assets,o.template)}:
   o.kind==='terrain'?{...o,...(o.nature?{nature:encodeLayer(o.nature,encode)}:{}),heights:ref(heights,o.heights)}:o)
  return JSON.stringify({...p,...styles,format,view,library,objects,assets:[...assets.keys()],heightmaps:[...heights.keys()].map(encode)})
 }
@@ -178,8 +185,8 @@ function checkBatch(batch:HistoryPatch){
 }
 export function parseProject(text:string):Project&{view:View}{
  const p=JSON.parse(text)
- if(!['mc-map-studio-1','mc-map-studio-2','mc-map-studio-3'].includes(p?.format)||typeof p.name!=='string'||!Array.isArray(p.objects)||!Array.isArray(p.marks)||!Array.isArray(p.library)||!Array.isArray(p.zones)||!Array.isArray(p.patches)||!Number.isInteger(p.ground)||Math.abs(p.ground)>4096)throw Error('工程格式错误')
- if(p.format!=='mc-map-studio-3'&&p.patches.some((h:HistoryPatch)=>h?.biomes!==undefined))throw Error('群系历史须使用 mc-map-studio-3')
+ if(!['mc-map-studio-1','mc-map-studio-2','mc-map-studio-3','mc-map-studio-4'].includes(p?.format)||typeof p.name!=='string'||!Array.isArray(p.objects)||!Array.isArray(p.marks)||!Array.isArray(p.library)||!Array.isArray(p.zones)||!Array.isArray(p.patches)||!Number.isInteger(p.ground)||Math.abs(p.ground)>4096)throw Error('工程格式错误')
+ if(p.format<'mc-map-studio-3'&&p.patches.some((h:HistoryPatch)=>h?.biomes!==undefined))throw Error('群系历史须使用 mc-map-studio-3')
  if(p.world&&(!p.world.path||!p.world.dimension||typeof p.world.path!=='string'||typeof p.world.dimension!=='string'||!Number.isInteger(p.world.dataVersion)))throw Error('关联存档信息无效')
  if(p.catalog!==undefined)validateCatalogData(p.catalog)
  if(p.stylePresets!==undefined)p.stylePresets=readStylePresets(p.stylePresets)

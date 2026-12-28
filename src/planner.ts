@@ -62,6 +62,8 @@ export function describe(o:Item,includeLevels=true){
       return [x,y,z]
     })
     return {...base,width,sidewalk,clearance,foundation,markings,lamps,lampSpacing,material,markingMaterial,sidewalkMaterial,
+      ...(o.network?{grade:o.network.grade,layer:o.network.layer,direction:o.network.direction,shape:o.network.shape,
+        controlCount:o.network.controls.length,segmentCount:o.network.spans.length,style:o.network.style}:{}),
       lampMaterial:o.lampMaterial,poleMaterial:o.poleMaterial,plinthMaterial:o.plinthMaterial,
       points,pointCount:o.points.length,pointsSampled:n!==o.points.length}
   }
@@ -384,6 +386,7 @@ export function proposal(text:string,p:Project,area?:Bounds,materials:Record<str
         if(!old||old.hidden)throw Error('未找到对象 '+ref)
         assertRoot(old)
         if(old.locked)throw Error('不能修改锁定的对象 '+cleanName(old.name))
+        if(old.kind==='road'&&old.network)throw Error('分级道路调整需使用路网试算，重新检查接入与结构')
         fields=obj(op.set)
         if(!Object.keys(fields).length)throw Error('set 不能为空')
         kind=old.kind

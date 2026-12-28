@@ -22,6 +22,7 @@ export class SearchLimit extends Error {}
 export class DistrictGrid {
  readonly cells:DistrictCell[]
  readonly sidewalks:RoadSurface[]=[]
+ readonly restricted=new Map<number,string>()
  readonly interior:Uint8Array
  incomplete=false
  private width:number
@@ -188,7 +189,15 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    g.cells[i]=cell
   }
   emit.source=id=>{owner=id}
-  emit.roadSurface=s=>{if(s.kind==='sidewalk')g.sidewalks.push(s)}
+  const pedestrian=new Set(vp.project.objects.filter(o=>o.kind==='road'&&o.network?.pedestrians&&o.network.grade!=='L1').map(o=>o.id))
+  emit.roadSurface=s=>{
+   const c=s.cell
+   if(!c){if(s.kind==='sidewalk')g.sidewalks.push(s);return}
+   const path=c.kind==='sidewalk'||c.kind==='path'||c.kind==='shared'
+   if(pedestrian.has(s.roadId)&&(path||c.crossing)){
+    if(path&&!c.lamp)g.sidewalks.push(s)
+   }else g.restricted.set(g.index(c.x,c.y,c.z),s.roadId)
+  }
   for(let z=b.minZ;z<=b.maxZ;z+=32)for(let x=b.minX;x<=b.maxX;x+=32){
    await pause()
    const clip={...b,minX:x,minZ:z,maxX:Math.min(x+31,b.maxX),maxZ:Math.min(z+31,b.maxZ)}

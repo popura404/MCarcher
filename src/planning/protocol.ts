@@ -1,4 +1,5 @@
 import type {Coord} from '../../world/index.cjs'
+import type {NetworkReview,NetworkSpec} from '../transport/request'
 import type {NatureRequest,NaturePreview} from '../terrain/plan'
 import type {Inspection,InspectionResult,TerrainRaster} from '../terrain/inspect'
 import type {Project,Bounds} from '../model'
@@ -8,6 +9,7 @@ import type {StylePreview,StyleRequest} from '../styles/types'
 
 export type Batch=Awaited<ReturnType<SamplingContext['readChunks']>>
 export type Operation=
+ | {kind:'network',spec:NetworkSpec}
  | {kind:'nature',request:NatureRequest,y?:number,before?:Bounds}
  | {kind:'terrain-inspect',area:Bounds,inspect:Inspection,candidate?:NaturePreview}
  | {kind:'plan',spec:DistrictSpec}
@@ -17,6 +19,7 @@ export type Operation=
 export type Start={kind:'start',project:Project,world:SamplingContext['world'],op:Operation}
 export type Request=Start|{kind:'chunks',id:number,chunks:Batch}
 export type Completion=
+ | {kind:'network',preview:NetworkReview}
  | {kind:'nature',preview:NaturePreview,before?:TerrainRaster,after?:TerrainRaster}
  | {kind:'terrain-inspect',view:InspectionResult}
  | {kind:'result',candidate:DistrictCandidate}

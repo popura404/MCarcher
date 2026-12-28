@@ -29,11 +29,11 @@ function client(program,profile){
   assert.equal(result.protocolVersion,'2025-11-25')
   proc.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
   const {tools}=await rpc('tools/list',{})
-  assert.equal(tools.length,20)
+  assert.equal(tools.length,22)
   assert(tools.some(t=>t.name==='inspect_terrain'&&t.annotations.readOnlyHint))
   assert(tools.some(t=>t.name==='inspect_district'&&t.annotations.readOnlyHint))
   assert(tools.some(t=>t.name==='inspect_building'&&t.annotations.readOnlyHint))
-  assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['submit_design','submit_district','submit_terrain'])
+  assert.deepEqual(tools.filter(t=>!t.annotations.readOnlyHint).map(t=>t.name),['submit_design','submit_district','submit_terrain','submit_network'])
   return tools.map(t=>t.name)
  }
  async function call(name,args={},fail){
@@ -81,7 +81,8 @@ async function makeFixture(output){
  return file
 }
 module.exports=async function({page,action,loc,settle,shot,choose,output,root,hasStreet,errors}){
- const program=path.join(root,'mcp','editor.cjs')
+ const appRoot=process.argv.includes('--portable')?path.join(require('./portable.cjs').folder,'resources','app'):root
+ const program=path.join(appRoot,'mcp','editor.cjs')
  const profile=path.resolve(output,'profile')
  const bridge=key=>loc('#agentPanel [data-bridge^="'+key+'"]').click()
  const closed=()=>loc('dialog').waitFor({state:'hidden'})
@@ -477,6 +478,32 @@ module.exports=async function({page,action,loc,settle,shot,choose,output,root,ha
   assert.notEqual(reverted.revision,activeTerrain.revision)
   assert.deepEqual((await inspectGround(reverted.revision)).column,beforeTerrain.column)
   console.log('Terrain inspection, isolated 3D preview, cancel, decline, approval, stale revision and undo OK')
+  const roadArea={minX:-80,maxX:79,minZ:-32,maxZ:31,minY:40,maxY:100}
+  const roadOffer={revision:reverted.revision,title:'港区支路',spec:{area:roadArea,
+   roads:[{id:'mcp-road',grade:'L4',controls:[{x:-54,y:64,z:0},{x:52,y:64,z:0}],ends:['external','end']}]}}
+  const roadTicket=await call('submit_network',roadOffer)
+  assert.equal(roadTicket.status,'pending')
+  assert.equal((await call('submit_network',roadOffer)).proposalId,roadTicket.proposalId)
+  assert.equal((await call('inspect_network',{revision:reverted.revision,area:roadArea})).total,0)
+  await action('agent');await bridge('review')
+  await loc('#rnWorkspace[data-state="ready"]').waitFor()
+  await check(roadTicket.proposalId,'pending')
+  assert.equal((await snapshot()).visibleObjects,0)
+  await shot('mcp-network')
+  await loc('#rnApply:enabled').click();await closed()
+  const roadReceipt=await check(roadTicket.proposalId,'accepted')
+  assert.deepEqual(roadReceipt.acceptedIds,['mcp-road'])
+  await call('submit_network',roadOffer,/变化|重新/)
+  const afterRoad=await snapshot()
+  const roadQuery={revision:afterRoad.revision,area:roadArea,grade:'L4',layer:0}
+  const inspectedRoads=await call('inspect_network',roadQuery)
+  assert.equal(inspectedRoads.total,1)
+  assert.equal(inspectedRoads.data[0].width,9)
+  const ports=await call('inspect_network',{...roadQuery,topic:'ports',roadId:'mcp-road'})
+  assert.equal(ports.total,2);assert.equal(ports.data[1].end,'end')
+  await page.keyboard.press('Control+z')
+  assert.equal((await snapshot()).visibleObjects,0)
+  console.log('Network approval, stale revision, graded section, filtered ports and undo OK')
   // Tickets carry bounded planning inputs only. Only the human-facing
   // planner can turn those inputs into an accepted scene.
   const initial=await snapshot(),base={area:{minX:-112,maxX:111,minZ:-96,maxZ:95,minY:-64,maxY:319}}

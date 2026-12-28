@@ -39,7 +39,7 @@ export async function frontageGrid(ctx:SamplingContext,spec:DistrictSpec,survey:
  const connected=new Set(network.roads.flatMap(s=>[s.id,...s.dependsOn]))
  const old=ctx.index.query(box).filter(o=>o.kind==='road')
  const visible=[...old.filter(o=>!o.hidden),...streets]
- const names=visible.filter(o=>connected.has(o.id)).map(o=>o.id)
+ const names=visible.filter(o=>connected.has(o.id)&&(!o.network||o.network.pedestrians&&o.network.grade!=='L1')).map(o=>o.id)
  const number=new Map(names.map((id,i)=>[id,i+1]))
  const charge=roadBudget(128_000_000)
  let writes=0
@@ -52,9 +52,11 @@ export async function frontageGrid(ctx:SamplingContext,spec:DistrictSpec,survey:
    const i=index(x,z)
    if(owner[i]&&y>elevation[i]&&y<=elevation[i]+2)cells[i]|=LAMP
   }
-  emit.roadSurface=({x,y,z,kind,roadId})=>{
+  emit.roadSurface=({x,y,z,kind,roadId,cell})=>{
    const i=index(x,z)
-   owner[i]=kind==='sidewalk'&&!(cells[i]&PAVED)?number.get(roadId)??0:0
+   const walk=cell?['path','sidewalk','shared'].includes(cell.kind)&&!cell.lamp:kind==='sidewalk'
+   if(cells[i]&PAVED&&survey.at(x,z).y===elevation[i]&&elevation[i]!==y) return
+   owner[i]=walk&&(!(cells[i]&PAVED)||elevation[i]!==y)?number.get(roadId)??0:0
    elevation[i]=y
    cells[i]|=PAVED
   }

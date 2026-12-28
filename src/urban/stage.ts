@@ -30,7 +30,7 @@ export function stageDistrict(ctx:SamplingContext,spec:DistrictSpec,raw:Item[],i
  for(const local of raw){
   assertRoot(local)
   if(Object.hasOwn(ids,local.id)||local.id==='__proto__')throw Error('候选对象编号重复 '+local.id)
-  if(local.kind==='road'&&local.points.length>MAX_POINTS)throw Error('道路超过 512 个路点，请缩小选区')
+  if(local.kind==='road'&&(local.network?.controls??local.points).length>MAX_POINTS)throw Error('道路超过 512 个控制点，请缩小选区')
   const stable=Object.hasOwn(reuse,local.id)
   let id=stable?reuse[local.id]:uid()
   if(!stable)while(taken.has(id))id=uid()

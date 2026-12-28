@@ -3,6 +3,7 @@ import {AIR,captureTemplate,exportSchem,importTemplate,canonicalState,type Bound
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
 import {biomePatch} from './terrain/biome-patch'
 import {estimatedNature} from './terrain/store'
+import {cost as designCost} from './design-limits'
 import {mergeBaseline,within} from './baseline'
 import {otherOwners} from './patch-owners'
 import {itemsBounds} from './assembly'
@@ -42,6 +43,7 @@ function requireWholeMove(o:Item|undefined,area:Bounds|undefined,verify:Emit){
  design([o],verify)
 }
 function cost(o:Item){
+ if(o.kind==='road'&&o.network)return designCost(o)
  if(o.kind==='road')return (lengthOf(o)+o.points.length)*(o.width+2*o.sidewalk+4)*(1+(o.clearance||0)+(o.foundation||0))
  if(o.kind==='prefab')return o.template.blocks.length/2
  if(o.kind==='terrain'&&o.nature)return estimatedNature(o.nature)

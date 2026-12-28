@@ -1,0 +1,1696 @@
+{
+  "version": "0.8.0",
+  "command": "node tools/network-example.mjs .qa/new-network",
+  "seed": 1997,
+  "area": {
+    "minX": -160,
+    "maxX": 159,
+    "minZ": -80,
+    "maxZ": 175,
+    "minY": 52,
+    "maxY": 119
+  },
+  "site": {
+    "bytes": 713120,
+    "sha256": "075dad506c4325be9a0484509573f321ee7f1afe0b0229926cd210616e30cbdd",
+    "format": "mc-map-studio-3",
+    "objects": 35,
+    "bookmarks": 7
+  },
+  "project": {
+    "bytes": 723545,
+    "sha256": "714ef194da1b77c44f2aa07d2c766cbabde97008515e2647321fe429f79f80aa",
+    "format": "mc-map-studio-4",
+    "objects": 54,
+    "bookmarks": 14
+  },
+  "authored": {
+    "terrain": [
+      {
+        "id": "qingwan-01",
+        "name": "冲积平地 · 北岭与南丘",
+        "kind": "heightmap",
+        "changed": 346825,
+        "biomes": 0,
+        "skipped": 0
+      },
+      {
+        "id": "qingwan-02",
+        "name": "北岭 · 针叶林群系",
+        "kind": "biome",
+        "changed": 0,
+        "biomes": 994,
+        "skipped": 0
+      },
+      {
+        "id": "qingwan-03",
+        "name": "南丘 · 草甸群系",
+        "kind": "biome",
+        "changed": 0,
+        "biomes": 746,
+        "skipped": 0
+      },
+      {
+        "id": "qingwan-04",
+        "name": "曲江 · 回水湾与沙洲",
+        "kind": "river",
+        "changed": 31531,
+        "biomes": 492,
+        "skipped": 0,
+        "wetColumns": 6389
+      },
+      {
+        "id": "qingwan-05",
+        "name": "东园 · 月牙湖",
+        "kind": "lake",
+        "changed": 9203,
+        "biomes": 121,
+        "skipped": 0,
+        "wetColumns": 1616
+      },
+      {
+        "id": "qingwan-06",
+        "name": "北坡 · 云杉林",
+        "kind": "plants",
+        "changed": 6690,
+        "biomes": 0,
+        "skipped": 0,
+        "planted": 92
+      },
+      {
+        "id": "qingwan-07",
+        "name": "南丘 · 栎树林",
+        "kind": "plants",
+        "changed": 5069,
+        "biomes": 0,
+        "skipped": 1,
+        "planted": 70
+      },
+      {
+        "id": "qingwan-08",
+        "name": "湖岸 · 白桦林",
+        "kind": "plants",
+        "changed": 3119,
+        "biomes": 0,
+        "skipped": 0,
+        "planted": 43
+      },
+      {
+        "id": "qingwan-09",
+        "name": "东园 · 林荫坡",
+        "kind": "plants",
+        "changed": 2031,
+        "biomes": 0,
+        "skipped": 0,
+        "planted": 28
+      },
+      {
+        "id": "qingwan-10",
+        "name": "西侧 · 防护林",
+        "kind": "plants",
+        "changed": 2029,
+        "biomes": 0,
+        "skipped": 0,
+        "planted": 28
+      },
+      {
+        "id": "qingwan-11",
+        "name": "新村 · 西院花木",
+        "kind": "plants",
+        "changed": 924,
+        "biomes": 0,
+        "skipped": 4,
+        "planted": 13
+      },
+      {
+        "id": "qingwan-12",
+        "name": "新村 · 中院绿地",
+        "kind": "plants",
+        "changed": 1068,
+        "biomes": 0,
+        "skipped": 6,
+        "planted": 15
+      },
+      {
+        "id": "qingwan-13",
+        "name": "新村 · 花草地",
+        "kind": "plants",
+        "changed": 127,
+        "biomes": 0,
+        "skipped": 2,
+        "planted": 127
+      },
+      {
+        "id": "qingwan-14",
+        "name": "东园 · 湖滨花甸",
+        "kind": "plants",
+        "changed": 89,
+        "biomes": 0,
+        "skipped": 9,
+        "planted": 89
+      }
+    ],
+    "buildings": [
+      {
+        "id": "factory",
+        "name": "一车间 · 老机修厂",
+        "style": "warehouse",
+        "locked": true
+      },
+      {
+        "id": "home",
+        "name": "青湾新村 · 1 号楼",
+        "style": "residential",
+        "locked": true
+      },
+      {
+        "id": "dispatch",
+        "name": "二车间 · 总装库",
+        "style": "warehouse",
+        "locked": false
+      },
+      {
+        "id": "row-2",
+        "name": "青湾新村 · 2 号楼",
+        "style": "residential",
+        "locked": false
+      },
+      {
+        "id": "row-3",
+        "name": "青湾新村 · 3 号楼",
+        "style": "residential",
+        "locked": false
+      },
+      {
+        "id": "row-4",
+        "name": "青湾新村 · 4 号楼",
+        "style": "residential",
+        "locked": false
+      },
+      {
+        "id": "row-5",
+        "name": "青湾新村 · 5 号楼",
+        "style": "residential",
+        "locked": false
+      }
+    ],
+    "linked": [
+      {
+        "id": "home-front",
+        "name": "封阳台、门斗与外机",
+        "binding": {
+          "parentId": "home",
+          "slot": "front"
+        }
+      },
+      {
+        "id": "home-east",
+        "name": "东侧落水管及檐线",
+        "binding": {
+          "parentId": "home",
+          "slot": "east"
+        }
+      }
+    ],
+    "manual": [
+      {
+        "id": "detail-1",
+        "name": "动力场 · 砖烟囱、双锅炉与蒸汽管廊"
+      },
+      {
+        "id": "detail-2",
+        "name": "厂牌 · 一厂装卸口"
+      },
+      {
+        "id": "detail-3",
+        "name": "供水站 · 桁架水塔与围栏"
+      },
+      {
+        "id": "detail-4",
+        "name": "装运区 · 轨道式门吊与彩色货箱"
+      },
+      {
+        "id": "detail-5",
+        "name": "一车间 · 货车等候区"
+      },
+      {
+        "id": "detail-6",
+        "name": "二车间 · 绿篱与装卸车位"
+      },
+      {
+        "id": "detail-7",
+        "name": "工人新村 · 中庭花池与长椅"
+      },
+      {
+        "id": "detail-8",
+        "name": "新村 · 红土球场与灯杆"
+      },
+      {
+        "id": "detail-9",
+        "name": "新村 · 小卖部与早点铺"
+      },
+      {
+        "id": "detail-10",
+        "name": "新村 · 树荫车场"
+      },
+      {
+        "id": "detail-11",
+        "name": "东园 · 望湖台与歇山亭"
+      },
+      {
+        "id": "detail-12",
+        "name": "东园 · 沿轴树阵与花坛"
+      }
+    ],
+    "roads": 0
+  },
+  "automatic": {
+    "algorithm": "corridors-1",
+    "spec": {
+      "area": {
+        "minX": -160,
+        "maxX": 159,
+        "minZ": -80,
+        "maxZ": 175,
+        "minY": 52,
+        "maxY": 119
+      },
+      "auto": {
+        "connections": [
+          {
+            "x": -130,
+            "y": 64,
+            "z": 0
+          },
+          {
+            "x": 130,
+            "y": 64,
+            "z": 0
+          }
+        ],
+        "grades": {
+          "L1": {
+            "style": {
+              "id": "residential-00s",
+              "revision": 1
+            }
+          },
+          "L2": {
+            "style": {
+              "id": "residential-00s",
+              "revision": 1
+            }
+          },
+          "L3": {
+            "style": {
+              "id": "industrial-90s",
+              "revision": 1
+            }
+          },
+          "L4": {
+            "style": {
+              "id": "industrial-90s",
+              "revision": 1
+            }
+          },
+          "L5": {
+            "style": {
+              "id": "industrial-90s",
+              "revision": 1
+            }
+          },
+          "L6": {},
+          "L7": {}
+        },
+        "targets": [
+          {
+            "x": 34,
+            "y": 64,
+            "z": 120,
+            "building": "factory",
+            "kind": "freight"
+          },
+          {
+            "x": -49,
+            "y": 64,
+            "z": 100,
+            "building": "home",
+            "kind": "home"
+          },
+          {
+            "x": 94,
+            "y": 64,
+            "z": 122,
+            "kind": "park"
+          },
+          {
+            "x": 0,
+            "y": 64,
+            "z": 107,
+            "kind": "village"
+          },
+          {
+            "x": 69,
+            "y": 64,
+            "z": 111,
+            "building": "dispatch",
+            "kind": "freight"
+          },
+          {
+            "x": -94,
+            "y": 64,
+            "z": 117,
+            "building": "row-2",
+            "kind": "home"
+          },
+          {
+            "x": -22,
+            "y": 64,
+            "z": 126,
+            "building": "row-3",
+            "kind": "home"
+          },
+          {
+            "x": -113,
+            "y": 64,
+            "z": 88,
+            "building": "row-4",
+            "kind": "home"
+          },
+          {
+            "x": -61,
+            "y": 64,
+            "z": 71,
+            "building": "row-5",
+            "kind": "home"
+          }
+        ],
+        "seed": 1997,
+        "rampDirection": "forward",
+        "prefer": "bridge",
+        "keepWater": true
+      }
+    },
+    "alternatives": [
+      {
+        "strategy": "direct",
+        "feasible": false,
+        "length": 260,
+        "cut": 0,
+        "fill": 1499,
+        "piers": 0,
+        "structures": 0,
+        "cost": 9339,
+        "reason": "地面路全宽挖填超限",
+        "point": {
+          "x": -28,
+          "y": 61,
+          "z": -14
+        }
+      },
+      {
+        "strategy": "detour",
+        "feasible": true,
+        "length": 271.81,
+        "cut": 0,
+        "fill": 46,
+        "piers": 0,
+        "structures": 7,
+        "cost": 7952
+      },
+      {
+        "strategy": "bridge",
+        "feasible": true,
+        "length": 260,
+        "cut": 0,
+        "fill": 5,
+        "piers": 0,
+        "structures": 2368,
+        "cost": 12282,
+        "chosen": true
+      },
+      {
+        "strategy": "tunnel",
+        "feasible": false,
+        "length": 0,
+        "cut": 0,
+        "fill": 0,
+        "piers": 0,
+        "structures": 0,
+        "cost": 0,
+        "reason": "沿线没有需要开挖隧道的山体"
+      }
+    ],
+    "cut": 0,
+    "fill": 5,
+    "piers": 0,
+    "works": 2368,
+    "batches": [
+      {
+        "ids": [
+          "route-1997-1",
+          "route-1997-2",
+          "route-1997-3",
+          "route-1997-4",
+          "route-1997-5",
+          "route-1997-6",
+          "route-1997-7",
+          "route-1997-8",
+          "route-1997-9",
+          "route-1997-10",
+          "route-1997-11",
+          "route-1997-12",
+          "route-1997-13",
+          "route-1997-14",
+          "route-1997-15",
+          "route-1997-16",
+          "route-1997-17",
+          "route-1997-18",
+          "route-1997-19"
+        ],
+        "estimated": 135871,
+        "writes": 105202
+      }
+    ],
+    "access": [
+      {
+        "id": "factory",
+        "entryWidth": 5,
+        "openWidth": 5,
+        "status": "pass"
+      },
+      {
+        "id": "home",
+        "entryWidth": 1,
+        "openWidth": 1,
+        "status": "pass"
+      },
+      {
+        "id": "dispatch",
+        "entryWidth": 5,
+        "openWidth": 5,
+        "status": "pass"
+      },
+      {
+        "id": "row-2",
+        "entryWidth": 1,
+        "openWidth": 1,
+        "status": "pass"
+      },
+      {
+        "id": "row-3",
+        "entryWidth": 1,
+        "openWidth": 1,
+        "status": "pass"
+      },
+      {
+        "id": "row-4",
+        "entryWidth": 1,
+        "openWidth": 1,
+        "status": "pass"
+      },
+      {
+        "id": "row-5",
+        "entryWidth": 1,
+        "openWidth": 1,
+        "status": "pass"
+      }
+    ],
+    "roads": [
+      {
+        "id": "route-1997-1",
+        "name": "L1 · 快速路",
+        "grade": "L1",
+        "direction": "both",
+        "style": {
+          "id": "residential-00s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 260,
+        "width": 29,
+        "controls": [
+          {
+            "x": -130,
+            "y": 64,
+            "z": 0
+          },
+          {
+            "x": -32,
+            "y": 64,
+            "z": 0
+          },
+          {
+            "x": 38,
+            "y": 64,
+            "z": 0
+          },
+          {
+            "x": 130,
+            "y": 64,
+            "z": 0
+          }
+        ],
+        "spans": [
+          {
+            "from": 98,
+            "to": 168,
+            "kind": "bridge",
+            "pierSpacing": 16,
+            "keepWater": true
+          }
+        ]
+      },
+      {
+        "id": "route-1997-2",
+        "name": "L2 · 集散道路",
+        "grade": "L2",
+        "direction": "both",
+        "style": {
+          "id": "residential-00s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 232,
+        "width": 21,
+        "controls": [
+          {
+            "x": -116,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": 116,
+            "y": 64,
+            "z": 36
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-3",
+        "name": "互通匝道",
+        "grade": "L3",
+        "direction": "forward",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": "ramp",
+        "length": 50.91168824543143,
+        "width": 15,
+        "controls": [
+          {
+            "x": -110,
+            "y": 64,
+            "z": 0
+          },
+          {
+            "x": -74,
+            "y": 64,
+            "z": 36
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-4",
+        "name": "L3 · 货运接线",
+        "grade": "L3",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 27,
+        "width": 15,
+        "controls": [
+          {
+            "x": 34,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": 34,
+            "y": 64,
+            "z": 63
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-5",
+        "name": "L4 · 货运接线",
+        "grade": "L4",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 26,
+        "width": 9,
+        "controls": [
+          {
+            "x": 34,
+            "y": 64,
+            "z": 63
+          },
+          {
+            "x": 34,
+            "y": 64,
+            "z": 89
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-6",
+        "name": "L5 · 货运接线",
+        "grade": "L5",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 25,
+        "width": 7,
+        "controls": [
+          {
+            "x": 34,
+            "y": 64,
+            "z": 89
+          },
+          {
+            "x": 34,
+            "y": 64,
+            "z": 114
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-7",
+        "name": "L7 · 住宅步道",
+        "grade": "L7",
+        "direction": "both",
+        "style": null,
+        "connector": null,
+        "length": 61,
+        "width": 2,
+        "controls": [
+          {
+            "x": -49,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": -49,
+            "y": 64,
+            "z": 97
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-8",
+        "name": "L7 · 公园步道",
+        "grade": "L7",
+        "direction": "both",
+        "style": null,
+        "connector": null,
+        "length": 86,
+        "width": 2,
+        "controls": [
+          {
+            "x": 94,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": 94,
+            "y": 64,
+            "z": 122
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-9",
+        "name": "L3 · 乡间接线",
+        "grade": "L3",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 19,
+        "width": 15,
+        "controls": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": 0,
+            "y": 64,
+            "z": 55
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-10",
+        "name": "L4 · 乡间接线",
+        "grade": "L4",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 17,
+        "width": 9,
+        "controls": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 55
+          },
+          {
+            "x": 0,
+            "y": 64,
+            "z": 72
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-11",
+        "name": "L5 · 乡间接线",
+        "grade": "L5",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 18,
+        "width": 7,
+        "controls": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 72
+          },
+          {
+            "x": 0,
+            "y": 64,
+            "z": 90
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-12",
+        "name": "L6 · 乡间接线",
+        "grade": "L6",
+        "direction": "both",
+        "style": null,
+        "connector": null,
+        "length": 17,
+        "width": 3,
+        "controls": [
+          {
+            "x": 0,
+            "y": 64,
+            "z": 90
+          },
+          {
+            "x": 0,
+            "y": 64,
+            "z": 107
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-13",
+        "name": "L3 · 货运接线",
+        "grade": "L3",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 24,
+        "width": 15,
+        "controls": [
+          {
+            "x": 69,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": 69,
+            "y": 64,
+            "z": 60
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-14",
+        "name": "L4 · 货运接线",
+        "grade": "L4",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 22,
+        "width": 9,
+        "controls": [
+          {
+            "x": 69,
+            "y": 64,
+            "z": 60
+          },
+          {
+            "x": 69,
+            "y": 64,
+            "z": 82
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-15",
+        "name": "L5 · 货运接线",
+        "grade": "L5",
+        "direction": "both",
+        "style": {
+          "id": "industrial-90s",
+          "revision": 1
+        },
+        "connector": null,
+        "length": 23,
+        "width": 7,
+        "controls": [
+          {
+            "x": 69,
+            "y": 64,
+            "z": 82
+          },
+          {
+            "x": 69,
+            "y": 64,
+            "z": 105
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-16",
+        "name": "L7 · 住宅步道",
+        "grade": "L7",
+        "direction": "both",
+        "style": null,
+        "connector": null,
+        "length": 78,
+        "width": 2,
+        "controls": [
+          {
+            "x": -94,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": -94,
+            "y": 64,
+            "z": 114
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-17",
+        "name": "L7 · 住宅步道",
+        "grade": "L7",
+        "direction": "both",
+        "style": null,
+        "connector": null,
+        "length": 87,
+        "width": 2,
+        "controls": [
+          {
+            "x": -22,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": -22,
+            "y": 64,
+            "z": 123
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-18",
+        "name": "L7 · 住宅步道",
+        "grade": "L7",
+        "direction": "both",
+        "style": null,
+        "connector": null,
+        "length": 49,
+        "width": 2,
+        "controls": [
+          {
+            "x": -113,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": -113,
+            "y": 64,
+            "z": 85
+          }
+        ],
+        "spans": []
+      },
+      {
+        "id": "route-1997-19",
+        "name": "L7 · 住宅步道",
+        "grade": "L7",
+        "direction": "both",
+        "style": null,
+        "connector": null,
+        "length": 32,
+        "width": 2,
+        "controls": [
+          {
+            "x": -61,
+            "y": 64,
+            "z": 36
+          },
+          {
+            "x": -61,
+            "y": 64,
+            "z": 68
+          }
+        ],
+        "spans": []
+      }
+    ],
+    "junctions": [
+      {
+        "x": -110,
+        "y": 64,
+        "z": 0,
+        "layer": 0,
+        "id": "route-1997-3-a",
+        "roads": [
+          "route-1997-1",
+          "route-1997-3"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": -74,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-3-b",
+        "roads": [
+          "route-1997-2",
+          "route-1997-3"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": 34,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-4-a",
+        "roads": [
+          "route-1997-2",
+          "route-1997-4"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": 34,
+        "y": 64,
+        "z": 63,
+        "layer": 0,
+        "id": "J:34,64,63@0",
+        "roads": [
+          "route-1997-4",
+          "route-1997-5"
+        ],
+        "kind": "join",
+        "arms": 2
+      },
+      {
+        "x": 34,
+        "y": 64,
+        "z": 89,
+        "layer": 0,
+        "id": "J:34,64,89@0",
+        "roads": [
+          "route-1997-5",
+          "route-1997-6"
+        ],
+        "kind": "join",
+        "arms": 2
+      },
+      {
+        "x": -49,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-7-a",
+        "roads": [
+          "route-1997-2",
+          "route-1997-7"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": 94,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-8-a",
+        "roads": [
+          "route-1997-2",
+          "route-1997-8"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": 0,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-9-a",
+        "roads": [
+          "route-1997-2",
+          "route-1997-9"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": 0,
+        "y": 64,
+        "z": 55,
+        "layer": 0,
+        "id": "J:0,64,55@0",
+        "roads": [
+          "route-1997-10",
+          "route-1997-9"
+        ],
+        "kind": "join",
+        "arms": 2
+      },
+      {
+        "x": 0,
+        "y": 64,
+        "z": 72,
+        "layer": 0,
+        "id": "J:0,64,72@0",
+        "roads": [
+          "route-1997-10",
+          "route-1997-11"
+        ],
+        "kind": "join",
+        "arms": 2
+      },
+      {
+        "x": 0,
+        "y": 64,
+        "z": 90,
+        "layer": 0,
+        "id": "J:0,64,90@0",
+        "roads": [
+          "route-1997-11",
+          "route-1997-12"
+        ],
+        "kind": "join",
+        "arms": 2
+      },
+      {
+        "x": 69,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-13-a",
+        "roads": [
+          "route-1997-13",
+          "route-1997-2"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": 69,
+        "y": 64,
+        "z": 60,
+        "layer": 0,
+        "id": "J:69,64,60@0",
+        "roads": [
+          "route-1997-13",
+          "route-1997-14"
+        ],
+        "kind": "join",
+        "arms": 2
+      },
+      {
+        "x": 69,
+        "y": 64,
+        "z": 82,
+        "layer": 0,
+        "id": "J:69,64,82@0",
+        "roads": [
+          "route-1997-14",
+          "route-1997-15"
+        ],
+        "kind": "join",
+        "arms": 2
+      },
+      {
+        "x": -94,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-16-a",
+        "roads": [
+          "route-1997-16",
+          "route-1997-2"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": -22,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-17-a",
+        "roads": [
+          "route-1997-17",
+          "route-1997-2"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": -113,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-18-a",
+        "roads": [
+          "route-1997-18",
+          "route-1997-2"
+        ],
+        "kind": "T",
+        "arms": 3
+      },
+      {
+        "x": -61,
+        "y": 64,
+        "z": 36,
+        "layer": 0,
+        "id": "route-1997-19-a",
+        "roads": [
+          "route-1997-19",
+          "route-1997-2"
+        ],
+        "kind": "T",
+        "arms": 3
+      }
+    ],
+    "crossings": [
+      {
+        "x": -49,
+        "y": 64,
+        "z": 36,
+        "id": "route-1997-2-cross-0",
+        "width": 3
+      },
+      {
+        "x": 94,
+        "y": 64,
+        "z": 36,
+        "id": "route-1997-2-cross-1",
+        "width": 3
+      },
+      {
+        "x": -94,
+        "y": 64,
+        "z": 36,
+        "id": "route-1997-2-cross-2",
+        "width": 3
+      },
+      {
+        "x": -22,
+        "y": 64,
+        "z": 36,
+        "id": "route-1997-2-cross-3",
+        "width": 3
+      },
+      {
+        "x": -113,
+        "y": 64,
+        "z": 36,
+        "id": "route-1997-2-cross-4",
+        "width": 3
+      },
+      {
+        "x": -61,
+        "y": 64,
+        "z": 36,
+        "id": "route-1997-2-cross-5",
+        "width": 3
+      }
+    ],
+    "routes": [
+      {
+        "id": "external",
+        "mode": "vehicle",
+        "length": 268,
+        "from": {
+          "x": -132,
+          "y": 64,
+          "z": 0
+        },
+        "to": {
+          "x": 132,
+          "y": 64,
+          "z": 0
+        },
+        "roads": [
+          "route-1997-1"
+        ],
+        "grades": [
+          "L1"
+        ]
+      },
+      {
+        "id": "gate-0",
+        "mode": "freight",
+        "length": 284,
+        "from": {
+          "x": -132,
+          "y": 64,
+          "z": 0
+        },
+        "to": {
+          "x": 32,
+          "y": 64,
+          "z": 120
+        },
+        "roads": [
+          "route-1997-1",
+          "route-1997-3",
+          "route-1997-2",
+          "route-1997-4",
+          "route-1997-5",
+          "route-1997-6"
+        ],
+        "grades": [
+          "L1",
+          "L3",
+          "L2",
+          "L3",
+          "L4",
+          "L5"
+        ]
+      },
+      {
+        "id": "gate-3",
+        "mode": "vehicle",
+        "length": 239,
+        "from": {
+          "x": -132,
+          "y": 64,
+          "z": 0
+        },
+        "to": {
+          "x": 0,
+          "y": 64,
+          "z": 107
+        },
+        "roads": [
+          "route-1997-1",
+          "route-1997-3",
+          "route-1997-2",
+          "route-1997-9",
+          "route-1997-10",
+          "route-1997-11",
+          "route-1997-12"
+        ],
+        "grades": [
+          "L1",
+          "L3",
+          "L2",
+          "L3",
+          "L4",
+          "L5",
+          "L6"
+        ]
+      },
+      {
+        "id": "gate-4",
+        "mode": "freight",
+        "length": 310,
+        "from": {
+          "x": -132,
+          "y": 64,
+          "z": 0
+        },
+        "to": {
+          "x": 67,
+          "y": 64,
+          "z": 111
+        },
+        "roads": [
+          "route-1997-1",
+          "route-1997-3",
+          "route-1997-2",
+          "route-1997-13",
+          "route-1997-14",
+          "route-1997-15"
+        ],
+        "grades": [
+          "L1",
+          "L3",
+          "L2",
+          "L3",
+          "L4",
+          "L5"
+        ]
+      },
+      {
+        "id": "walk-1",
+        "mode": "walk",
+        "length": 311,
+        "from": {
+          "x": -49,
+          "y": 64,
+          "z": 100
+        },
+        "to": {
+          "x": 94,
+          "y": 64,
+          "z": 122
+        },
+        "roads": [
+          "route-1997-7",
+          "route-1997-2",
+          "route-1997-7",
+          "route-1997-2",
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-8"
+        ],
+        "grades": [
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7"
+        ],
+        "crosswalkLaneCells": 20
+      },
+      {
+        "id": "walk-2",
+        "mode": "walk",
+        "length": 86,
+        "from": {
+          "x": 94,
+          "y": 64,
+          "z": 122
+        },
+        "to": {
+          "x": 94,
+          "y": 64,
+          "z": 36
+        },
+        "roads": [
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-8"
+        ],
+        "grades": [
+          "L7",
+          "L2",
+          "L7"
+        ],
+        "crosswalkLaneCells": 5
+      },
+      {
+        "id": "walk-5",
+        "mode": "walk",
+        "length": 373,
+        "from": {
+          "x": -94,
+          "y": 64,
+          "z": 117
+        },
+        "to": {
+          "x": 94,
+          "y": 64,
+          "z": 122
+        },
+        "roads": [
+          "route-1997-16",
+          "route-1997-2",
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-8"
+        ],
+        "grades": [
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7"
+        ],
+        "crosswalkLaneCells": 20
+      },
+      {
+        "id": "walk-6",
+        "mode": "walk",
+        "length": 310,
+        "from": {
+          "x": -22,
+          "y": 64,
+          "z": 126
+        },
+        "to": {
+          "x": 94,
+          "y": 64,
+          "z": 122
+        },
+        "roads": [
+          "route-1997-17",
+          "route-1997-2",
+          "route-1997-17",
+          "route-1997-2",
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-8"
+        ],
+        "grades": [
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7"
+        ],
+        "crosswalkLaneCells": 20
+      },
+      {
+        "id": "walk-7",
+        "mode": "walk",
+        "length": 363,
+        "from": {
+          "x": -113,
+          "y": 64,
+          "z": 88
+        },
+        "to": {
+          "x": 94,
+          "y": 64,
+          "z": 122
+        },
+        "roads": [
+          "route-1997-18",
+          "route-1997-2",
+          "route-1997-16",
+          "route-1997-2",
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-8"
+        ],
+        "grades": [
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7"
+        ],
+        "crosswalkLaneCells": 20
+      },
+      {
+        "id": "walk-8",
+        "mode": "walk",
+        "length": 294,
+        "from": {
+          "x": -61,
+          "y": 64,
+          "z": 71
+        },
+        "to": {
+          "x": 94,
+          "y": 64,
+          "z": 122
+        },
+        "roads": [
+          "route-1997-19",
+          "route-1997-2",
+          "route-1997-19",
+          "route-1997-2",
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-8"
+        ],
+        "grades": [
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7"
+        ],
+        "crosswalkLaneCells": 20
+      },
+      {
+        "id": "park-home",
+        "mode": "walk",
+        "length": 311,
+        "from": {
+          "x": 94,
+          "y": 64,
+          "z": 122
+        },
+        "to": {
+          "x": -49,
+          "y": 64,
+          "z": 100
+        },
+        "roads": [
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-8",
+          "route-1997-2",
+          "route-1997-17",
+          "route-1997-2",
+          "route-1997-17",
+          "route-1997-2",
+          "route-1997-7"
+        ],
+        "grades": [
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7",
+          "L2",
+          "L7"
+        ],
+        "crosswalkLaneCells": 20
+      }
+    ],
+    "reverseFreight": {
+      "reachable": false,
+      "issue": {
+        "code": "ROAD_DIRECTION",
+        "level": "error",
+        "message": "匝道禁止反向驶入",
+        "point": {
+          "x": -74,
+          "y": 64,
+          "z": 36
+        },
+        "roadId": "route-1997-3",
+        "objectId": "factory"
+      }
+    },
+    "bridge": {
+      "abutments": [
+        -32,
+        37
+      ],
+      "wetColumns": 876,
+      "retainedWaterBlocks": 2060,
+      "waterLost": 0,
+      "minimumChannelClearance": 2
+    },
+    "surface": 16138,
+    "lampPosts": 45,
+    "insetLights": 10
+  },
+  "world": {
+    "prefix": "MCarcher-Qingwan",
+    "zipBytes": 438124,
+    "sha256": "0f2a41d5e0db0064f67be665d627c9237c7ee5b0c9336f1aa91799ad46296bb3",
+    "batches": 4,
+    "chunks": 320,
+    "regions": 4,
+    "writes": 843648,
+    "biomeWrites": 2293,
+    "verified": {
+      "dataVersion": 3465,
+      "spawn": {
+        "x": -49,
+        "y": 65,
+        "z": 91
+      },
+      "chunks": 320,
+      "cells": 31457280,
+      "air": 20770292,
+      "caveAir": 0,
+      "sources": 21130,
+      "quarts": 491520,
+      "river": 613,
+      "blockDifferences": 0,
+      "biomeDifferences": 0
+    }
+  }
+}

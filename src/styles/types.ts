@@ -23,7 +23,7 @@ export interface StyleMaterialIssue {
  message:string
  code:'missing'|'invalid'|'unsafe'
 }
-export type StyleRequest={ref:StyleRef,target:{id:string}|{area:Bounds},excludeIds?:string[]}
+export type StyleRequest={ref:StyleRef,target:{id:string}|{area:Bounds},grade?:import('../../engine/road-types.ts').RoadGrade|'old',excludeIds?:string[]}
 export interface StylePreview {
  request:StyleRequest
  changes:Item[]

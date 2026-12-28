@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-MCarcher 独立服务提供 [38 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)的 20 个工具连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
+MCarcher 独立服务提供 [42 个 MCP 工具](../mcp/tools.cjs)，支持在进程内读取和更新工程。[桌面协作接口](桌面编辑器.md#与-agent-协作)的 22 个工具连接编辑器当前打开的工程，采用提案复核流程，技能访问范围由编辑器的分享设置决定。
 
 ## 连接与状态
 
@@ -106,6 +106,29 @@ MCarcher 独立服务提供 [38 个 MCP 工具](../mcp/tools.cjs)，支持在进
 在空白场地可将 `spec` 设为 `{"kind":"brush","mode":"raise","path":[{"x":0,"z":0}],"radius":6,"hardness":1,"amount":4,"seed":1997}`。沿河绘制用 `river`、`level`、`points`，湖泊和海湾用 `lake` 或 `coast` 加 `boundary` 和 `origin`。岸带用 `shore`，植被用 `plants`。群系用 `{"kind":"biome","id":"minecraft:river","mode":"column"}`，改动范围按 4³ 采样。参数详见[工具类型](../src/terrain/tool-types.ts)与[来源类型](../src/terrain/source-types.ts)。
 
 桌面协作用 `inspect_terrain` 和 `submit_terrain`，限当前选区，禁止文件路径。提案必须由作者在桌面确认，外部进程不能借此写入存档。
+
+## 多级道路与交通
+
+独立服务的 `preview_network` 返回 `networkId`，桌面端的 `submit_network` 使用同一个 `spec`，另需 `title`，只送入待审队列。替换为 `studio_status` 返回的修订，在 Y64 空白平地试算一条支路。
+
+```json
+{
+  "revision": "当前修订",
+  "spec": {
+    "area": {"minX":-80,"maxX":79,"minY":40,"maxY":100,"minZ":-32,"maxZ":31},
+    "roads": [{
+      "id":"quay","grade":"L4","ends":["external","end"],
+      "controls":[{"x":-54,"y":64,"z":0},{"x":52,"y":64,"z":0}],
+      "options":{"crossings":[{"id":"gate","x":16,"y":64,"z":0,"width":3}]}
+    }]
+  }
+}
+```
+
+- 旧路改级传 `id`、`grade` 和 `replace:true`。移除使用 `remove`。范围外或锁定项不可修改。`keepIds` 和 `noBuild` 仅为本次试算附加保留项与禁建框。
+- 自动布线传 `auto.connections`、`auto.grades` 和可选的 `auto.targets`。查看[参数表](../mcp/network-schema.cjs)和[青湾样例](../tools/network-example.mjs)。Y 表示脚下的支撑方块。坡度填升高与水平长度之比。
+- 两端的 `inspect_network` 可传 `area` 和 `routes`。独立服务也能传已试算的 `networkId`，此时沿用已有选区和路线。用 `topic` 查道路、接点、边、问题、纵断面、路线或某条道路的控制点、分段、端口、断面、禁转及过街。按 `grade`、`layer` 过滤，按 `offset`、`limit` 分页。查 `path` 须带 `routeId`，查 `section` 等须带 `roadId`。
+- 仅独立服务有 `apply_network` 和 `cancel_network`。两者需当前 `revision` 与 `networkId`，应用另需 `confirm:true`。最多暂存三份路网。工程、底图变化后重新试算。确认只改草稿，不执行施工。`preview_style` 指定选区时还可传 `grade` 筛选 L1–L7 或 `old`。
 
 ## 按需读图
 
@@ -278,7 +301,7 @@ MCarcher 独立服务提供 [38 个 MCP 工具](../mcp/tools.cjs)，支持在进
 
 `list_objects` 与 `read_object` 提供主体的 `assembly.slots` 和投影的 `binding.parentId`、`binding.slot`。`bounds` 仍为单体范围，`read_object` 另给 `groupBounds`。需要单独修改外挑件时，先用 `manage_design` 提交 `{"revision":"<revision>","action":"detach_group","id":"<rootId>"}`。解绑保留当前方块和编号，支持撤销。
 
-`studio_status` 和 `save_project` 的 `format` 表示当前草稿的保存格式。含联动的工程写入 `mc-map-studio-2`，旧客户端无法读取。首次升级请指定新文件名，省略路径仍会更新已打开的文件。没有联动和自然图层的普通方块工程保存为 v1。包含自然图层或群系施工记录的工程保存为 `mc-map-studio-3`，从早期版本升级时必须指定不同的新路径。旧档不会自动认领附近投影。联动规则内置，关闭技能后仍可编辑。重开时若规则未知、绑定损坏或几何快照不一致，程序会拒绝加载。
+`studio_status` 和 `save_project` 的 `format` 表示当前草稿的保存格式。含联动的工程写入 `mc-map-studio-2`，旧客户端无法读取。首次升级请指定新文件名，省略路径仍会更新已打开的文件。没有联动和自然图层的普通方块工程保存为 v1。包含自然图层或群系施工记录的工程保存为 `mc-map-studio-3`，从早期版本升级时必须指定不同的新路径。包含分级道路时改用 `mc-map-studio-4`，首次升级也要另存。旧档不会自动认领附近投影。联动规则内置，关闭技能后仍可编辑。重开时若规则未知、绑定损坏或几何快照不一致，程序会拒绝加载。
 
 ## 技能与材料
 

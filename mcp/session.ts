@@ -7,6 +7,7 @@ import {proposal,schema,cleanName} from '../src/planner'
 import {reviewPlan,objectPage,objectInfo,buildingInfo,findMaterials,type Args} from '../src/agent-plan'
 import {exercise} from '../src/skills'
 import {editSelection} from '../src/selection'
+import {requiresNewFile} from '../src/assembly-data'
 import {workspace,type SavedFile} from './workspace'
 import {createSkills} from './skills'
 import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
@@ -16,6 +17,7 @@ import {entryReview} from '../src/district-plan'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
 import {TerrainReviews} from './terrain'
+import {NetworkReviews} from './network'
 import {DistrictReviews} from './district'
 import {changePreset,stylePage,StyleReviews} from './styles'
 
@@ -44,6 +46,7 @@ export async function createSession(opts:Options){
  let project=fresh('MCarcher'),world:World|undefined,file:SavedFile|undefined
  let saved=project,fileFormat=project.format
  const terrain=new TerrainReviews()
+ const networks=new NetworkReviews()
  const undo:Project[]=[],redo:Project[]=[]
  const plans=new Map<string,Prepared>()
  const districts=new DistrictReviews()
@@ -62,6 +65,7 @@ export async function createSession(opts:Options){
   plans.clear()
   districts.clear()
   terrain.clear()
+  networks.clear()
   styleReviews.clear()
   patchPreviews=new PatchPreviews()
  }
@@ -301,8 +305,8 @@ export async function createSession(opts:Options){
     }
     if(a.confirm!==undefined)throw Error('仅另存独立自然图层时需要 confirm')
     const format=projectFormat(project.objects,project.patches)
-    if(file&&fileFormat!=='mc-map-studio-3'&&format==='mc-map-studio-3'&&(!a.path||a.path===file.relative))
-     throw Error('首次升级 mc-map-studio-3 需指定新文件名，旧文件将保留')
+    if(file&&requiresNewFile(fileFormat,format)&&(!a.path||a.path===file.relative))
+     throw Error('首次升级 '+format+' 需指定新文件名，旧文件将保留')
     const savedFile=await disk.save(project,a.path??file?.relative,file,signal)
     fileFormat=format
     saved=project;file=savedFile.file
@@ -315,7 +319,7 @@ export async function createSession(opts:Options){
     if(next!==project)commit(next)
     return result
    }
-   case 'preview_style':return styleReviews.preview(ctx,{ref:a.ref,target:a.target,excludeIds:a.excludeIds},checkRevision)
+   case 'preview_style':return styleReviews.preview(ctx,{ref:a.ref,target:a.target,excludeIds:a.excludeIds,grade:a.grade},checkRevision)
    case 'cancel_style':return styleReviews.cancel(a.previewId)
    case 'apply_style':{
     const {next,result}=await styleReviews.accept(ctx,a.previewId,a.confirm)
@@ -325,6 +329,16 @@ export async function createSession(opts:Options){
     return result
    }
    case 'delete_chunks':return chunks(a,true,signal)
+   case 'preview_network':return networks.preview(ctx,a.spec,checkRevision)
+   case 'inspect_network':return networks.inspect(ctx,a,checkRevision)
+   case 'cancel_network':return networks.cancel(a.networkId)
+   case 'apply_network':{
+    const {next,result}=await networks.accept(ctx,a,checkRevision)
+    checkRevision()
+    networks.get(a.networkId)
+    commit(next)
+    return result
+   }
    case 'preview_terrain':return terrain.preview(ctx,a,checkRevision)
    case 'inspect_terrain':return terrain.inspect(ctx,a,checkRevision)
    case 'cancel_terrain':return terrain.cancel(a.terrainId)

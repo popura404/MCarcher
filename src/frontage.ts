@@ -155,6 +155,8 @@ export function frontagePose(cx:number,cz:number,nx:number,nz:number,alongX:bool
  * All templates are shared with the library. No world reads or project edits. */
 export function planFrontage(road:Road,options:FrontageOptions,project:Project):FrontageResult{
  valid(road)
+ if(road.network&&(road.network.grade==='L1'||!road.network.pedestrians))
+  throw Error('此道路禁止沿线开门，请先接入人行道或步道')
  const {style='residential',side='both',templateFront=0,start=0}=options
  if(!['left','right','both'].includes(side))throw Error('请选择道路左侧、右侧或双侧')
  if(!Number.isFinite(start)||start<0)throw Error('起始里程不能为负数')

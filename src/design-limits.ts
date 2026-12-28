@@ -9,6 +9,17 @@ export function cleanName(value:string){
 
 export function cost(o:Item){
   if(o.kind==='road'){
+    if(o.network){
+      const n=o.network,parts=[n.section,...n.spans.map(s=>s.section??n.section)]
+      const w=Math.max(...parts.map(row=>row.reduce((s,b)=>s+b.width,0)))
+      const clearance=Math.max(o.clearance??0,...n.spans.map(s=>s.clearance??0))
+      // Swept section plus the two end caps. Dense curve samples are
+      // controls of a single sweep, not a separate wide disk per sample.
+      const bulbs=n.ports.filter(p=>p.end==='tee'||p.end==='circle').length
+      const top=(Math.ceil(roadPath(o.points).length)+w+1)*(w+2)+bulbs*(2*w+3)**2
+      const support=(n.works??[]).reduce((s,r)=>s+r.hi-r.lo+1,0)
+      return top*(1+clearance+(o.foundation??0))+support+(o.lamps?10*o.points.length:0)
+    }
     const w=2*roadRadius(o)+1
     return (roadPath(o.points).length+w*o.points.length)*w*(1+(o.clearance??0)+(o.foundation??0))
   }

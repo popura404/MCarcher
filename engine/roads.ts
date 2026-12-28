@@ -1,6 +1,7 @@
 import { AIR, limitInt, roadPath } from './model.ts'
 import type { Clip, Emit, Road, Point } from './model.ts'
 import { canonicalState } from './states.ts'
+import { gatherCells, generateNetworks } from './graded-cells.ts'
 
 /** Uniform bins only along each swept segment, never the rectangular extent
  * of an entire road. One scratch tile is recycled for all occupied bins. */
@@ -175,6 +176,15 @@ function crosses(s:Segment,x0:number,z0:number,x1:number,z1:number):boolean{
 }
 
 export function generateRoads(roads:readonly Road[],emit:Emit,bounds:Clip={}):void{
+  if(roads.some(r=>r.network))return generateNetworks(roads,emit,bounds,legacyRoads)
+  return legacyRoads(roads,emit,bounds)
+}
+
+export function gradedCells(roads:readonly Road[],clip:Clip={}){
+  return gatherCells(roads,clip,legacyRoads)
+}
+
+function legacyRoads(roads:readonly Road[],emit:Emit,bounds:Clip):void{
   let minX=Math.ceil(bounds.minX??-Infinity),minZ=Math.ceil(bounds.minZ??-Infinity)
   let maxX=Math.floor(bounds.maxX??Infinity),maxZ=Math.floor(bounds.maxZ??Infinity)
   const minY=Math.ceil(bounds.minY??-Infinity),maxY=Math.floor(bounds.maxY??Infinity)

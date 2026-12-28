@@ -17,7 +17,7 @@ const plains='minecraft:plains'
 
 /** Shared terrain-only view. Roads, imported structures and door aprons
  * reserve their footprint. They must not be mistaken for buildable soil. */
-export function createGrid(project:Project,area:Bounds,chunks?:Map<string,Chunk>,limits?:{minY:number,maxY:number}):TerrainGrid{
+export function createGrid(project:Project,area:Bounds,chunks?:Map<string,Chunk>,limits?:{minY:number,maxY:number},reserveEntry=true):TerrainGrid{
  const {minY,maxY}=limits??{minY:-64,maxY:319}
  const {catalog,zones,ground}=project
  const resolve=materialResolver(catalog?.blocks)
@@ -30,7 +30,7 @@ export function createGrid(project:Project,area:Bounds,chunks?:Map<string,Chunk>
   if(o.kind==='building'||o.kind==='terrain'&&o.locked&&!o.nature){
    const b=bounds(o)
    obstacles.push({...b,minY,reason:(o.locked?'锁定对象':'建筑地基')+'「'+o.name+'」'})
-   if(o.kind==='building')for(const {door,outside:p} of districtEntries(o)){
+   if(reserveEntry&&o.kind==='building')for(const {door,outside:p} of districtEntries(o)){
     const x=door.x+4*(p.x-door.x),z=door.z+4*(p.z-door.z)
     obstacles.push({minX:Math.min(x,p.x),maxX:Math.max(x,p.x),minZ:Math.min(z,p.z),maxZ:Math.max(z,p.z),
      minY,maxY:p.y+2,reason:'建筑入口「'+o.name+'」'})

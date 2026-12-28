@@ -23,7 +23,7 @@ import {changedItems,groupRoot,groupItems,groupBounds,copyGroup,updateGroup,remo
 import {checkLinkedPlacement,linked,movedFootprint} from './editor-assembly'
 import {validateCatalogData} from './catalog-data'
 import {baseBlocks,loadCatalog,loadBiomeCatalog,type BlockInfo} from './registry'
-import {projectFormat} from './assembly-data'
+import {projectFormat,requiresNewFile} from './assembly-data'
 for(const {id} of baseBlocks)materials[id]??=id.slice(10).replaceAll('_',' ')
 import {encodeFile,decodeFile,releaseProject} from './files'
 import type {Verification} from './verify'
@@ -38,6 +38,8 @@ import {showFrontage} from './frontage-ui'
 import {showDetour} from './detour-ui'
 import {showGrade} from './grade'
 import {showDistrict} from './district-ui'
+import {showNetwork} from './transport-ui/panel'
+import {gradedCells} from '../engine/graded.ts'
 import {showNature} from './terrain-ui/panel'
 import {toolNames as terrainNames,type NatureRequest} from './terrain/plan'
 import {showPlanning} from './planning/panel'
@@ -212,7 +214,8 @@ function render(){
  $('sliceText').textContent=v().cut===null?'剖切':'Y ≤ '+v().cut
  $('cutStatus').hidden=v().cut===null
  $('cutStatus').querySelector('span')!.textContent='剖切中 · Y ≤ '+v().cut+'　显示全部'
- if(tool==='select'&&v().mode!=='walk'&&current()?.kind==='road'&&!current()?.locked)$('hint').textContent='拖动节点调整道路 · 拖动路段移动整条路'
+ const road=current()
+ if(tool==='select'&&v().mode!=='walk'&&road?.kind==='road'&&!road.locked)$('hint').textContent=road.network?'分级道路 · 在多级道路中拖动控制点和复核剖面':'拖动节点调整道路 · 拖动路段移动整条路'
  if(v().mode==='map'&&v().zoom<1.5&&tool==='select')$('hint').textContent='区域概览 · 双击放大 · Home 切换全图'
  if(vp.original)$('hint').textContent='正在对照原存档 · 按 Q 返回设计'
  const w=vp.world
@@ -250,7 +253,7 @@ function sidebar(){
   let active=-1
   const groups:Record<Item['kind'],Item[]>={road:[],building:[],prefab:[],terrain:[]}
   if(lastFocusedLayer!==selected&&selected)foldedLayers.delete(current()?.kind||'')
-  for(const o of p.objects)if(!q||o.name.toLowerCase().includes(q))groups[o.kind].push(o)
+  for(const o of p.objects)if(!q||o.name.toLowerCase().includes(q)||o.kind==='road'&&(o.network?.grade.toLowerCase()??'未分级').includes(q))groups[o.kind].push(o)
   ;(['road','building','prefab','terrain'] as const).forEach((k,i)=>{
    const list=groups[k]
    if(!list.length&&(i>1||q))return
@@ -258,7 +261,7 @@ function sidebar(){
    if(!q&&list.length&&foldedLayers.has(k))return
    for(const o of list){
     if(o.id===selected)active=rows.length
-    rows.push(()=>row('obj:'+o.id,objIcon(o),o.kind==='prefab'&&o.binding?'联动 · '+o.name:o.name,
+    rows.push(()=>row('obj:'+o.id,objIcon(o),o.kind==='road'&&o.network?o.network.grade+' · '+o.network.layer+' 层 · '+o.name:o.kind==='prefab'&&o.binding?'联动 · '+o.name:o.name,
      ico('lock:'+o.id,o.locked?'Lock':'LockOpen',o.locked?'解锁':'锁定',o.locked?'visible':'')+ico('hide:'+o.id,o.hidden?'EyeOff':'Eye',o.hidden?'显示':'隐藏',o.hidden?'visible':''),
      (o.id===selected||o.kind==='prefab'&&o.binding?.parentId===selected?'active ':'')+(o.hidden?'muted':'')))
    }
@@ -281,18 +284,18 @@ function inspector(){
  el.dataset.id=selected
  if(vp.original){el.innerHTML=section('原存档对照','<p>正在查看上次保存退出后的实际方块。设计草稿暂时隐藏。点击下方按钮或按 Q 返回编辑。</p>'+b('original','Eye','返回设计'));return}
  if(tool==='area'&&area){
-  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('地形',b('nature','Mountain','自然环境'))+section('街区规划',b('planDistrict','MapPinned','在选区内规划街区')+b('styleManager','Paintbrush','为选区套用风格')+b('inspectDistrict','Footprints','巡检选区内的入口'))
+  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('地形',b('nature','Mountain','自然环境'))+section('街区规划',b('network','Route','多级道路与交通')+b('planDistrict','MapPinned','在选区内规划街区')+b('styleManager','Paintbrush','为选区套用风格')+b('inspectDistrict','Footprints','巡检选区内的入口'))
   return
  }
  if(tool==='brush'){
   el.innerHTML=section('方块笔刷',mat('pen','材质',pen)+field('操作',select('brushMode',brushMode,{add:'沿表面添加',replace:'替换表面',level:'固定高度绘制',erase:'清除表面'}))+(brushMode==='level'?fx('brushY','绘制 Y',brushY,-2048,2047):'')+'<p>单击放置，拖动连续绘制。按住 Shift 清除，Alt 单击吸取表面方块及朝向。每笔可单独撤销、挪动或保存为投影。剖切后可调整建筑内部。</p>'+b('section','Layers2','按高度剖切'));return
  }
  if(tool==='road'){
-  el.innerHTML=section('绘制道路','<p>按顺序点击添加路点，靠近路点或路段会自动吸附，并在路段上添加交点。按住 Alt 临时取消吸附。</p>'+draft.slice(-50).map((q,i)=>'<p class="code">P'+(Math.max(0,draft.length-50)+i+1)+'　'+xy(q)+'</p>').join('')+b('finish','Check','完成道路')+b('back','Undo2','移除最后一点')+b('select','X','取消'))
+  el.innerHTML=section('绘制道路',b('network','Route','多级道路与交通')+'<p>按顺序点击添加路点，靠近路点或路段会自动吸附，并在路段上添加交点。按住 Alt 临时取消吸附。</p>'+draft.slice(-50).map((q,i)=>'<p class="code">P'+(Math.max(0,draft.length-50)+i+1)+'　'+xy(q)+'</p>').join('')+b('finish','Check','完成道路')+b('back','Undo2','移除最后一点')+b('select','X','取消'))
   return
  }
  if(!o||tool==='building'||tool==='area'){
-  el.innerHTML=section(tool==='building'?'新建筑':tool==='area'?'选区操作':'工程视图','<p>'+(tool==='building'?'拖出矩形占地，选择仓库、住宅或商铺。单击使用默认尺寸。':tool==='area'?'拖动指定范围，可按 Y 高度保护旧建筑或提取投影。':'选择道路、建筑或投影调整尺寸和材质。')+'</p>'+b('road','Route','绘制道路')+b('building','Building2','新建建筑')+b('area','SquareDashed','框选范围'))+section('工程工具',b('nature','Mountain','自然环境')+b('height','Mountain','导入灰度 PNG')+b('import','Boxes','导入建筑投影')+b('goto','LocateFixed','跳转坐标')+(vp.world?b('dimension','Layers2','切换维度'):b('base','Layers2','设置平地高度')))
+  el.innerHTML=section(tool==='building'?'新建筑':tool==='area'?'选区操作':'工程视图','<p>'+(tool==='building'?'拖出矩形占地，选择仓库、住宅或商铺。单击使用默认尺寸。':tool==='area'?'拖动指定范围，可按 Y 高度保护旧建筑或提取投影。':'选择道路、建筑或投影调整尺寸和材质。')+'</p>'+b('road','Route','绘制道路')+b('building','Building2','新建建筑')+b('area','SquareDashed','框选范围'))+section('工程工具',b('network','Route','多级道路与交通')+b('nature','Mountain','自然环境')+b('height','Mountain','导入灰度 PNG')+b('import','Boxes','导入建筑投影')+b('goto','LocateFixed','跳转坐标')+(vp.world?b('dimension','Layers2','切换维度'):b('base','Layers2','设置平地高度')))
   return
  }
  let s=section('',btns(icon(objIcon(o))+input('name',o.name,'text','maxlength="80"')+ico('focus','Scan','聚焦')+ico('lock:'+o.id,o.locked?'Lock':'LockOpen',o.locked?'解锁':'锁定'))+'<p class="code">'+(o.kind==='road'?'约 '+lengthOf(o)+' 格 · '+o.points.length+' 个节点':dims(bounds(o)).join(' × ')+' 格')+'</p>')
@@ -305,12 +308,20 @@ function inspector(){
   s+=floorPanel(o,levelIndex)
  }else if(o.locked)s+=section('已锁定','<p>解锁后可修改设计。</p>'+b('lock:'+o.id,'LockOpen','解锁'))
  else if(o.kind==='road'){
+  const n=o.network
+  if(n){
+   s+=propertyGroup(n.grade+' · 第 '+n.layer+' 层','<p>总宽 '+(o.width+o.sidewalk*2)+' 格 · '+n.controls.length+' 个控制点 · '+n.spans.length+' 处分段</p>'+
+    '<p>'+({both:'双向',forward:'正向',reverse:'反向'})[n.direction]+' · '+[n.vehicles?'车行':'',n.freight?'货运':'',n.pedestrians?'步行':''].filter(Boolean).join(' / ')+'</p>'+
+    b('network','Route','编辑断面、结构与接点')+b('networkInspect','MapPinned','连通与路线检查')+(n.pedestrians?b('frontage','Building2','沿街排布建筑'):''))
+  }else{
+  s+=section('未分级',b('network','Route','预览指定道路等级'))
   node=limit(node,0,o.points.length-1)
   const q=o.points[node],start=Math.max(0,node-60),end=Math.min(o.points.length,node+61)
   s+=propertyGroup('横截面',pair(fx('width','路宽',o.width,1,255),fx('sidewalk','路缘',o.sidewalk,0,64))+field('中心标线',check('markings',o.markings))+field('沿路布灯',check('lamps',o.lamps))+(o.lamps?fx('lampSpacing','间距',o.lampSpacing??12,4,1024):'')+pair(fx('clearance','净空',o.clearance??0,0,64),fx('foundation','路基',o.foundation??0,0,64))+b('grade','Mountain','纵断面与坡度')+b('detour','Route','路段绕行')+b('frontage','Building2','沿街排布建筑'))
   s+=propertyGroup('道路节点',(o.points.length>121?fx('jump','跳至第几节点',node+1,1,o.points.length):'')+field('节点',select('node',node,Object.fromEntries(o.points.slice(start,end).map((q,i)=>[i+start,'P'+(i+start+1)+' · '+q.x+', '+q.z]))))+pair(fx('px','X',q.x),fx('pz','Z',q.z))+fx('py','标高 Y',q.y,-2048,2047)+pair(b('insert','Plus','插入'),b('removeNode','Minus','移除'))+b('round','Route','转弯圆角')+b('extend','MoveRight','从末端延伸')+b('splitRoad','Scissors','在此拆分道路')+field('同步移动相连路点',check('syncRoads',syncRoads)))
   s+=propertyGroup('路面材料',mat('material','车道',o.material)+mat('sidewalkMaterial','人行道',o.sidewalkMaterial)+mat('markingMaterial','标线',o.markingMaterial))
   if(o.lamps)s+=propertyGroup('路灯材料',mat('lampMaterial','灯头',o.lampMaterial||roadLights.lampMaterial)+mat('poleMaterial','灯杆',o.poleMaterial||roadLights.poleMaterial)+mat('plinthMaterial','底座',o.plinthMaterial||roadLights.plinthMaterial))
+  }
  }else if(o.kind==='terrain'&&o.nature){
   const n=o.nature
   s+=propertyGroup('自然环境','<p>'+esc(terrainNames[n.operation]??n.operation)+' · 修订 '+n.revision+'</p><p>'+n.chunks.length+' 个区块 · 种子 '+n.seed+'</p>'+
@@ -405,8 +416,15 @@ const screen=(q:Point)=>vp.screen(q.x+.5,q.y+1,q.z+.5)
 function hitTest(sx:number,sy:number){
  const pick=vp.pick(sx,sy,v().mode==='3d')
  const objects=vp.index.query({minX:pick.x-1,maxX:pick.x+1,minZ:pick.z-1,maxZ:pick.z+1}).filter(o=>!o.hidden&&(!o.locked||o.id===selected))
+ const graded=objects.filter((o):o is Road=>o.kind==='road'&&!!o.network)
+ let owner:string|undefined
+ if(graded.length){
+  const cells=gradedCells(graded,{minX:pick.x,maxX:pick.x,minZ:pick.z,maxZ:pick.z,maxY:v().cut??4096})
+  owner=cells.sort((a,b)=>Math.abs(a.y-pick.y)-Math.abs(b.y-pick.y)||b.y-a.y)[0]?.roadId
+ }
  return objects.reverse().find(o=>{
   if(o.kind!=='road')return hit(bounds(o),pick.x,pick.z)
+  if(o.network)return o.id===owner
   return o.points.slice(1).some((q,i)=>{
    const a=o.points[i],dx=q.x-a.x,dz=q.z-a.z
    const t=limit(((pick.x-a.x)*dx+(pick.z-a.z)*dz)/(dx*dx+dz*dz||1),0,1)
@@ -428,10 +446,10 @@ layer.onpointerdown=e=>{
  else if(e.button===1&&v().mode==='3d'||e.altKey&&e.button===2&&v().mode==='3d')type='orbit'
  else if(e.button===2||e.button===1||keys.has(' '))type='pan'
  else if(tool==='select'){
-  if(o?.kind==='road'&&!o.hidden)handle=o.points.findIndex(t=>{const p=screen(t);return Math.hypot(p.x-sx,p.y-sy)<14})
+  if(o?.kind==='road'&&!o.network&&!o.hidden)handle=o.points.findIndex(t=>{const p=screen(t);return Math.hypot(p.x-sx,p.y-sy)<14})
   if(handle>=0){node=handle;render()}
   else{setSelected(hitTest(sx,sy)?.id);o=current()}
-  if(!o||o.locked||o.kind==='terrain'&&o.nature)type='pan'
+  if(!o||o.locked||o.kind==='road'&&o.network||o.kind==='terrain'&&o.nature)type='pan'
  }else if(tool==='building'||tool==='area')anchor=q
  drag={sx,sy,button:e.button,start:q,view:{...v()},type,handle,o,moved:false}
  if(type==='brush'){
@@ -633,8 +651,9 @@ vp.overlay=(g)=>{
  const o=drag?.ghost||current()
  if(o&&!o.hidden&&tool==='select'){
   if(o.kind==='road'){
-   path(o.points,guide,node,drag?.ghost?o.width+o.sidewalk*2:0)
-   const pt=o.points[node]
+   if(o.network)line(o.points.map(screen),guide,false,2)
+   else path(o.points,guide,node,drag?.ghost?o.width+o.sidewalk*2:0)
+   const pt=o.network?undefined:o.points[node]
    if(pt&&!drag?.ghost){
     const pos=screen(pt)
     if(pos.x>0&&pos.x<W&&pos.y>0&&pos.y<H)tag('P'+(node+1)+' · Y '+pt.y,limit(pos.x,54,W-54),pos.y<48?pos.y+24:pos.y-24,guide)
@@ -734,10 +753,10 @@ async function save(as=false){
  const hasLinks=p.objects.some(linked)
  if(legacyFile&&hasLinks)as=true
  const format=projectFormat(p.objects,p.patches)
- const preserveOriginal=!!originalFormat&&originalFormat!=='mc-map-studio-3'&&format==='mc-map-studio-3'
+ const preserveOriginal=requiresNewFile(originalFormat,format)
  if(preserveOriginal){
   as=true
-  toast('工程含新版图层，将另存为 v3，保留旧文件')
+  toast('工程使用新版数据，将另存为 v'+format.at(-1)+'，保留旧文件')
  }
  saving=true
  try{
@@ -1205,6 +1224,15 @@ async function act(command:string){
    })
   }
   case 'agent':return agent.open()
+  case 'network':case 'networkInspect':case 'networkCopy':case 'networkRemove':{
+   if(drag||draft.length===1)throw Error('请先放置至少两个控制点或取消当前绘制')
+   const revision=version,selection=area,road=o?.kind==='road'?o:undefined
+   return showNetwork(vp,selection,centerPoint(),()=>revision===version&&selection===area,(next,id,extent)=>{
+    node=0;tab='objects';switchTool('select')
+    commit(next,'多级道路与交通',id)
+    vp.focus(extent)
+   },{road,inspect:cmd==='networkInspect',copy:cmd==='networkCopy',remove:cmd==='networkRemove',controls:draft.length?draft:undefined})
+  }
   case 'nature':case 'natureEdit':{
    if(drag||draft.length)throw Error('请先完成当前绘制')
    const revision=version,selection=area
@@ -1363,6 +1391,7 @@ async function act(command:string){
   if(await invoke('export',{kind:'schem',bytes,name:fmt(o.name)+'.schem'}))toast('已导出建筑投影')
   return
  }
+ if(o.kind==='road'&&o.network&&(cmd==='copy'||cmd==='delete'))return act(cmd==='copy'?'networkCopy':'networkRemove')
  if(cmd==='copy'){
   if(o.kind==='terrain'&&o.nature){
    const revision=version
@@ -1384,6 +1413,7 @@ async function act(command:string){
  }
  if(cmd==='rotate'&&(o.kind==='building'||o.kind==='prefab')){update({...o,rotation:(o.rotation+90)%360});return}
  if(o.kind!=='road')return
+ if(o.network&&cmd!=='frontage')return
  if(cmd==='frontage')return showFrontage(o,p,items=>{tab='objects';node=0;commit({...p,objects:[...p.objects,...items]},'沿街排布',items[0].id)})
  if(cmd==='detour')return showDetour(o,node,p,(r,i)=>{node=i;update(r,'路段绕行')})
  if(cmd==='grade')return showGrade(vp,o,r=>{node=0;update(r,'调整纵断面')})

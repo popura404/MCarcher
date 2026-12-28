@@ -1,6 +1,7 @@
 import type {NatureRequest,NaturePreview} from '../terrain/plan'
 import type {Inspection} from '../terrain/inspect'
 import type {Bounds} from '../model'
+import type {NetworkSpec} from '../transport/request'
 import {invoke} from '../api'
 import type {Viewport} from '../viewport'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions} from '../urban/types'
@@ -50,7 +51,7 @@ async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:O
     try{
      check()
      if(data.kind==='error')throw Error(data.message)
-     if(data.kind==='nature'||data.kind==='terrain-inspect'||data.kind==='result'||data.kind==='verified'||data.kind==='style')return resolve(data)
+     if(data.kind==='network'||data.kind==='nature'||data.kind==='terrain-inspect'||data.kind==='result'||data.kind==='verified'||data.kind==='style')return resolve(data)
      if(data.kind==='survey'){onMask?.(data.mask);return}
      if(data.kind==='progress'){onProgress?.(data.stage,data.done,data.total);return}
      if(!world||data.coords.length>(data.detail?8:32))throw Error('读取区块的请求无效')
@@ -84,6 +85,11 @@ export async function inspectInWorker(vp:Viewport,area:Bounds,inspect:Inspection
  const result=await runInWorker(vp,{kind:'terrain-inspect',area,inspect,candidate},options)
  if(result.kind!=='terrain-inspect')throw Error('未收到地形取样，请重试')
  return result.view
+}
+export async function networkInWorker(vp:Viewport,spec:NetworkSpec,options:Options){
+ const result=await runInWorker(vp,{kind:'network',spec},options)
+ if(result.kind!=='network')throw Error('未收到路网试算结果，请重试')
+ return result.preview
 }
 export async function planInWorker(vp:Viewport,spec:DistrictSpec,options:Options){
  const result=await runInWorker(vp,{kind:'plan',spec},options)

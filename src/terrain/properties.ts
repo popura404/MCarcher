@@ -57,7 +57,7 @@ const source=/^(?:water|kelp|kelp_plant|seagrass|tall_seagrass|bubble_column)$/
 const gravity=/^(?:sand|red_sand|gravel|suspicious_sand|suspicious_gravel|(?:chipped_|damaged_)?anvil|dragon_egg|[a-z_]+_concrete_powder)$/
 const attachment=/(?:^|_)(?:button|door|trapdoor|pressure_plate|fence_gate|rail|carpet|torch|candle|candle_cake|sapling|coral|coral_fan|amethyst_bud|tulip|fungus|lantern|ladder|lever|scaffolding|redstone_wire|repeater|snow|pointed_dripstone)$/
 const nonCube=/^(?:honey_block|slime_block|mud|soul_sand|farmland|dirt_path|powder_snow|magma_block|cactus|sculk_sensor|pointed_dripstone)$/
-const cubes=/^(?:(?:polished_)?(?:andesite|diorite|granite|basalt|deepslate)|(?:mossy_)?cobblestone|(?:[a-z_]+_)?sandstone|[a-z_]+_(?:concrete|planks|ore|wool|log|wood|bricks|terracotta|stained_glass|block)|smooth_stone|cobbled_deepslate|bricks|glass|tinted_glass|glowstone|sea_lantern|prismarine|dark_prismarine|smooth_quartz|bookshelf|barrier|furnace|crafting_table|barrel|quartz_pillar)$/
+const cubes=/^(?:(?:polished_)?(?:andesite|diorite|granite|basalt|deepslate|blackstone)|(?:mossy_)?cobblestone|(?:[a-z_]+_)?sandstone|[a-z_]+_(?:concrete|planks|ore|wool|log|wood|bricks|terracotta|stained_glass|block)|smooth_stone|cobbled_deepslate|bricks|glass|tinted_glass|glowstone|(?:ochre|pearlescent|verdant)_froglight|sea_lantern|prismarine|dark_prismarine|smooth_quartz|bookshelf|barrier|furnace|crafting_table|barrel|quartz_pillar)$/
 const hazards=/^(?:structure_void|light|fire|soul_fire|end_portal|nether_portal|tnt|piston_head|moving_piston|frosted_ice)$/
 const simplePlant=/^(?:grass|short_grass|tall_grass|fern|large_fern|dead_bush|allium|blue_orchid|dandelion|poppy|oxeye_daisy|cornflower|azure_bluet|[a-z]+_tulip|lily_of_the_valley|pink_petals)$/
 
@@ -81,7 +81,8 @@ export function materialResolver(extra?:BlockInfo[],restrictions?:Readonly<Recor
   const blockEntity=!!(builtIn?.blockEntity||block?.blockEntity||meta?.blockEntity)
   const vegetation=plants.test(name)||trees.test(name)
   const natural=terrain.test(name)
-  const falling=gravity.test(name)||!!meta?.gravity,attached=attachment.test(name)||plants.test(name)||!!meta?.attached
+  const falling=gravity.test(name)||!!meta?.gravity
+  const attached=attachment.test(name)&&name!=='sea_lantern'||plants.test(name)||!!meta?.attached
   const solid=natural||cubes.test(name)||name.endsWith('_slab')&&state.includes('type=double')
   const hazard=hazards.test(name)
   const support=air||fluid||nonCube.test(name)||hazard||name.endsWith('_leaves')?false:

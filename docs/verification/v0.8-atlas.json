@@ -1,0 +1,1024 @@
+{
+  "version": "0.8.0",
+  "seed": 1997,
+  "algorithm": "corridors-1",
+  "area": {
+    "minX": -264,
+    "maxX": 263,
+    "minZ": -144,
+    "maxZ": 143,
+    "minY": 32,
+    "maxY": 112
+  },
+  "objects": 47,
+  "bookmarks": 19,
+  "roads": 39,
+  "cut": 0,
+  "fill": 0,
+  "works": 0,
+  "batches": [
+    {
+      "ids": [
+        "axis-L1",
+        "bias-L1",
+        "axis-L2",
+        "bias-L2",
+        "axis-L3",
+        "bias-L3",
+        "axis-L4",
+        "bias-L4",
+        "axis-L5",
+        "bias-L5",
+        "axis-L6",
+        "bias-L6",
+        "axis-L7",
+        "bias-L7",
+        "tee-0",
+        "tee-1",
+        "cross-0",
+        "cross-1",
+        "fork-0",
+        "fork-1",
+        "fork-2",
+        "skew-0",
+        "skew-1",
+        "multi-0",
+        "multi-1",
+        "multi-2",
+        "ring",
+        "ring-0",
+        "ring-1",
+        "ring-2",
+        "ring-3",
+        "turn-end"
+      ],
+      "estimated": 193351,
+      "writes": 153779
+    },
+    {
+      "ids": [
+        "turn-circle",
+        "turn-tee",
+        "curve",
+        "arc",
+        "rounded",
+        "circle",
+        "inner"
+      ],
+      "estimated": 30019,
+      "writes": 19401
+    }
+  ],
+  "grades": [
+    {
+      "grade": "L1",
+      "width": 29,
+      "bands": [
+        "shoulder 3",
+        "lane 10",
+        "median 3",
+        "lane 10",
+        "shoulder 3"
+      ],
+      "length": 96,
+      "diagonalLength": 96.00520819205592,
+      "lampSpacing": 24,
+      "lamps": 8,
+      "diagonalLamps": 8,
+      "surface": 3449,
+      "diagonalSurface": 3450
+    },
+    {
+      "grade": "L2",
+      "width": 21,
+      "bands": [
+        "sidewalk 2",
+        "cycle 2",
+        "lane 5",
+        "median 3",
+        "lane 5",
+        "cycle 2",
+        "sidewalk 2"
+      ],
+      "length": 96,
+      "diagonalLength": 96.00520819205592,
+      "lampSpacing": 20,
+      "lamps": 10,
+      "diagonalLamps": 10,
+      "surface": 2365,
+      "diagonalSurface": 2366
+    },
+    {
+      "grade": "L3",
+      "width": 15,
+      "bands": [
+        "sidewalk 2",
+        "cycle 2",
+        "lane 7",
+        "cycle 2",
+        "sidewalk 2"
+      ],
+      "length": 96,
+      "diagonalLength": 96.00520819205592,
+      "lampSpacing": 16,
+      "lamps": 12,
+      "diagonalLamps": 12,
+      "surface": 1617,
+      "diagonalSurface": 1618
+    },
+    {
+      "grade": "L4",
+      "width": 9,
+      "bands": [
+        "sidewalk 2",
+        "lane 5",
+        "sidewalk 2"
+      ],
+      "length": 96,
+      "diagonalLength": 96.00520819205592,
+      "lampSpacing": 14,
+      "lamps": 14,
+      "diagonalLamps": 14,
+      "surface": 933,
+      "diagonalSurface": 934
+    },
+    {
+      "grade": "L5",
+      "width": 7,
+      "bands": [
+        "sidewalk 1",
+        "lane 5",
+        "sidewalk 1"
+      ],
+      "length": 96,
+      "diagonalLength": 96.00520819205592,
+      "lampSpacing": 12,
+      "lamps": 16,
+      "diagonalLamps": 16,
+      "surface": 709,
+      "diagonalSurface": 710
+    },
+    {
+      "grade": "L6",
+      "width": 3,
+      "bands": [
+        "shared 3"
+      ],
+      "length": 96,
+      "diagonalLength": 96.00520819205592,
+      "lampSpacing": null,
+      "lamps": 0,
+      "diagonalLamps": 0,
+      "surface": 297,
+      "diagonalSurface": 298
+    },
+    {
+      "grade": "L7",
+      "width": 2,
+      "bands": [
+        "path 2"
+      ],
+      "length": 96,
+      "diagonalLength": 96.00520819205592,
+      "lampSpacing": null,
+      "lamps": 0,
+      "diagonalLamps": 0,
+      "surface": 194,
+      "diagonalSurface": 194
+    }
+  ],
+  "junctions": [
+    {
+      "x": 67,
+      "y": 64,
+      "z": -95,
+      "layer": 0,
+      "id": "tee-1-a",
+      "roads": [
+        "tee-0",
+        "tee-1"
+      ],
+      "kind": "T",
+      "arms": 3
+    },
+    {
+      "x": 223,
+      "y": 64,
+      "z": -95,
+      "layer": 0,
+      "id": "J:223,64,-95@0",
+      "roads": [
+        "fork-0",
+        "fork-1",
+        "fork-2"
+      ],
+      "kind": "Y",
+      "arms": 3
+    },
+    {
+      "x": 145,
+      "y": 64,
+      "z": -8,
+      "layer": 0,
+      "id": "multi-2-a",
+      "roads": [
+        "multi-0",
+        "multi-1",
+        "multi-2"
+      ],
+      "kind": "multi",
+      "arms": 5
+    },
+    {
+      "x": 240,
+      "y": 64,
+      "z": -8,
+      "layer": 0,
+      "id": "ring-0-a",
+      "roads": [
+        "ring",
+        "ring-0"
+      ],
+      "kind": "roundabout",
+      "arms": 3
+    },
+    {
+      "x": 223,
+      "y": 64,
+      "z": 9,
+      "layer": 0,
+      "id": "ring-1-a",
+      "roads": [
+        "ring",
+        "ring-1"
+      ],
+      "kind": "roundabout",
+      "arms": 3
+    },
+    {
+      "x": 206,
+      "y": 64,
+      "z": -8,
+      "layer": 0,
+      "id": "ring-2-a",
+      "roads": [
+        "ring",
+        "ring-2"
+      ],
+      "kind": "roundabout",
+      "arms": 3
+    },
+    {
+      "x": 223,
+      "y": 64,
+      "z": -25,
+      "layer": 0,
+      "id": "ring-3-a",
+      "roads": [
+        "ring",
+        "ring-3"
+      ],
+      "kind": "roundabout",
+      "arms": 3
+    },
+    {
+      "x": 145,
+      "y": 64,
+      "z": -95,
+      "layer": 0,
+      "id": "J:145,64,-95@0",
+      "roads": [
+        "cross-0",
+        "cross-1"
+      ],
+      "kind": "cross",
+      "arms": 4
+    },
+    {
+      "x": 67,
+      "y": 64,
+      "z": -8,
+      "layer": 0,
+      "id": "J:67,64,-8@0",
+      "roads": [
+        "skew-0",
+        "skew-1"
+      ],
+      "kind": "skew",
+      "arms": 4
+    }
+  ],
+  "turnarounds": [
+    "end",
+    "circle",
+    "tee"
+  ],
+  "crossings": [
+    {
+      "x": 136,
+      "y": 64,
+      "z": -95,
+      "id": "zebra-0--9",
+      "width": 3
+    },
+    {
+      "x": 154,
+      "y": 64,
+      "z": -95,
+      "id": "zebra-0-9",
+      "width": 3
+    },
+    {
+      "x": 145,
+      "y": 64,
+      "z": -104,
+      "id": "zebra-1--9",
+      "width": 3
+    },
+    {
+      "x": 145,
+      "y": 64,
+      "z": -86,
+      "id": "zebra-1-9",
+      "width": 3
+    }
+  ],
+  "routes": [
+    {
+      "id": "tee-0-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "tee-0"
+      ]
+    },
+    {
+      "id": "tee-0-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "tee-0",
+        "tee-1"
+      ]
+    },
+    {
+      "id": "tee-1-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "tee-0"
+      ]
+    },
+    {
+      "id": "tee-1-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "tee-0",
+        "tee-1"
+      ]
+    },
+    {
+      "id": "tee-2-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "tee-1",
+        "tee-0"
+      ]
+    },
+    {
+      "id": "tee-2-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "tee-1",
+        "tee-0"
+      ]
+    },
+    {
+      "id": "cross-0-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-0"
+      ]
+    },
+    {
+      "id": "cross-0-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-0",
+        "cross-1"
+      ]
+    },
+    {
+      "id": "cross-0-3",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-0",
+        "cross-1"
+      ]
+    },
+    {
+      "id": "cross-1-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-0"
+      ]
+    },
+    {
+      "id": "cross-1-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-0",
+        "cross-1"
+      ]
+    },
+    {
+      "id": "cross-1-3",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-0",
+        "cross-1"
+      ]
+    },
+    {
+      "id": "cross-2-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-1",
+        "cross-0"
+      ]
+    },
+    {
+      "id": "cross-2-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-1",
+        "cross-0"
+      ]
+    },
+    {
+      "id": "cross-2-3",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-1"
+      ]
+    },
+    {
+      "id": "cross-3-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-1",
+        "cross-0"
+      ]
+    },
+    {
+      "id": "cross-3-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-1",
+        "cross-0"
+      ]
+    },
+    {
+      "id": "cross-3-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "cross-1"
+      ]
+    },
+    {
+      "id": "fork-0-1",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "fork-0",
+        "fork-1"
+      ]
+    },
+    {
+      "id": "fork-0-2",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "fork-0",
+        "fork-2"
+      ]
+    },
+    {
+      "id": "fork-1-0",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "fork-1",
+        "fork-0"
+      ]
+    },
+    {
+      "id": "fork-1-2",
+      "mode": "vehicle",
+      "length": 86,
+      "roads": [
+        "fork-1",
+        "fork-2"
+      ]
+    },
+    {
+      "id": "fork-2-0",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "fork-2",
+        "fork-0"
+      ]
+    },
+    {
+      "id": "fork-2-1",
+      "mode": "vehicle",
+      "length": 86,
+      "roads": [
+        "fork-2",
+        "fork-1"
+      ]
+    },
+    {
+      "id": "skew-0-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "skew-0"
+      ]
+    },
+    {
+      "id": "skew-0-2",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "skew-0",
+        "skew-1"
+      ]
+    },
+    {
+      "id": "skew-0-3",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "skew-0",
+        "skew-1"
+      ]
+    },
+    {
+      "id": "skew-1-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "skew-0"
+      ]
+    },
+    {
+      "id": "skew-1-2",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "skew-0",
+        "skew-1"
+      ]
+    },
+    {
+      "id": "skew-1-3",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "skew-0",
+        "skew-1"
+      ]
+    },
+    {
+      "id": "skew-2-0",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "skew-1",
+        "skew-0"
+      ]
+    },
+    {
+      "id": "skew-2-1",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "skew-1",
+        "skew-0"
+      ]
+    },
+    {
+      "id": "skew-2-3",
+      "mode": "vehicle",
+      "length": 92,
+      "roads": [
+        "skew-1"
+      ]
+    },
+    {
+      "id": "skew-3-0",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "skew-1",
+        "skew-0"
+      ]
+    },
+    {
+      "id": "skew-3-1",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "skew-1",
+        "skew-0"
+      ]
+    },
+    {
+      "id": "skew-3-2",
+      "mode": "vehicle",
+      "length": 92,
+      "roads": [
+        "skew-1"
+      ]
+    },
+    {
+      "id": "multi-0-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-0-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-0",
+        "multi-1"
+      ]
+    },
+    {
+      "id": "multi-0-3",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-0",
+        "multi-1"
+      ]
+    },
+    {
+      "id": "multi-0-4",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "multi-0",
+        "multi-2"
+      ]
+    },
+    {
+      "id": "multi-1-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-1-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-0",
+        "multi-1"
+      ]
+    },
+    {
+      "id": "multi-1-3",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-0",
+        "multi-1"
+      ]
+    },
+    {
+      "id": "multi-1-4",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "multi-0",
+        "multi-2"
+      ]
+    },
+    {
+      "id": "multi-2-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-1",
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-2-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-1",
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-2-3",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-1"
+      ]
+    },
+    {
+      "id": "multi-2-4",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "multi-1",
+        "multi-2"
+      ]
+    },
+    {
+      "id": "multi-3-0",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-1",
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-3-1",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-1",
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-3-2",
+      "mode": "vehicle",
+      "length": 58,
+      "roads": [
+        "multi-1"
+      ]
+    },
+    {
+      "id": "multi-3-4",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "multi-1",
+        "multi-2"
+      ]
+    },
+    {
+      "id": "multi-4-0",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "multi-2",
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-4-1",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "multi-2",
+        "multi-0"
+      ]
+    },
+    {
+      "id": "multi-4-2",
+      "mode": "vehicle",
+      "length": 63,
+      "roads": [
+        "multi-2",
+        "multi-1"
+      ]
+    },
+    {
+      "id": "multi-4-3",
+      "mode": "vehicle",
+      "length": 75,
+      "roads": [
+        "multi-2",
+        "multi-1"
+      ]
+    },
+    {
+      "id": "ring-0-1",
+      "mode": "vehicle",
+      "length": 64,
+      "roads": [
+        "ring-0",
+        "ring",
+        "ring-1"
+      ]
+    },
+    {
+      "id": "ring-0-2",
+      "mode": "vehicle",
+      "length": 94,
+      "roads": [
+        "ring-0",
+        "ring",
+        "ring-2"
+      ]
+    },
+    {
+      "id": "ring-0-3",
+      "mode": "vehicle",
+      "length": 124,
+      "roads": [
+        "ring-0",
+        "ring",
+        "ring-3"
+      ]
+    },
+    {
+      "id": "ring-1-0",
+      "mode": "vehicle",
+      "length": 124,
+      "roads": [
+        "ring-1",
+        "ring",
+        "ring-0"
+      ]
+    },
+    {
+      "id": "ring-1-2",
+      "mode": "vehicle",
+      "length": 64,
+      "roads": [
+        "ring-1",
+        "ring",
+        "ring-2"
+      ]
+    },
+    {
+      "id": "ring-1-3",
+      "mode": "vehicle",
+      "length": 94,
+      "roads": [
+        "ring-1",
+        "ring",
+        "ring-3"
+      ]
+    },
+    {
+      "id": "ring-2-0",
+      "mode": "vehicle",
+      "length": 94,
+      "roads": [
+        "ring-2",
+        "ring",
+        "ring-0"
+      ]
+    },
+    {
+      "id": "ring-2-1",
+      "mode": "vehicle",
+      "length": 124,
+      "roads": [
+        "ring-2",
+        "ring",
+        "ring-1"
+      ]
+    },
+    {
+      "id": "ring-2-3",
+      "mode": "vehicle",
+      "length": 64,
+      "roads": [
+        "ring-2",
+        "ring",
+        "ring-3"
+      ]
+    },
+    {
+      "id": "ring-3-0",
+      "mode": "vehicle",
+      "length": 64,
+      "roads": [
+        "ring-3",
+        "ring",
+        "ring-0"
+      ]
+    },
+    {
+      "id": "ring-3-1",
+      "mode": "vehicle",
+      "length": 94,
+      "roads": [
+        "ring-3",
+        "ring",
+        "ring-1"
+      ]
+    },
+    {
+      "id": "ring-3-2",
+      "mode": "vehicle",
+      "length": 124,
+      "roads": [
+        "ring-3",
+        "ring",
+        "ring-2"
+      ]
+    },
+    {
+      "id": "walk",
+      "mode": "walk",
+      "length": 8,
+      "roads": [
+        "cross-0"
+      ]
+    },
+    {
+      "id": "curb-axis",
+      "mode": "walk",
+      "length": 90,
+      "roads": [
+        "axis-L5"
+      ]
+    },
+    {
+      "id": "curb-bias",
+      "mode": "walk",
+      "length": 114,
+      "roads": [
+        "bias-L5"
+      ]
+    }
+  ],
+  "passed": 71,
+  "issues": [],
+  "surface": 30545,
+  "lamps": 270,
+  "lampPosts": 132,
+  "insetLights": 138,
+  "misplacedLamps": 0,
+  "site": {
+    "bytes": 2334,
+    "sha256": "9123da26d4b74b0db085909bdd96a71d28335cbc506c4a05e52cffac54019ca6"
+  },
+  "project": {
+    "bytes": 5272,
+    "sha256": "84b6a43615528309f9f8e974dae403f799160157bf885f86ffd48d4d4b95f6b7"
+  },
+  "world": {
+    "prefix": "MCarcher-Road-Atlas",
+    "batches": 1,
+    "writes": 174409,
+    "chunks": 340,
+    "regions": 4,
+    "zipBytes": 224158,
+    "sha256": "72a19bd32af02d1a3ba5530e750e6019652c46093657c29a87bb1ff9d7bcde86",
+    "verified": {
+      "dataVersion": 3465,
+      "spawn": {
+        "x": 145,
+        "y": 65,
+        "z": -104
+      },
+      "chunks": 340,
+      "cells": 33423360,
+      "air": 22194395,
+      "solid": 11228965,
+      "authored": 174409,
+      "explicitAir": 141975,
+      "lamps": 270,
+      "quarts": 522240,
+      "blockDifferences": 0,
+      "biomeDifferences": 0
+    }
+  }
+}

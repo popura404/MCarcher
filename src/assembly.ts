@@ -103,6 +103,8 @@ export function copyGroup(p:Project,o:Item,dx=4,dy=0,dz=4,area?:Bounds):Item[]{
 }
 export function removeGroup(p:Project,o:Item,area?:Bounds):Item[]{
  assertRoot(o)
+ if(o.kind==='road'&&(o.network||p.objects.some(v=>v.kind==='road'&&v.network?.turns.some(t=>t.to===o.id))))
+  throw Error('请用多级道路面板或路网试算预览删路，先检查受影响入口及转向')
  const members=groupItems(p.objects,o)
  unlocked(members)
  if(area||members.length>1)for(const v of members)checkRange(v,p,area)

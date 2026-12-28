@@ -14,6 +14,8 @@ const unique=(points:Point[])=>[...new Map(points.map(p=>[key(p),xyz(p)])).value
 function anchor(site:RoadSite,p:Connection,issues:PlanIssue[]){
  if(!p.roadId)return xyz(p)
  const road=site.roads.find(o=>o.id===p.roadId)
+ if(road?.network&&(road.network.grade==='L1'||!road.network.vehicles||road.network.connector))
+  throw new RoadFailure('ROAD_GRADE','请先用分级路网设置合法接驳。不能直接接入快速路、匝道或步道',xyz(p))
  const active=site.layers(p.x,p.z).find(c=>c.id===p.roadId&&c.y===p.y&&c.lane)
  if(!road||!active)throw new RoadFailure('ROAD_JOIN','指定接点未落在目标道路相同标高的车道上',xyz(p))
  if(active.keep)throw new RoadFailure('ROAD_LOCKED','接入道路已锁定或需要保留，请另选接点',xyz(p))

@@ -1,3 +1,4 @@
+import {GRADES} from '../../engine/road-types.ts'
 import {groupItems} from '../assembly'
 import {checkRange,cleanName} from '../design-limits'
 import {bounds,touches,type Item,type Project} from '../model'
@@ -14,11 +15,14 @@ export function styleTargets(project:Project,request:StyleRequest,preset:StylePr
  const {target}=request
  if(!target||typeof target!=='object'||Object.keys(target).length!==1||!('id' in target||'area' in target))throw Error('请选择一个对象或一个选区')
  const area='area' in target?box(target.area,'风格选区'):undefined
+ const grade=request.grade
+ if(grade!==undefined&&(!area||grade!=='old'&&!GRADES.includes(grade)))throw Error('按道路等级套用时须提供选区和有效等级')
  const excluded=new Set(request.excludeIds===undefined?[]:list(request.excludeIds))
  const skipped:StylePreview['skipped']=[]
  const eligible:Item[]=[]
  const skip=(o:Item,reason:string)=>skipped.push({id:o.id,name:cleanName(o.name),reason})
- const selected=area?project.objects.filter(o=>touches(bounds(o),area)):
+ const selected=area?project.objects.filter(o=>touches(bounds(o),area)&&
+   (!grade||o.kind==='road'&&(o.network?.grade??'old')===grade)):
   project.objects.filter(o=>'id' in target&&o.id===target.id)
  if(!area&&!selected.length)throw Error('风格目标不存在，请重新选择对象')
  if(selected.length>4096)throw Error('本次选区涉及超过 4096 个对象，请缩小范围后重试')

@@ -1,0 +1,63 @@
+dialog:has(#rnWorkspace){width:min(1680px,97vw);max-height:97vh}
+dialog:has(#rnWorkspace) .heading{padding:8px 16px}
+dialog:has(#rnWorkspace) .content{padding:0}
+#rnWorkspace{display:grid;height:min(940px,calc(95vh - 52px));grid-template-columns:clamp(273px,24vw,340px) minmax(0,1fr) clamp(224px,21vw,324px);grid-template-rows:minmax(0,1fr) auto}
+#rnFields,#rnReview{overflow:auto;min-width:0;min-height:0;scrollbar-gutter:stable}
+#rnFields{border-right:1px solid var(--line)}
+#rnReview{border-left:1px solid var(--line)}
+#rnWorkspace button{height:30px;padding:0 8px}
+#rnWorkspace input:not([type=checkbox]),#rnWorkspace select{width:100%;min-width:0;padding:0 6px;height:29px}
+#rnWorkspace input[type=number]::-webkit-inner-spin-button{appearance:none}
+#rnWorkspace .pair{display:flex;gap:9px}
+#rnWorkspace .field{margin:6px 0;min-height:23px;gap:5px}
+#rnWorkspace .field span{width:auto;flex:none}
+#rnWorkspace input[type=checkbox]{flex:none;cursor:pointer}
+#rnWorkspace p,#rnWorkspace small{font-size:12px;color:var(--dim);line-height:1.6;overflow-wrap:anywhere}
+#rnWorkspace p{margin:7px 0 2px}
+#rnWorkspace pre{user-select:text;font:12px/1.6 var(--nums);white-space:pre-wrap;overflow-wrap:anywhere}
+#rnWorkspace .warn,#rnWorkspace .warn small{color:var(--warn)}
+#rnWorkspace .rnPass{color:var(--ok)}
+.rnBox,.rnDetail{padding:12px;border-bottom:1px solid var(--line)}
+.rnDetail{padding-top:8px}
+.rnBox>button{margin:5px 4px 3px 0}
+.rnTabs,.rnLine,.rnStat,.rnTools,.rnActions,.rnKey,#rnFilters{display:flex;align-items:center;gap:6px}
+.rnTabs{position:sticky;top:0;background:var(--pane);padding:7px 6px;z-index:1;gap:2px;border-bottom:1px solid var(--line)}
+.rnTabs button,.rnLine input,.rnLine select{flex:1;min-width:0}
+#rnWorkspace h3,.rnBox>summary{font-size:13px;font-weight:600;margin:0 0 7px}
+.rnBox>summary{cursor:pointer;color:#d2e4ff;margin:0}
+.rnBox[open]>summary{margin-bottom:9px}
+.rnLine{margin:6px 0}
+.rnLine>span{min-width:0;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.rnXYZ{display:flex;gap:6px;min-width:0;flex:1}
+.rnXYZ label{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--dim);min-width:0}
+.rnBand,.rnGrade{border-top:1px solid var(--line);padding:3px 0}
+.rnBand .rnLine>input[type=number]{max-width:49px}
+.rnBand .rnLine>select:last-child{max-width:78px}
+#rnWorkspace .rnIcon{min-width:24px;padding:0 3px}
+.rnGrade .rnLine span:first-of-type{flex:1}
+.rnGrade .rnLine .field{width:85px;margin:0}
+.rnGrade select{margin-bottom:6px}
+.rnStat,.rnKey{margin:7px 0;font-size:12px;line-height:1.6}
+.rnStat{justify-content:space-between;flex-wrap:wrap;color:var(--dim)}
+.rnStat b{color:var(--text);font-weight:500}
+.rnKey i{height:5px;width:23px;border-radius:1px}
+#rnReview>h3{padding:10px 12px 0;color:#c6d6ea}
+#rnReview>p{padding:6px 12px}
+#rnReview>button{height:auto;min-height:47px;justify-content:start;align-items:start;text-align:left;white-space:normal;width:100%;line-height:1.5;padding:9px 12px;border-bottom:1px solid var(--line);border-radius:0}
+#rnReview>button span{min-width:0;overflow-wrap:anywhere}
+#rnReview>button svg{margin-top:2px}
+#rnReview>button small{display:block}
+#rnViewer{display:flex;flex-direction:column;min-width:0;background:var(--bg);min-height:0}
+.rnTools{flex:none;background:var(--pane);padding:6px 10px;border-bottom:1px solid var(--line)}
+#rnFilters{flex:1;min-width:0}
+#rnFilters select{max-width:184px}
+#rnFilters select:last-child{max-width:116px}
+#rnSheet{position:relative;flex:1;min-height:0}
+#rnMap{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#rnSection{width:100%;height:clamp(72px,10vh,112px);cursor:pointer}
+.rnRead{padding:3px 10px;border-top:1px solid var(--line);font-size:12px}
+.rnRead output,.rnActions output{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;color:var(--dim)}
+#rnWorkspace #rnRange{max-width:24%;accent-color:var(--active)}
+.rnActions{padding:10px 13px;border-top:1px solid var(--line);grid-column:1/-1;gap:9px}
+.rnActions progress{width:98px;accent-color:var(--primary)}
+.rnActions output{font-size:12px;color:var(--text)}

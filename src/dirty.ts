@@ -6,6 +6,7 @@ import {bounds,type Item,type Road} from './model'
 // every segment afterwards, so keep the suffix in that case.
 function localRoadEdit(a:Item,b:Item,dirty:Item[]){
  if(a.kind!=='road'||b.kind!=='road'||a.id!==b.id||a.hidden||b.hidden||a.points.length!==b.points.length)return false
+ if(a.network||b.network)return false
  const fields=new Set([...Object.keys(a),...Object.keys(b)] as (keyof Road)[])
  for(const key of fields)if(key!=='points'&&key!=='name'&&a[key]!==b[key])return false
  const n=a.points.length

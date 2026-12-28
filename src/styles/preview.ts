@@ -47,7 +47,7 @@ export async function previewStyle(source:SamplingContext,input:StyleRequest,opt
  const {signal,onProgress}=options
  const {ctx,check,evidence}=watchSite(source,signal)
  check()
- if(!input||typeof input!=='object'||Object.keys(input).some(k=>!['ref','target','excludeIds'].includes(k)))
+ if(!input||typeof input!=='object'||Object.keys(input).some(k=>!['ref','target','excludeIds','grade'].includes(k)))
   throw Error('请提供风格版本和套用范围')
  const request=structuredClone(input),p=ctx.project
  const preset=resolveStyle(p,request.ref)

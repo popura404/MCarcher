@@ -1,5 +1,6 @@
 'use strict'
 const terrain=require('./terrain-schema.cjs')
+const network=require('./network-schema.cjs')
 const district=require('./district-schema.cjs')
 const integer=(minimum,maximum,description)=>({type:'integer',minimum,maximum,description})
 const text=(maxLength,description)=>({type:'string',minLength:1,maxLength,description})
@@ -59,6 +60,8 @@ const tools=[
  tool('submit_district','提交街区规划要求待审','Offer reviewed planning parameters. The user opens the planner, computes geometry locally and decides whether to accept. No writes.',{revision,spec:district.spec,title:text(80,'街区提案名称')},['revision','spec','title'],false),
  tool('inspect_terrain','查询地层与群系','Read draft terrain within the current selection. Use map, column, section, biomes or extract.',{revision,...terrain.inspect},['revision']),
  tool('submit_terrain','提交自然图层待审','Propose data-only terrain parameters for local preview within the current selection. No file paths, writes or auto-application.',{revision,title:text(80,'自然提案名称'),...terrain.parameters},['revision','title','area','spec'],false),
- tool('proposal_status','查询提案结果','Check whether the user reviewed, accepted, partially accepted, declined or invalidated a proposal. After acceptance, read the new revision.',{proposalId:text(64,'submit_design 或 submit_district 返回的提案 ID')},['proposalId'])
+ tool('inspect_network','查询分层路网','Inspect selected roads, grade, layer, connections, structures or checked routes. Coordinates refer to supporting surface blocks.',{revision,...network.inspect},['revision']),
+ tool('submit_network','提交多级道路待审','Offer graded roads, controlled changes or automatic routes in the current area. The editor must preview the entire design and confirm before any draft change.',{revision,title:text(80,'路网提案名称'),spec:network.spec},['revision','title','spec'],false),
+ tool('proposal_status','查询提案结果','Check whether the user reviewed, accepted, partially accepted, declined or invalidated a proposal. After acceptance, read the new revision.',{proposalId:text(64,'提交提案返回的 ID')},['proposalId'])
 ]
 module.exports={tools}

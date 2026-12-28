@@ -45,6 +45,7 @@ export function planFields(area:Bounds,choices:string){
   ${pair(setting('spacing','支路间距，0 为无',0,512),setting('sidewalk','单侧人行道宽',1,6))}
   ${pair(setting('maxSlope','每升一格水平距离',2,32),setting('waterBuffer','水岸退避',0,32))}
   ${field('随机种子',number('seed',DISTRICT_DEFAULTS.seed,0,2147483647))}
+  <button type="button" class="bordered" id="planNetwork" title="带入范围、接点、间距、保留项、种子和风格，单独规划道路">${icon('Route')}转到分级路网</button>
  </div>${preserveFields}`
 }
 export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof planningMap>,invalidate:()=>void,
@@ -101,7 +102,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
   options.length=0
   const local=map.bounds(b)
   preserve.refresh(b,local)
-  scan:for(const o of local)if(o.kind==='road'&&!o.locked){
+  scan:for(const o of local)if(o.kind==='road'&&!o.locked&&(!o.network||o.network.vehicles&&o.network.grade!=='L1'&&!o.network.connector)){
    for(const p of o.points)if(hit(b,p.x,p.z)&&p.y>=b.minY&&p.y<=b.maxY){
     options.push({p:{...p,roadId:o.id},label:o.name+' · '+xyz(p)})
     if(options.length===256)break scan

@@ -1,19 +1,22 @@
 import {$,escapeHtml as esc} from '../api'
 import {bounds,touches,type Bounds,type Item} from '../model'
 import type {StylePreset,StylePreview,StyleRequest} from '../styles/types'
+import {GRADES} from '../../engine/road-types.ts'
+import {preset} from '../../engine/graded.ts'
 import {icon} from '../ui'
 import type {Viewport} from '../viewport'
 import {difference,kindIcon,materialWarnings,reference,styleKind} from './palette'
 
 const pageSize=32
 const statusRank={error:0,warning:1,info:2}
-const title=(o:Item)=>o.name+' · '+styleKind(o)+(o.hidden?' · 隐藏':o.locked?' · 锁定':'')
+const title=(o:Item)=>o.name+' · '+styleKind(o)+(o.kind==='road'?' '+(o.network?.grade??'未分级'):'')+(o.hidden?' · 隐藏':o.locked?' · 锁定':'')
 
 export function styleScope(vp:Viewport,selection:Bounds|undefined,id:string,changed:()=>void){
  const items=vp.project.objects,byId=new Map(items.map(o=>[o.id,o]))
  let multi=!!selection,high=false,target=byId.get(id),offset=0
  const excluded=new Set<string>()
- let inArea:Item[]|undefined
+ let inArea:Item[]|undefined,grade:StyleRequest['grade']
+ const hasGrades=items.some(o=>o.kind==='road'&&o.network)
  function area(){
   if(!selection)throw Error('请先在地图中框选范围')
   return high?{...selection,minY:vp.world?.minY??-64,maxY:vp.world?.maxY??319}:selection
@@ -21,7 +24,8 @@ export function styleScope(vp:Viewport,selection:Bounds|undefined,id:string,chan
  function subjects():Item[]{
   if(!multi)return target?[target]:[]
   const b=area()
-  return inArea??=vp.index.query(b).filter(o=>touches(bounds(o),b))
+  return inArea??=vp.index.query(b).filter(o=>touches(bounds(o),b)&&
+   (!grade||o.kind==='road'&&(o.network?.grade??'old')===grade))
  }
  function row(o:Item,skip:string|undefined,after:Item|undefined,opened:boolean,failure:string){
   const out=excluded.has(o.id)
@@ -85,6 +89,11 @@ export function styleScope(vp:Viewport,selection:Bounds|undefined,id:string,chan
     </div>
     <div id="styleRegion">
      <div id="styleRange"></div>
+     <select id="styleGrade" aria-label="仅套用到指定等级的道路" ${hasGrades?'':'hidden'}>
+      <option value="">全部适用对象</option>
+      ${GRADES.map(g=>'<option value="'+g+'">'+g+' · '+preset(g).name+'</option>').join('')}
+      <option value="old">未分级道路</option>
+     </select>
      <label><input id="styleFullHeight" type="checkbox" ${high?'checked':''}>扩展至世界全高</label>
      <p>只修改完整位于范围内的对象，取消勾选可排除个别对象。</p>
     </div>
@@ -126,6 +135,9 @@ export function styleScope(vp:Viewport,selection:Bounds|undefined,id:string,chan
   }
   $('styleSingle').onclick=()=>{if(multi){multi=false;update()}}
   $('styleArea').onclick=()=>{if(!multi&&selection){multi=true;update()}}
+  const filter=$<HTMLSelectElement>('styleGrade')
+  filter.value=grade??''
+  filter.onchange=()=>{grade=filter.value as StyleRequest['grade']||undefined;update()}
   $('styleFullHeight').onchange=e=>{high=(e.target as HTMLInputElement).checked;update()}
   $('styleRestore').onclick=()=>{excluded.clear();changed()}
   select.onchange=()=>{target=byId.get(select.value);update()}
@@ -145,7 +157,7 @@ export function styleScope(vp:Viewport,selection:Bounds|undefined,id:string,chan
   get source(){return !multi&&target&&(target.kind==='road'||target.kind==='building')?target:undefined},
   request(preset:StylePreset):StyleRequest{
    if(!multi&&!target)throw Error('请选择要套用风格的对象')
-   return {ref:reference(preset),target:multi?{area:area()}:{id:target!.id},excludeIds:[...excluded]}
+   return {ref:reference(preset),target:multi?{area:area()}:{id:target!.id},...(multi&&grade?{grade}:{}),excludeIds:[...excluded]}
   }
  }
 }

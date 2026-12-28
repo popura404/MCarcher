@@ -14,7 +14,10 @@ import {showNature} from './terrain-ui/panel'
 import {natureRequest,toolNames,type NatureRequest} from './terrain/plan'
 import {describeTerrain} from './terrain/report'
 import {biomeIndex} from './registry'
-import {inspectInWorker} from './planning/client'
+import {showNetwork} from './transport-ui/panel'
+import {request as networkRequest,type NetworkSpec} from './transport/request'
+import {networkReport} from './transport/report'
+import {inspectInWorker,networkInWorker} from './planning/client'
 import {showPlanning} from './planning/panel'
 import {interpretDistrict} from './urban/intent'
 import {districtSpec} from './urban/spec'
@@ -30,7 +33,7 @@ interface State {p:Project;selected:string;version:number;area?:Bounds;busy:bool
 type TicketReport=Report&{districtAudit?:Awaited<ReturnType<typeof entryReview>>}
 type Ticket={proposalId:string,title:string,revision:string,status:'pending'|'accepted'|'partial'|'declined'|'stale',
  text:string,acceptedIds?:string[],candidate?:ReturnType<typeof proposal>}&(
- {type:'terrain',spec:NatureRequest,summary:string}|{type:'design',report:TicketReport}|{type:'district',spec:DistrictSpec,summary:string})
+ {type:'network',spec:NetworkSpec,summary:string}|{type:'terrain',spec:NatureRequest,summary:string}|{type:'design',report:TicketReport}|{type:'district',spec:DistrictSpec,summary:string})
 const contained=(a:Bounds,b:Bounds)=>a.minX>=b.minX&&a.maxX<=b.maxX&&a.minZ>=b.minZ&&a.maxZ<=b.maxZ&&a.minY>=b.minY&&a.maxY<=b.maxY
 const formats={command:'Codex · PowerShell',config:'Codex · TOML',json:'其他客户端 · JSON'}
 type Settings=Record<keyof typeof formats,string>
@@ -91,7 +94,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
  async function handle(name:string,a:Args,sid:string,signal:AbortSignal){
   const {p,area,selected,busy}=state(),v=camera(),rev=revision()
   const inspecting=isPreviewing()
-  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','inspect_district','validate_design','submit_design','interpret_district','submit_district','submit_terrain','inspect_terrain'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
+  if(inspecting&&['read_map','capture_view','read_surface','read_blocks','inspect_building','inspect_district','validate_design','submit_design','interpret_district','submit_district','submit_terrain','inspect_terrain','inspect_network','submit_network'].includes(name))throw Error('正在查看未应用的提案。请先返回复核，再读取工程')
   const checkCurrent=()=>{signal.throwIfAborted();if(sid!==session||rev!==revision())throw Error(stale)}
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
@@ -138,6 +141,28 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    const docs=await availableSkills()
    checkCurrent()
    return skillInfo(name,a,docs,isPreset,shareHint)
+  }
+  if(name==='inspect_network'||name==='submit_network'){
+   if(a.revision!==rev||sid!==session||p!==vp.project)throw Error(stale)
+   if(busy||submitting||vp.original||p.world&&!world)throw Error('请先返回可编辑的工程并检查存档连接')
+   const box=name==='submit_network'?a.spec.area:a.area??area
+   if(!box||area&&!contained(box,area))throw Error('路网范围超出编辑器当前选区或未提供范围')
+   if(name==='inspect_network'){
+    const result=await networkInWorker(vp,{area:box,routes:a.routes},{signal})
+    checkCurrent()
+    return networkReport(p,result,a)
+   }
+   const spec=networkRequest(a.spec),title=cleanName(a.title.trim())
+   if(!title||!(spec.roads?.length||spec.remove?.length||spec.auto))throw Error('请提供路网提案名称和道路修改')
+   const text=JSON.stringify(spec)
+   if(text.length>1024*1024)throw Error('路网提案过大，请按片区分段提交')
+   const waiting=current(),prev=waiting.find(t=>t.type==='network'&&t.text===text)
+   if(prev)return receipt(prev)
+   if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
+   const summary='多级道路 · '+(spec.auto?'自动布线 · ':'')+(spec.roads?.length??0)+' 条设计 · 移除 '+(spec.remove?.length??0)+' 条'
+   const ticket:Ticket={type:'network',proposalId:crypto.randomUUID(),revision:rev,status:'pending',title,text,spec,summary}
+   checkCurrent();queueTicket(ticket)
+   return receipt(ticket)
   }
   if(name==='inspect_terrain'||name==='submit_terrain'){
    if(a.revision!==rev||sid!==session||p!==vp.project)throw Error(stale)
@@ -267,6 +292,16 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
  function review(ticket:Ticket){
   if(!current().includes(ticket))throw Error(stale)
   const {p,area}=state()
+  if(ticket.type==='network'){
+   const live=()=>current().includes(ticket)&&state().p===p&&!state().busy
+   showNetwork(vp,area,center(ticket.spec.area),live,(next,id)=>{
+    if(!live())throw Error(stale)
+    const acceptedIds=changedItems(p.objects,next.objects).map(o=>o.id)
+    submit(next,id,'MCP 多级道路 · '+ticket.title)
+    ticket.status='accepted';ticket.acceptedIds=acceptedIds;indicator()
+   },{request:ticket.spec,summary:ticket.title,reviewOnly:true})
+   return
+  }
   if(ticket.type==='terrain'){
    const live=()=>current().includes(ticket)&&state().p===p&&!state().busy
    showNature(vp,area,center(ticket.spec.area),live,(next,item)=>{

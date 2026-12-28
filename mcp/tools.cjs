@@ -1,5 +1,6 @@
 'use strict'
 const terrain=require('./terrain-schema.cjs')
+const network=require('./network-schema.cjs')
 const district=require('./district-schema.cjs')
 const int=(minimum,maximum)=>({type:'integer',minimum,maximum})
 const str=maxLength=>({type:'string',minLength:1,maxLength})
@@ -46,7 +47,7 @@ const tools=[
   revision,action:one('create','extract','copy','rename','update','delete'),draft:styleDraft,ref,objectId:id,name:str(80)
  },['revision','action'],true),
  tool('preview_style','Review appearance changes in a private draft. Choose exactly one target: id or inclusive area. Exclude individual object IDs. Returns previewId, affected IDs, and up to 128 details per list.',{
-  revision,ref,target:obj({id,area}),excludeIds:{...array(id,4096),minItems:0}
+  revision,ref,target:obj({id,area}),grade:{type:'string',enum:['L1','L2','L3','L4','L5','L6','L7','old']},excludeIds:{...array(id,4096),minItems:0}
  },['revision','ref','target']),
  tool('apply_style','Apply one reviewed style with explicit confirmation. Preserves geometry and linked fixtures. No file writes.',{
   revision,previewId:str(64),confirm:{...bool,enum:[true]}
@@ -75,6 +76,10 @@ const tools=[
  tool('list_objects','Page visible objects by kind or name. IDs are stable across saves.',{query,offset,limit,kind:one('road','building','prefab','terrain')}),
  tool('read_object','Read editable properties. Pages road points, prefab palettes or floor overrides.',{id,offset,limit:int(1,512)},['id']),
  tool('inspect_building','Audit a building. Supply zero-based level for ASCII plan, doors, stairs and furniture.',{id,level:int(0,47)},['id']),
+ tool('inspect_network','Inspect graded roads in area or a networkId. Page connections, directed edges, spans, sections, crossings, turns, profiles or a checked path by routeId. Route coordinates refer to supporting surface blocks.',{revision,...network.inspect,networkId:id},['revision']),
+ tool('preview_network','Review a road network. Set spec.area and supply roads, remove or auto. New roads need an id, grade and controls. Use replace=true on an existing id to regrade it. Inspect issues and affected entrances before applying.',{revision,spec:network.spec},['revision','spec']),
+ tool('apply_network','Recheck and commit one reviewed network as an undoable draft edit. Does not write files.',{revision,networkId:id,confirm:{...bool,enum:[true]}},['revision','networkId','confirm'],true),
+ tool('cancel_network','Discard one private road network review.',{revision,networkId:id},['revision','networkId'],true),
  tool('inspect_terrain','Read a paged map, column at {x,z}, section from start to end, extract a recipe with options, or list biomes. Supply area or a ready terrainId.',{revision,...terrain.inspect,terrainId:id},['revision']),
  tool('preview_terrain','Read and preview new terrain or recompute replaceId privately. PNG and recipe paths are workspace-relative. independent is for a detached snapshot/surface. No writes.',{revision,...terrain.parameters,...terrain.files},['revision','area','spec']),
  tool('apply_terrain','Recheck linked chunks and apply the reviewed layer as one undoable draft change. No file writes.',{revision,terrainId:id,confirm:{...bool,enum:[true]}},['revision','terrainId','confirm'],true),

@@ -57,6 +57,50 @@ const road={type:'road.add',name:'滨河大道',points:[[-16,64,0],[24,64,0]],wi
 const shop={type:'building.add',style:'shop',x:1,y:64,z:-20,width:13,depth:13,floors:2}
 const settings={timeout:45000}
 
+test('MCP 路网试算可分页、取消、确认、撤销和重做，首升 v4 保留原文件',settings,async t=>{
+ const root=await sandbox(t),{call,raw}=await connect(t,root)
+ const start=await call('studio_status')
+ const {revision}=await call('save_project',{revision:start.revision,path:'original.mcs'})
+ const original=await fs.readFile(path.join(root,'original.mcs'))
+ const area={minX:-80,minY:48,minZ:-64,maxX:79,maxY:104,maxZ:63}
+ const from={x:-58,y:64,z:0},to={x:58,y:64,z:0}
+ const spec={area,auto:{connections:[from,to],grades:{L4:{}},seed:1997}}
+ const candidate=await call('preview_network',{revision,spec})
+ assert.equal(candidate.revision,revision)
+ assert.ok(candidate.ready)
+ const ref={networkId:candidate.networkId,revision}
+ const page=await call('inspect_network',{...ref,topic:'path',routeId:'external',limit:4})
+ assert.equal(page.data.length,4)
+ assert.equal(page.total,117)
+ assert.deepEqual(page.data[0],from)
+ assert.ok(page.hasMore)
+ assert.ok((await raw('apply_network',ref)).isError)
+ await call('cancel_network',ref)
+ await assert.rejects(call('inspect_network',ref),/失效|取消/)
+ assert.equal((await call('studio_status')).revision,revision)
+ const next=await call('preview_network',{revision,spec})
+ const done=await call('apply_network',{revision,networkId:next.networkId,confirm:true})
+ assert.equal(done.ids.length,1)
+ assert.equal((await call('studio_status')).undo,start.undo+1)
+ const read={revision:done.revision,area,roadId:done.ids[0]}
+ assert.equal((await call('inspect_network',{...read,topic:'ports'})).total,2)
+ assert.equal((await call('inspect_network',{...read,topic:'section'})).total,3)
+ assert.equal((await call('inspect_network',{...read,layer:2})).total,0)
+ assert.ok((await raw('inspect_network',{...read,topic:'unknown'})).isError)
+ const back=await call('manage_design',{revision:done.revision,action:'undo'})
+ assert.equal((await call('inspect_network',{revision:back.revision,area})).total,0)
+ const redo=await call('manage_design',{revision:back.revision,action:'redo'})
+ await assert.rejects(call('save_project',{revision:redo.revision}),/新文件/)
+ await call('save_project',{revision:redo.revision,path:'network.mcs'})
+ assert.deepEqual(await fs.readFile(path.join(root,'original.mcs')),original)
+ const fresh=await connect(t,root,'--project','network.mcs')
+ const again=await fresh.call('studio_status')
+ assert.equal(again.format,'mc-map-studio-4')
+ const reopened=await fresh.call('inspect_network',{revision:again.revision,area,grade:'L4'})
+ assert.equal(reopened.data[0].id,done.ids[0])
+ assert.equal(reopened.nodes,2)
+})
+
 test('standalone style tools keep preset and object changes separate, with explicit consent over stdio',settings,async t=>{
  const root=await sandbox(t),{call,rpc}=await connect(t,root)
  const {tools}=await rpc('tools/list')
@@ -169,7 +213,7 @@ test('河岸规划经真实 stdio 先澄清再预览，锁定仓库后东侧疏�
  const {call,rpc,before,unchanged}=await riverSession(t)
  const {revision}=before
  const {tools}=await rpc('tools/list')
- assert.equal(tools.length,38)
+ assert.equal(tools.length,42)
  for(const name of ['interpret_district','replan_district'])
   assert.equal(tools.find(o=>o.name===name).annotations.readOnlyHint,true)
  const prompt=riverPrompt,base={area:riverArea}

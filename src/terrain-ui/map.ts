@@ -23,7 +23,7 @@ const hex=(n:number)=>'#'+(n>>>0).toString(16).padStart(6,'0')
 const yText=(v:number)=>v===MISSING?'无':v
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))
 
-function tile(r:TerrainRaster,mode:Mode,before?:TerrainRaster){
+export function tile(r:TerrainRaster,mode:Mode,before?:TerrainRaster){
  const {width:w,depth:h,heights:v}=r
  const el=document.createElement('canvas')
  el.width=w;el.height=h
