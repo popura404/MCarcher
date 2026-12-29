@@ -96,7 +96,9 @@ test('flat generation settings, palette properties and all four heightmaps survi
   assert.equal(output.chunks,3);
   assert.equal(output.regions,3);
   assert.ok(output.bytes<64*1024);
-  const level=readTree(zlib.gunzipSync(await fs.readFile(path.join(output.path,'level.dat')))).Data;
+  const compressed=await fs.readFile(path.join(output.path,'level.dat'));
+  assert.equal(compressed[9],10,'level.dat uses the same gzip OS field on every host');
+  const level=readTree(zlib.gunzipSync(compressed)).Data;
   assert.equal(level.DataVersion,3465);
   assert.equal(level.GameType,1);
   assert.equal(level.GameRules.spawnRadius,'0');

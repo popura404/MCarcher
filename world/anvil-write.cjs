@@ -46,7 +46,7 @@ function levelData({name,spawn,layers,now}) {
       type:string('minecraft:noise'),settings:string('minecraft:'+preset),biome_source:obj(source)
     })});
   }
-  return zlib.gzipSync(root({Data:obj({
+  const compressed=zlib.gzipSync(root({Data:obj({
     LevelName:string(name),DataVersion:int(VERSION),version:int(19133),
     Version:obj({Name:string('1.20.1'),Id:int(VERSION),Series:string('main'),Snapshot:byte(0)}),
     SpawnX:int(spawn.x),SpawnY:int(spawn.y),SpawnZ:int(spawn.z),initialized:byte(1),
@@ -57,6 +57,10 @@ function levelData({name,spawn,layers,now}) {
     WorldGenSettings:obj({seed:long(68425),generate_features:byte(0),bonus_chest:byte(0),dimensions:obj(dimensions)}),
     DataPacks:obj({Enabled:list(8,[str('vanilla')]),Disabled:list(8,[])})
   })}));
+  // Match the original Windows example archives on every host. Only the
+  // gzip OS field varies here. It is outside the NBT payload and its CRC.
+  compressed[9]=10;
+  return compressed;
 }
 
 // Pack each value wholly within a single 64-bit word. Use the same routine
