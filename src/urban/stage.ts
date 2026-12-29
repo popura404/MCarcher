@@ -12,6 +12,7 @@ import {reviewedItems} from '../city/batches'
 import {estateId,findEstate} from '../estate/spec'
 import {validateEstates} from '../estate/records'
 import {validateStreets} from '../streets/spec'
+import {fillStreets} from '../infill/types'
 import {sourceStamp} from './snapshot'
 import type {DistrictCandidate,DistrictSpec,PlanBatch,PlanIssue,PlanOptions} from './types'
 
@@ -166,7 +167,7 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
    validateEstates(next.estates)
   }
   if(landscapes.length)next.landscapes=[...project.landscapes??[],...landscapes]
-  if(street)next.streets=[...project.streets??[],street]
+  if(street)next.streets=[...project.streets??[],...fillStreets(candidate.fill)]
   if(next.landscapes||next.streets)validateStreets(next,box)
   return next
  }
@@ -198,9 +199,13 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
    return old
   })
   const estates=prior?project.estates!.map(r=>estateId(r)===estateId(prior)?record:r):[...project.estates??[],record]
+  validateEstates(estates)
   const plants=candidate.estate.plants
-  const streets=plants?project.streets!.map(s=>s.spec.roadId===plants.street.spec.roadId?plants.street:s):undefined
-  return {...project,estates,...(streets?{streets}:{}),objects:proposedItems(project,candidate,items)}
+  const patches=plants?[plants.street,...plants.others??[]]:[]
+  const streets=plants?project.streets!.map(s=>patches.find(p=>p.spec.roadId===s.spec.roadId)??s):undefined
+  const next={...project,estates,...(streets?{streets}:{}),objects:proposedItems(project,candidate,items)}
+  if(streets)validateStreets(next,box)
+  return next
  }
  const previous=candidate.spec.revisit?findPlan(project,candidate.spec.revisit):undefined
  const cityPlans=previous?project.cityPlans!.map(r=>r===previous?record!:r):[...project.cityPlans??[],record!]

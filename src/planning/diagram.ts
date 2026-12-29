@@ -1,6 +1,7 @@
 import {escapeHtml as esc} from '../api'
+import {fillStreets} from '../infill/types'
 import {buildingRegions,generate,porchParts} from '../../engine/index.ts'
-import {bounds,center,type Bounds,type Point} from '../model'
+import {bounds,center,type Bounds,type Item,type Point} from '../model'
 import type {DistrictCandidate,DistrictLot,Use} from '../urban/types'
 
 export type Stage='site'|'land'|'banks'|'roads'|'lots'|'buildings'|'finish'
@@ -9,6 +10,10 @@ export const titles:Record<Stage,string>={site:'场地',land:'地貌',banks:'岸
 export const lastStage=(c?:DistrictCandidate)=>c?.city?'finish':'buildings'
 export const frontage={north:'北',east:'东',south:'南',west:'西'}
 export const uses={warehouse:'仓库',residential:'住宅',shop:'商铺'}
+// Display choices belong to this preview only, never to the district spec.
+export const defaultLayers={boundary:true,walls:true,walks:true,gates:true,steps:true,landings:false,
+ routes:true,conflicts:true,canopies:true,shrubs:true,facilities:true}
+export type DiagramLayers=typeof defaultLayers
 export const lotLabel=(index:number)=>'地块 '+String(index+1).padStart(2,'0')
 export const fillNames={frontage:'沿街楼',estate:'住宅小区',park:'口袋公园',parking:'停车场',activity:'活动场',vacant:'留白'}
 const fillColors={frontage:'#edb576',estate:'#66bdb5',park:'#8ecb78',parking:'#8aabda',activity:'#cfa6ef',vacant:'#97a4b7'}
@@ -58,34 +63,56 @@ function route(c:DistrictCandidate,id:string,k:number){
   line+' stroke="#152333" stroke-width="6"/>'+line+' stroke="#ffe18b" stroke-width="3"/>'+
   [entry,target].map(p=>p?'<circle '+point(p)+' r="'+4/k+'" fill="#ffe18b" stroke="#152333" stroke-width="1.5" vector-effect="non-scaling-stroke"/>':'').join('')+'</g>'
 }
-// Render the reviewed columns. A wall's bounding box would close the gate.
-function estateLayer(c:DistrictCandidate,k:number,selected:string){
+// A path's bounding box can hide a whole courtyard, including in a failed revisit.
+export function groundColumns(o:Extract<Item,{kind:'prefab'}>){
+ let d=''
+ generate([o],(x,y,z)=>{if(y===o.y)d+='M'+x+' '+z+'h1v1h-1Z'})
+ return d
+}
+export function entranceLayer(o:Extract<Item,{kind:'building'}>,layers:DiagramLayers){
+ let out=''
+ for(const part of porchParts(o)){
+  if(part.kind==='landing'){
+   if(layers.landings)out+='<rect data-landing="" '+boxSize(part)+' fill="#5bceff" fill-opacity=".45" stroke="#a3eaff" '+
+    'stroke-dasharray="3 2" stroke-width="1.5" vector-effect="non-scaling-stroke"><title>梯脚预留 · '+esc(part.key)+'</title></rect>'
+  }else if(layers.steps)out+='<rect data-step-part="'+part.kind+'" '+boxSize(part)+' fill="'+
+   (part.kind==='stair'?'#dea961':'#eedbc7')+'" stroke="#635742" stroke-width=".14"/>'
+ }
+ return out
+}
+function estateLayer(c:DistrictCandidate,k:number,selected:string,layers:DiagramLayers){
  if(!c.estate)return ''
  const {record}=c.estate,paths=new Set(record.pathIds),walls=new Set(record.wallIds),colors=['#74ceb1','#8ebdeb','#e2b775','#cfa7df']
+ const gates=c.estate.evidence.gates,gate=gates.find((_,i)=>selected==='@gate-'+i)
  const b=record.spec.estate.boundary
- let out='<rect '+boxSize({...b,minY:0,maxY:0})+' fill="#284e45" opacity=".75"/>'
+ let out=layers.boundary?'<rect data-boundary="" '+boxSize({...b,minY:0,maxY:0})+' fill="#284e45" opacity=".75"/>':''
  for(const o of c.items)if(o.kind==='prefab'){
-  let d=''
-  generate([o],(x,y,z)=>{if(y===o.y)d+='M'+x+' '+z+'h1v1h-1Z'})
-  out+='<path fill="'+(paths.has(o.id)?'#aabbb8':walls.has(o.id)?'#d38e71':'#67bb7c')+'" d="'+d+'"/>'
+  const path=paths.has(o.id),wall=walls.has(o.id)
+  if(path&&!layers.walks||wall&&!layers.walls)continue
+  out+='<path '+(path?'data-walk="" ':wall?'data-wall="" ':'')+'fill="'+(path?'#aabbb8':wall?'#d38e71':'#67bb7c')+'" d="'+groundColumns(o)+'"/>'
  }
  for(const [i,o] of c.items.entries())if(o.kind==='building'){
   const group=record.groups.findIndex(list=>list.includes(o.id))
   const body=buildingRegions(o)[0],p=center(body)
   const label='第 '+(group+1)+' 组 · '+(i+1)+' 号楼'
   out+='<g data-lot="'+esc(o.id)+'"><title>'+label+'</title><rect '+boxSize(body)+' fill="'+colors[group]+
-   '" stroke="'+(o.id===selected?'#fff':'#162e2c')+'" stroke-width="'+(o.id===selected?3:1)+'" vector-effect="non-scaling-stroke"/>'
-  for(const part of porchParts(o))if(part.kind!=='landing')out+='<rect '+boxSize(part)+' fill="'+(part.kind==='stair'?'#dea961':'#eedbc7')+'" stroke="#635742" stroke-width=".14"/>'
+   '" stroke="'+(o.id===selected||gate?.buildingIds.includes(o.id)?'#fff':'#162e2c')+'" stroke-width="'+(o.id===selected||gate?.buildingIds.includes(o.id)?3:1)+'" vector-effect="non-scaling-stroke"/>'
+  out+=entranceLayer(o,layers)
   if(o.width*k>=20)out+='<text x="'+(p.x+.5)+'" y="'+(p.z+.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#122b29" font-size="'+12/k+'">'+(i+1)+'</text>'
   out+='</g>'
  }
- return out+'<g pointer-events="none">'+c.access.buildings.filter(r=>!selected||r.id===selected).map(r=>route(c,r.id,k)).join('')+'</g>'
+ if(layers.routes)out+='<g pointer-events="none">'+c.access.buildings.filter(r=>!selected||r.id===selected||gate?.buildingIds.includes(r.id))
+  .map(r=>route(c,r.id,k)).join('')+'</g>'
+ if(!layers.gates)return out
+ return out+gates.map((g,i)=>'<g data-gate="@gate-'+i+'" cursor="pointer"><title>'+esc(g.gateKey)+' · '+g.buildingIds.length+' 栋</title>'+
+  '<circle '+point(g.gateInsideFoot)+' r="'+Math.max(1.2,8/k)+'" stroke="'+(g===gate?'white':'#182837')+'" stroke-width="2" vector-effect="non-scaling-stroke" fill="'+
+  (g.status==='pass'?'#ffe18b':g.status==='fail'?'#ff856b':'#c1b5eb')+'"/></g>').join('')
 }
 function fillLayer(c:DistrictCandidate,stage:Stage,k:number,selected:string){
  const objects=new Map(c.items.map(o=>[o.id,o]))
  const paths=new Set(c.fill!.estates.flatMap(r=>r.pathIds))
  const trees=new Set(c.fill!.landscapes.flatMap(r=>r.links.filter(l=>l.key.startsWith('tree-')).map(l=>l.id)))
- const yard=new Map(c.fill!.street?.links.map(l=>[l.id,l.key]))
+ const yard=new Map(fillStreets(c.fill!).flatMap(s=>s.links.map(l=>[l.id,l.key] as const)))
  return c.fill!.parcels.map(({bounds:b,kind,ids,reason},i)=>{
   const p=center(b),key='parcel-'+i,color=fillColors[kind],chosen=key===selected
   const name=fillNames[kind],empty=kind==='vacant',full=stage==='buildings'&&!empty
@@ -102,8 +129,7 @@ function fillLayer(c:DistrictCandidate,stage:Stage,k:number,selected:string){
     }else if(yard.has(o.id)){
      shapes+='<circle '+point(center(bounds(o)))+' r=".95" fill="'+(yard.get(o.id)!.startsWith('bush-')?'#aed674':'#ffd18b')+'"/>'
     }else{
-     let d=''
-     generate([o],(x,y,z)=>{if(y===o.y)d+='M'+x+' '+z+'h1v1h-1Z'})
+     const d=groundColumns(o)
      shapes+='<path d="'+d+'" fill="'+(paths.has(id)?'#d0d4be':kind==='estate'?'#c99473':color)+'" opacity=".72"/>'
     }
    }
@@ -118,7 +144,7 @@ function fillLayer(c:DistrictCandidate,stage:Stage,k:number,selected:string){
 
 /** The diagram keeps candidate-local keys. Use the ID table to locate the
  * exact reviewed footprint, including rotation, for the last stage. */
-export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',showLots=true){
+export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',showLots=true,layers=defaultLayers){
  if(c.fill)return fillLayer(c,stage,k,selected)
  const planting=c.street??c.landscape
  if(planting){
@@ -131,18 +157,20 @@ export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',sh
    const radius=tree?Math.max(1.5,Math.min(5,(b.maxX-b.minX+b.maxZ-b.minZ)/4)):.95
    const title=esc(item.name)+(item.locked?' · 已锁定':'')+' · '+p.x+', '+p.z
    if(key.startsWith('path-')&&item.kind==='prefab'){
-    let d=''
-    generate([item],(x,y,z)=>{if(y===item.y)d+='M'+x+' '+z+'h1v1h-1Z'})
+    const d=groundColumns(item)
     return '<path data-lot="'+esc(id)+'" fill="'+(selected===id?'#fff':key.startsWith('path-park-')?'#d6c7a9':'#417459')+
      '" d="'+d+'"><title>'+title+'</title></path>'
    }
-   return '<g data-lot="'+esc(id)+'"><title>'+title+'</title><circle '+point(p)+' r="'+radius+
+   if(bush?!layers.shrubs:!tree&&!layers.facilities)return ''
+   const mark='<circle '+(tree?'data-canopy="" ':bush?'data-shrub="" ':'data-facility="" ')+point(p)+' r="'+radius+
     '" fill="'+color+'" fill-opacity=".83" stroke="'+(selected===id?'white':'#112f2b')+'" stroke-width="'+
-    (selected===id?2.5:1)+'" vector-effect="non-scaling-stroke"/>'+
-    (tree?'<circle '+point(p)+' r=".65" fill="#245941"/>':'')+'</g>'
+    (selected===id?2.5:1)+'" vector-effect="non-scaling-stroke"/>'
+   return '<g data-lot="'+esc(id)+'"><title>'+title+'</title>'+(tree&&!layers.canopies?'':mark)+
+    (tree?'<circle '+point(p)+' r=".65" fill="#245941"'+(layers.canopies?'':' stroke="'+(selected===id?'white':'#66bf82')+
+     '" vector-effect="non-scaling-stroke"')+'/>':'')+'</g>'
   }).join('')
  }
- if(c.spec.estate)return estateLayer(c,k,selected)
+ if(c.spec.estate)return estateLayer(c,k,selected,layers)
  if(stages.indexOf(stage)<4)return ''
  const objects=new Map(c.items.map(o=>[o.id,o]))
  return c.lots.map((l,i)=>{

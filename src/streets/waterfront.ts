@@ -9,6 +9,7 @@ import {natureBlock,tiles,tileBlock} from '../terrain/store'
 import {raster} from '../terrain/tool-geometry'
 import {variation} from '../urban/lot-appearance'
 import {landscapeItem} from './plant'
+import {canopyBudget} from './canopy'
 import {facing} from './slots'
 import {slotKey} from './spec'
 import type {LandscapeSpec,PlantResult} from './types'
@@ -110,7 +111,8 @@ function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item
    }
   }else if(o.kind==='building'){
    if(!o.hidden)structures.push(o)
-   reserve({...b,minX:b.minX-1,maxX:b.maxX+1,minZ:b.minZ-1,maxZ:b.maxZ+1})
+   const gap=s.avoidWindows===undefined?1:s.avoidWindows?3:0
+   reserve({...b,minX:b.minX-gap,maxX:b.maxX+gap,minZ:b.minZ-gap,maxZ:b.maxZ+gap})
    const n=entranceReach(o)+4
    for(const e of buildingEntries(o))for(const {x,z,dx,dz} of e.lanes)
     reserve({...clip,minX:x+Math.min(dx,0)*n-1,maxX:x+Math.max(dx,0)*n+1,
@@ -200,14 +202,14 @@ function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item
   }
   return heights[i]=y
  }
- return {index,edge,soil,charge,roots,root,cell,used}
+ return {index,edge,soil,charge,roots,root,cell,used,dist}
 }
 
-type Spot={x:number,z:number,turn:number,seed:number,key:string,kind:'tree'|'bush'|'seat'}
+type Spot={x:number,z:number,turn:number,seed:number,key:string,kind:'tree'|'bush'|'seat'|'railing'}
 export function plantWaterfront(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item>,signal?:AbortSignal):PlantResult{
  signal?.throwIfAborted()
  if(project.world||s.kind!=='waterfront')throw Error('滨水绿化仅适用于未关联存档的水体图层')
- const {index,edge,soil,charge,roots,root,cell,used}=survey(project,s,area,keep,signal)
+ const {index,edge,soil,charge,roots,root,cell,used,dist}=survey(project,s,area,keep,signal)
  const {spacing,seed}=s,spots:Spot[]=[],preserved=new Set([...keep.keys()].map(slotKey))
  const prefix=Math.floor(variation(1997,'waterfront-1/'+s.key+'/'+s.targetId)*4294967296).toString(36)
  // Sample the dry contour on its locally dominant tangent. Use absolute
@@ -228,6 +230,11 @@ export function plantWaterfront(project:Project,s:LandscapeSpec,area:Bounds,keep
    if(turn<0)continue
    if(!hit(area,x,z)&&!(turn%2?x>=area.minX&&x<=area.maxX:z>=area.minZ&&z<=area.maxZ))continue
    const along=turn%2?z:x
+   if(s.railing&&!tree&&along%5===0){
+    const key='railing-'+prefix+'-'+x+'-'+z
+    if(spots.length>=8192)throw Error('滨水布点过多，请缩小选区')
+    if(!preserved.has(key))spots.push({x,z,turn,kind:'railing',key,seed})
+   }
    if((along-(tree?0:Math.floor(spacing/2)))%spacing!==0)continue
    const token=prefix+'-'+x+'-'+z
    const seat=!tree&&s.furniture&&variation(seed,'rest/'+token)<.32
@@ -239,8 +246,12 @@ export function plantWaterfront(project:Project,s:LandscapeSpec,area:Bounds,keep
   }
  }
  const result:PlantResult={items:[],target:0,trees:0,shrubs:0,furniture:0,skipped:[]}
+ const budget=canopyBudget(result,area,s.coveragePercent,keep,(x,z)=>{
+  const d=edge[index(x,z)]
+  return d>=0&&d<=10
+ },signal)
  const cap=Math.min(256,512-keep.size)
- const priority={tree:0,seat:1,bush:2}
+ const priority={railing:-1,tree:0,seat:1,bush:2}
  spots.sort((a,b)=>priority[a.kind]-priority[b.kind]||a.seed-b.seed)
  for(const p of spots){
   signal?.throwIfAborted()
@@ -249,35 +260,42 @@ export function plantWaterfront(project:Project,s:LandscapeSpec,area:Bounds,keep
   let reason='本轮物件数达到上限'
   function place(){
    if(result.items.length>=cap)return
-   for(const level of kind==='tree'?[0,1,2]:kind==='seat'?[0]:[2])for(const offset of [0,-1,1,-2,2]){
+   for(const level of kind==='tree'?[0,1,2]:kind==='bush'?[2]:[0])for(const offset of [0,-1,1,-2,2]){
     const x=p.x+dz*offset,z=p.z-dx*offset,floor=soil(x,z)
     if(floor===undefined||edge[index(x,z)]<1){reason='避让岸带、保护区或已有物件';continue}
     const y=floor
     if(kind==='tree'&&level<2&&roots[index(x,z)]){reason='株距不足';continue}
-    const item=landscapeItem(s,key,kind==='seat'?'seat':'tree',p.seed,turn*90,level,x,y,z,true)
+    const item=landscapeItem(s,key,kind==='bush'?'tree':kind,p.seed,turn*90,level,x,y,z,true)
     const b=bounds(item)
     if(!hit(area,b.minX,b.minZ)||!hit(area,b.maxX,b.maxZ)||b.minY<area.minY||b.maxY>Math.min(319,area.maxY)){
      reason='选区或高度不足';continue
     }
     const cells:number[]=[]
     let conflict=false
-    function check(a:number,h:number,c:number){
+    function check(a:number,h:number,c:number,landing=false){
      charge(1)
      if(h>319){conflict=true;return}
      const ground=soil(a,c),k=cell(a,h,c)
-     if(ground===undefined||ground>=h||h===y+1&&ground!==y||edge[index(a,c)]<0||used.has(k))conflict=true
+     const i=index(a,c),shade=s.allowCanopyOverWalk&&kind==='tree'&&h>=y+5&&dist[i]>=s.setback
+     if(ground===undefined||ground>=h||(h===y+1||landing)&&ground!==y||
+      !landing&&!shade&&edge[i]<(kind==='railing'?1:0)||used.has(k))conflict=true
      cells.push(k)
     }
-    generate([item],check)
+    generate([item],(a,h,c)=>check(a,h,c))
+    if(kind==='railing')for(let j=-2;j<=2;j++)for(let d=1;d<=s.clearWidth;d++){
+     const a=x+j*dz+d*dx,c=z-j*dx+d*dz
+     check(a,y+1,c,true);check(a,y+2,c,true)
+    }
     if(kind==='seat')for(let j=-2;j<=2;j++){
      const a=x+j*dz,c=z-j*dx
      for(const h of [1,2])check(a+dx,y+h,c+dz)
      for(const h of [2,3]){check(a,y+h,c);check(a-dx,y+h,c-dz)}
     }
     if(conflict){reason='保留步道、岸线、支撑和树冠净空';continue}
+    if(kind==='tree'&&level!==2&&budget&&!budget(item)){reason='滨水带树冠覆盖率达到设定值';continue}
     cells.forEach(k=>used.add(k))
     result.items.push(item)
-    if(kind==='seat')result.furniture++
+    if(kind==='seat'||kind==='railing')result.furniture++
     else if(level===2)result.shrubs++
     else{result.trees++;root(x,z)}
     return level

@@ -3,9 +3,10 @@ import type {DistrictSpec} from '../urban/types'
 import type {Facade} from '../../engine/model.ts'
 
 export type EstateEra='factory'|'nineties'|'garden'|'tower'|'renewal'
-export type WallStyle='brick'|'rail'|'hedge'
+export type WallStyle='brick'|'rail'|'hedge'|'openHedge'
 export type WalkSurface='plain'|'brick'|'stone'
 export type EstateEdit={gateOffset:number,gateKey?:string}|{era:EstateEra}|
+ {count?:number,crowding?:number}|{home:number,plinthHeight:number}|
  {wall?:{style:WallStyle},walk?:{surface:WalkSurface}}|{home:number,facade:Facade}
 
 export type RectXZ=Omit<Bounds,'minY'|'maxY'>
@@ -23,6 +24,7 @@ export interface EstateSpec {
  era?:EstateEra
  generator?:{ref:string,version:string,digest:string}
  facades?:{home:number,facade:Facade}[]
+ plinths?:{home:number,plinthHeight:number}[]
  boundary:RectXZ
  layout:'rows'|'staggered'
  crowding:number
@@ -55,11 +57,14 @@ export interface EstateLayout {
 export interface EstateRecord extends Omit<EstateLayout,'items'|'metrics'> {
  algorithm:'estate-1'
  spec:EstateDistrict
+ gateBindings?:{key:string,roadId:string,required:boolean}[]
  ids:Record<string,string>
  groundY:number
  digests:string[]
 }
 export interface EstateReview {
+ removed?:string[]
+ requestedFacades?:string[]
  plants?:import('../streets/gates').GatePlants
  retained:string[]
  record:EstateRecord

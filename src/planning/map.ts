@@ -1,4 +1,5 @@
 import {escapeHtml as esc} from '../api'
+import {buildingRegions} from '../../engine/index.ts'
 import {bounds,center,hit,limit,span,touches,type Bounds,type Item,type Point,type Road} from '../model'
 import type {XZ} from '../city/types'
 import {nearestJoin} from '../network'
@@ -6,7 +7,7 @@ import {cityImage,cityItems,reading} from './city-map'
 import {get,icon} from '../ui'
 import type {Viewport} from '../viewport'
 import type {Connection,DistrictCandidate} from '../urban/types'
-import {boxSize as size,exclusionBox,junctions,lotLayer,stages,terrainMask,type Stage} from './diagram'
+import {boxSize as size,defaultLayers,entranceLayer,exclusionBox,groundColumns,junctions,lotLayer,stages,terrainMask,type Stage} from './diagram'
 
 export const pinName=(i:number)=>String.fromCharCode(65+i)
 export const mapControls=`
@@ -54,6 +55,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
  const layers=()=>({surface:get('surface').value,roads:get('layer.roads').checked,lots:get('layer.lots').checked,
   buildings:get('layer.buildings').checked,trees:get('layer.trees').checked})
  const legend=host.querySelector<HTMLElement>('#cityLayers')!,readingText=host.querySelector<HTMLElement>('#mapReading')!
+ const diagram={...defaultLayers}
  legend.oninput=()=>paint()
  let exclusions:Bounds[]=[],drawing=false,mask=''
  let adjustment:Adjustments|undefined,drawColor=''
@@ -84,8 +86,13 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   const view=layers(),city=candidate?.city,at=stages.indexOf(stage)
   const roads=!city||at>=3&&view.roads
   const lots=city&&(!view.buildings||at===4)?'lots':stage
+  let conflicts=''
+  if(candidate?.spec.estate&&diagram.conflicts)for(const {point:p} of candidate.issues.filter(i=>i.level==='error'&&i.point).slice(0,32))if(p){
+   conflicts+='<circle data-conflict="" pointer-events="none" cx="'+(p.x+.5)+'" cy="'+(p.z+.5)+'" r="'+
+    Math.max(1.5,9/k)+'" fill="#e03624" fill-opacity=".65" stroke="white" stroke-width="2" vector-effect="non-scaling-stroke"/>'
+  }
   proposal.innerHTML=candidate?(roads?candidate.network.roads.map(s=>roadLine(s.road,s.role)).join('')+junctions(candidate,k):'')+
-   (!city||at>=4&&(lots==='lots'?view.lots:view.buildings)?lotLayer(candidate,lots,k,selected,!city||view.lots):''):''
+   (!city||at>=4&&(lots==='lots'?view.lots:view.buildings)?lotLayer(candidate,lots,k,selected,!city||view.lots,diagram):'')+conflicts:''
   drawChanges()
  }
  function drawChanges(){
@@ -107,6 +114,9 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   view()
   let lines='',solids='',zones=''
   const reviewed=candidate?.spec.revisit
+  const saved=reviewed&&candidate?.spec.estate&&!candidate.estate?
+   vp.project.estates?.find(r=>r.groups[0][0]===reviewed):undefined
+  const homes=new Set(saved?.groups.flat())
   const zone=candidate?.spec.landscape
   if(zone?.kind==='park'&&!local.some(o=>o.id===zone.targetId)){
    const road=vp.project.objects.find(o=>o.id===zone.targetId)
@@ -114,7 +124,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   }
   const planting=candidate?.street??candidate?.landscape
   const hidden=candidate&&planting?new Set([...candidate.items.map(o=>o.id),...planting.removed]):
-   reviewed?new Set(candidate?.spec.estate?[...candidate.items.map(o=>o.id),...candidate.estate?.plants?.removed??[]]:
+   reviewed&&!saved?new Set(candidate?.spec.estate?[...candidate.items.map(o=>o.id),...candidate.estate?.plants?.removed??[]]:
    vp.project.cityPlans?.find(r=>r.links[0].id===reviewed)?.links.map(l=>l.id)):undefined
   for(const o of local){
    if(hidden?.has(o.id))continue
@@ -124,9 +134,16 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
     continue
    }
    if(o.kind==='terrain')continue
-   const b=bounds(o)
+   if(saved&&o.kind==='prefab'&&(saved.pathIds.includes(o.id)||saved.wallIds.includes(o.id))){
+    const path=saved.pathIds.includes(o.id)
+    if(path?diagram.walks:diagram.walls)solids+='<path data-saved-strip="" '+(path?'data-walk=""':'data-wall=""')+
+     ' fill="'+(path?'#97aaa8':'#c68d72')+'" d="'+groundColumns(o)+'"/>'
+    continue
+   }
+   const home=o.kind==='building'&&homes.has(o.id)?o:undefined
+   const b=home?buildingRegions(home)[0]:bounds(o)
    solids+='<g fill="#bdccdd"><title>'+esc(o.name)+'</title><rect '+size(b)+' fill="#435269" stroke="#95a9c3" vector-effect="non-scaling-stroke"/>'+
-    ((b.maxX-b.minX)*k>=36?label(b,o.name):'')+'</g>'
+    (home?entranceLayer(home,diagram):'')+((b.maxX-b.minX)*k>=36?label(b,o.name):'')+'</g>'
   }
   const boxes=[...vp.project.zones,...exclusions.map((b,i)=>({...b,id:'block-'+i,name:'禁建 '+(i+1)}))]
   for(const b of boxes)if(touches(b,area)){
@@ -164,8 +181,8 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
  svg.onpointerdown=e=>{
   if(drag||e.button!==0)return
   const target=e.target as Element,pin=target.closest<SVGGElement>('[data-pin]')
-  const key=target.closest<SVGGElement>('[data-road],[data-lot]')?.dataset
-  const object=key?.lot??(key?.role!=='old'?key?.road:undefined)
+  const key=target.closest<SVGGElement>('[data-road],[data-lot],[data-gate]')?.dataset
+  const object=key?.gate??key?.lot??(key?.role!=='old'?key?.road:undefined)
   const node=target.closest<SVGGElement>('[data-handle]')
   drag={handle:node?Number(node.dataset.handle):undefined,id:e.pointerId,i:adjustment?-1:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,start:drawing?worldPoint(e,area.minY):undefined}
   guides.replaceChildren()
@@ -199,10 +216,21 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   else if(object&&Math.hypot(e.clientX-u,e.clientY-v)<=4)actions.pick(object)
  }
  svg.onlostpointercapture=()=>{drag=undefined}
- const observer=new ResizeObserver(fit)
+ const observer=new ResizeObserver(()=>{
+  // Opening the layer bar must not move an inspected point out of view.
+  if(area&&(candidate?.spec.estate||candidate?.street||candidate?.landscape)&&w===svg.clientWidth&&svg.clientHeight&&
+   (k!==min||guides.childElementCount||x!==(area.minX+area.maxX+1)/2||z!==(area.minZ+area.maxZ+1)/2)){
+   h=svg.clientHeight
+   view()
+  }else fit()
+ })
  observer.observe(svg)
  return {
   dispose:()=>observer.disconnect(),
+  layer(key:keyof typeof diagram,visible:boolean){
+   diagram[key]=visible
+   paint()
+  },
   bounds(b:Bounds){
    area=b
    local=vp.index.query(b).filter(o=>!o.hidden)

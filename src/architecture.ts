@@ -2,7 +2,7 @@ import {CROWNS,FACADES,FINISHES,FLOOR_USES,type FloorPlan,type FloorUse,type Fac
 import type {Building} from './model'
 import {canonicalState} from '../engine/states.ts'
 import {buildingPlan,floorLayout} from '../engine/buildings.ts'
-import {entranceDesign,validateEntrance} from '../engine/entrance.ts'
+import {entranceDesign,validateEntrance,type EntranceDesign} from '../engine/entrance.ts'
 
 export const facades:Record<Facade,string>={classic:'原有样式',frame:'明框柱网',ribbon:'水平带窗',masonry:'砖砌拱窗',loggia:'花台外廊'}
 export const crowns:Record<Crown,string>={classic:'原有屋顶',parapet:'天窗围檐',plant:'屋顶机组',garden:'屋顶花园'}
@@ -10,6 +10,28 @@ export const uses:Record<FloorUse,string>={auto:'随建筑类型',lobby:'接待�
 export const finishes:Record<Finish,string>={auto:'默认配色',warm:'暖木',cool:'冷白',industrial:'工业灰'}
 export const defaultTrim='minecraft:gray_concrete'
 export const architectureOptions={facade:FACADES,crown:CROWNS,use:FLOOR_USES,finish:FINISHES}
+/** Inspector edits are immutable. A custom porch takes a snapshot of the
+ * shared dimensions and materials, then remains independent until reset. */
+export function adjustEntrance(d:EntranceDesign,door:string,key:string,value:string|number|boolean){
+ const patch={[key]:key.endsWith('Material')?value:Number(value)}
+ if(key==='enabled')return d
+ if(key==='height')return entranceDesign({...d,base:{...d.base,plinthHeight:value}})
+ if(!door)return entranceDesign({...d,porch:{...d.porch,...patch}})
+ const entries=d.entries?.slice()??[]
+ const i=entries.findIndex(e=>e.key===door)
+ const e={...(entries[i]??{key:door,minWidth:1})}
+ if(key==='required'){
+  if(value)delete e.required
+  else e.required=false
+ }else if(key==='independent'){
+  if(value)e.porch=d.porch
+  else delete e.porch
+ }else if(key==='minWidth')e.minWidth=Number(value)
+ else e.porch={...e.porch??d.porch,...patch}
+ if(e.porch||e.required===false||e.minWidth!==1||e.role)entries[i<0?entries.length:i]=e
+ else if(i>=0)entries.splice(i,1)
+ return entranceDesign({...d,entries:entries.length?entries:undefined})
+}
 export function validateArchitecture(b:Partial<Building>){
  if(b.entranceDesign!==undefined){
   // Stored objects must already have complete defaults. Accept shorthand

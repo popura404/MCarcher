@@ -4,6 +4,7 @@ import {bounds,hit,touches,type Bounds,type Item,type Project} from '../model'
 import {materialResolver} from '../terrain/properties'
 import {variation} from '../urban/lot-appearance'
 import {landscapeItem,slotKey} from './plant'
+import {canopyBudget} from './canopy'
 import type {LandscapeSpec,PlantResult} from './types'
 
 // Use the same half-open station intervals as the graded rasterizer.
@@ -71,6 +72,11 @@ export function plantMedian(project:Project,s:LandscapeSpec,area:Bounds,keep:Map
   }
  }
  function reserveItem(o:Item){
+  if(s.avoidWindows&&o.kind==='building'){
+   const b=bounds(o)
+   reserve({...b,minX:b.minX-3,minZ:b.minZ-3,maxX:b.maxX+3,maxZ:b.maxZ+3})
+   return
+  }
   if(o.kind!=='prefab'){reserve(bounds(o));return}
   if(!touches(clip,bounds(o)))return
   charge(o.template.blocks.length/2)
@@ -184,6 +190,7 @@ export function plantMedian(project:Project,s:LandscapeSpec,area:Bounds,keep:Map
  }
  if(!found)throw Error('选区内没有两侧均有机动车道、同高且有支撑的中央 green 绿带')
  const out:PlantResult={items:[],trees:0,shrubs:0,furniture:0,target:0,skipped:[]}
+ const budgetCanopy=canopyBudget(out,area,s.coveragePercent,keep,(x,z)=>!!green[index(x,z)],signal)
  const cap=Math.min(256,512-keep.size),preserved=new Set([...keep.keys()].map(slotKey))
  for(const [key,spots] of [...slots].sort(([a],[b])=>a<b?-1:a>b?1:0)){
   signal?.throwIfAborted()
@@ -216,6 +223,7 @@ export function plantMedian(project:Project,s:LandscapeSpec,area:Bounds,keep:Map
      footprint.push({i,bit})
     })
     if(blocked){reason='树冠超出绿带或触及障碍';continue}
+    if(level!==2&&budgetCanopy&&!budgetCanopy(o)){reason='绿带树冠覆盖率达到设定值';continue}
     for(const {i,bit} of footprint)occupied[i]|=bit
     markRoot(x,z)
     out.items.push(o)

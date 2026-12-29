@@ -7,6 +7,9 @@ import {estateAxes} from '../estate/perimeter'
 import type {EstateRecord} from '../estate/types'
 import {bounds,hit,touches,type Bounds,type Item,type Project,type Road} from '../model'
 import {compileBoxes} from '../structure'
+import {materialResolver} from '../terrain/properties'
+import {canopyBudget,shapedTree} from './canopy'
+import {facility,roofed} from './facilities'
 import {facing,streetSlots,type Slot} from './slots'
 import {slotKey} from './spec'
 import type {LandscapeSpec,PlantResult,StreetSpec} from './types'
@@ -17,9 +20,11 @@ export {slotKey}
 // actual solid voxels, including any explicit clearance writes by roads.
 const ALL=(1<<17)-1,CLEAR=31,WALK=1<<17,PATH=1<<18,YARD=1<<19,CROSS=1<<20
 const ENTRY=1<<21,WALL=1<<22,BUILDING=1<<23,LAMP=1<<24,ROOT=1<<25,BLOCK=1<<26
+const HEAD=1<<27,OTHER_WALK=1<<28,UNSUPPORTED=1<<29
 function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:AbortSignal){
  const y0=project.ground,pad=18
- const clip={minX:area.minX-pad,maxX:area.maxX+pad,minZ:area.minZ-pad,maxZ:area.maxZ+pad,minY:y0,maxY:y0+16}
+ const clip={minX:area.minX-pad,maxX:area.maxX+pad,minZ:area.minZ-pad,maxZ:area.maxZ+pad,minY:y0-1,maxY:y0+16}
+ const resolve=materialResolver(project.catalog?.blocks)
  const w=clip.maxX-clip.minX+1,d=clip.maxZ-clip.minZ+1
  if(w>1024+2*pad||d>1024+2*pad||(w-2*pad)*(d-2*pad)>393216)throw Error('绿化选区过大，请缩小范围')
  const mask=new Uint32Array(w*d),protectedY=new Uint32Array(w*d)
@@ -37,7 +42,7 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
   for(let j=z;j<=Z;j++)for(let i=index(x,j);i<=index(X,j);i++)grid[i]|=bits
  }
  function protect(b:Bounds){
-  if(touches(b,clip))paint(b.minX,b.minZ,b.maxX,b.maxZ,
+  if(b.maxY>=y0&&touches(b,clip))paint(b.minX,b.minZ,b.maxX,b.maxZ,
    (1<<(Math.min(clip.maxY,b.maxY)-y0+1))-(1<<(Math.max(y0,b.minY)-y0)),protectedY)
  }
  project.zones.forEach(protect)
@@ -51,26 +56,31 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
   r.wallIds.forEach(id=>walls.add(id))
   r.pathIds.forEach(id=>paths.add(id))
   r.spec.noBuild.forEach(protect)
-  const e=r.spec.estate,b=e.boundary,{at:point,outward,reach,thickness}=estateAxes(e)
+  const e=r.spec.estate,b=e.boundary
   // A stale record must not turn a missing wall, path or home into soil.
-  const linked=s.yard&&r.groundY===y0&&e.gates.every(g=>g.targetRoadIds[0]===road.id)&&
+  const linked=s.yard&&r.groundY===y0&&e.gates[0].targetRoadIds[0]===road.id&&
    [...r.wallIds,...r.pathIds].every(id=>visible.get(id)?.kind==='prefab')&&
    r.groups.every(ids=>ids.every(id=>visible.get(id)?.kind==='building'))
   if(linked)yards.push(r)
   paint(b.minX,b.minZ,b.maxX,b.maxZ,linked?YARD:ALL|WALL)
   for(const [i,g] of e.gates.entries()){
+   const {at:point,outward,reach,thickness}=estateAxes(e,g)
    const t=r.targets[i],width=Math.floor(g.width/2)+1
    const a=point(g.offset-width,reach-thickness-3),b=point(g.offset+width,outward(t.x,t.z))
    paint(Math.min(a.x,b.x),Math.min(a.z,b.z),Math.max(a.x,b.x),Math.max(a.z,b.z),ALL|ENTRY)
   }
  }
  const budget=roadBudget(8_000_000)
+ function support(x:number,z:number,state:string){
+  if(!resolve(state).support)mask[index(x,z)]|=UNSUPPORTED
+ }
  for(const o of project.objects){
   signal?.throwIfAborted()
   const b=bounds(o)
   if(!touches(b,clip))continue
   if(o.kind==='building'){
-   for(const q of buildingRegions(o,true))paint(q.minX-1,q.minZ-1,q.maxX+1,q.maxZ+1,ALL|BUILDING)
+   const gap=s.avoidWindows===undefined?1:s.avoidWindows?3:0
+   for(const q of buildingRegions(o,true))paint(q.minX-gap,q.minZ-gap,q.maxX+gap,q.maxZ+gap,ALL|BUILDING)
    for(const e of buildingEntries(o))for(const {x,z,dx,dz} of e.lanes){
     const run=Math.max(entranceReach(o)+3,10)
     paint(x+Math.min(dx,0)*run-1,z+Math.min(dz,0)*run-1,
@@ -82,19 +92,23 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
    budget([o.hidden?{...o,hidden:false}:o],clip)
    const emit:Emit=(x,y,z,state)=>{
     charge(1)
+    if(y<y0)return support(x,z,state)
     mask[index(x,z)]|=1<<(y-y0)
     if(o.id===road.id&&y>y0&&!isAir(state))paint(x-1,z-1,x+1,z+1,ALL|LAMP)
    }
    emit.roadSurface=({x,y,z,kind})=>{
     if(y===y0)mask[index(x,z)]|=CLEAR|(o.id!==road.id?CROSS:kind==='sidewalk'?WALK:0)
+    if(y===y0&&o.id!==road.id&&kind==='sidewalk')mask[index(x,z)]|=OTHER_WALK
    }
    generate([o],emit,clip)
   }else{
    const reserved=walls.has(o.id)?ALL|WALL:paths.has(o.id)?CLEAR|PATH:0
    charge(o.template.blocks.length/2)
    generate([o],(x,y,z,state)=>{
+    if(y<y0)return support(x,z,state)
     mask[index(x,z)]|=reserved|1<<(y-y0)
     if(!reserved&&y<=y0+2)mask[index(x,z)]|=BLOCK
+    if(y>=y0+3&&y<=y0+4)mask[index(x,z)]|=HEAD
     if(y===y0&&state==='minecraft:rooted_dirt')mask[index(x,z)]|=ROOT
    },clip)
   }
@@ -121,8 +135,8 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
 
 const species:TreeForm[]=['camphor','banyan','flame']
 const names={camphor:'香樟',banyan:'榕树',flame:'凤凰木'}
-function feature(p:Pick<Slot,'key'|'role'|'rotation'|'seed'>,s:Pick<StreetSpec,'palette'>,level:number,
- x:number,y:number,z:number,aboveOnly=false){
+function feature(p:Pick<Slot,'key'|'role'|'rotation'|'seed'>,s:Pick<StreetSpec,'palette'|'crownRadius'|'heightRange'>,level:number,
+ x:number,y:number,z:number,aboveOnly=false,depth=1){
  const a=new Layer().at(0,0,p.rotation)
  let name:string
  if(p.role==='seat'){
@@ -140,6 +154,8 @@ function feature(p:Pick<Slot,'key'|'role'|'rotation'|'seed'>,s:Pick<StreetSpec,'
   a.ground(-1,0,1,0,'polished_andesite')
   a.box(-1,1,0,1,1,0,'bricks')
   a.box(-1,2,0,1,2,0,'flowering_azalea_leaves[persistent=true]')
+ }else if(p.role!=='tree'){
+  name=facility(a,p.role,depth)
  }else if(level===2){
   name='低矮灌木'
   a.dot(0,0,0,'moss_block')
@@ -147,7 +163,8 @@ function feature(p:Pick<Slot,'key'|'role'|'rotation'|'seed'>,s:Pick<StreetSpec,'
  }else{
   const form=s.palette==='mixed'?species[p.seed%3]:s.palette
   name=(level?'小型':'')+names[form]
-  if(!level)streetTree(a,form,p.seed)
+  if(s.crownRadius!==undefined||s.heightRange)shapedTree(a,s,form,p.seed,!!level)
+  else if(!level)streetTree(a,form,p.seed)
   else{
    const wood={camphor:'oak',banyan:'dark_oak',flame:'jungle'}[form],leaves=wood+'_leaves[persistent=true]'
    a.dot(0,0,0,'rooted_dirt')
@@ -169,8 +186,8 @@ export function landscapeItem(s:LandscapeSpec,key:string,role:Slot['role'],seed:
  level:number,x:number,y:number,z:number,aboveOnly=false){
  return feature({key,role,seed,rotation},s,level,x,y,z,aboveOnly)
 }
-function template(p:Slot,s:StreetSpec,level:number){
- const o=feature(p,s,level,0,0,0)
+function template(p:Slot,s:StreetSpec,level:number,depth:number){
+ const o=feature(p,s,level,0,0,0,false,depth)
  const cells:{x:number,z:number,bit:number}[]=[]
  generate([o],(x,y,z)=>cells.push({x,z,bit:1<<y}))
  return {o,b:bounds(o),cells}
@@ -183,19 +200,35 @@ export function plantStreet(project:Project,road:Road,s:StreetSpec,area:Bounds,k
   (x,z)=>!(at(x,z)&(BUILDING|ENTRY|WALL|PATH)),signal)
  const preserved=new Set([...keep.keys()].map(slotKey))
  const out:PlantResult={items:[],target:0,trees:0,shrubs:0,furniture:0,skipped:[]}
+ const budget=canopyBudget(out,area,s.coveragePercent,keep,(x,z)=>!!(at(x,z)&YARD),signal)
  const cap=Math.min(256,512-keep.size),y=project.ground
  for(const p of slots){
   signal?.throwIfAborted()
   if(preserved.has(p.key))continue
-  const tree=p.role==='tree',[dx,dz]=facing[p.rotation/90]
+  const tree=p.role==='tree',[dx,dz]=facing[p.rotation/90],roof=roofed(p.role)
+  const depth=roof?Math.min(p.role==='arcade'?3:1,road.sidewalk):1
   if(tree)out.target++
   let reason='本轮物件数达到上限'
-  function failure(t:ReturnType<typeof template>,x:number,z:number){
+  function failure(t:ReturnType<typeof template>,x:number,z:number,retreat:number){
    const {b}=t
    if(!hit(area,x+b.minX,z+b.minZ)||!hit(area,x+b.maxX,z+b.maxZ)||
     y<Math.max(area.minY,-64)||y+b.maxY>Math.min(area.maxY,319))return '选区或世界高度不足'
    if(at(x,z)&CROSS)return '路口退让不足'
-   if((!p.yard||!tree)&&!(at(x+dx,z+dz)&(p.yard?PATH:WALK)))return '没有相邻步道'
+   if((!p.yard||!tree)&&!(at(x+(1+retreat)*dx,z+(1+retreat)*dz)&(p.yard?PATH:WALK)))return '没有相邻步道'
+   for(let j=1;j<=retreat;j++)if(at(x+j*dx,z+j*dz)&(CLEAR|YARD|ENTRY|CROSS))return '路缘退让带不连续'
+   if(roof||p.role==='railing'){
+    if(roof&&road.sidewalk<2)return '人行道过窄，不加建顶棚'
+    const span=roof?3:2
+    for(let k=-span;k<=span;k++)for(let j=1;j<=depth;j++){
+     const i=index(x+j*dx+k*dz,z+j*dz-k*dx),m=mask[i]
+     if(!(m&WALK)||m&(CROSS|ENTRY|LAMP|WALL|BLOCK|BUILDING|YARD|HEAD)||protectedY[i]&CLEAR)
+      return '需要连续、无遮挡的人行道和出入口退让'
+    }
+    if(roof)for(let k=-span;k<=span;k++)for(let j=0;j>=(p.role==='arcade'?0:-2);j--){
+     if(at(x+j*dx+k*dz,z+j*dz-k*dx)&(CLEAR|ENTRY|CROSS|LAMP|WALL|BUILDING|YARD))
+      return '廊柱或候车区缺少净空'
+    }
+   }
    if(p.role==='seat')for(let k=-2;k<=2;k++){
     const q=at(x+dx+k*dz,z+dz-k*dx)
     if(!(q&(p.yard?PATH:WALK))||q&(ENTRY|LAMP|WALL|BUILDING|BLOCK))return '长椅前缺少落脚空间'
@@ -205,9 +238,12 @@ export function plantStreet(project:Project,road:Road,s:StreetSpec,area:Bounds,k
     if(i*i+j*j<gap*gap&&at(x+i,z+j)&ROOT)return '邻树过近'
    for(const c of t.cells){
     const i=index(x+c.x,z+c.z),m=mask[i]
+    if(c.bit===1&&(y<=-64||m&UNSUPPORTED))return '地面下方缺少支撑'
     if(c.bit&protectedY[i])return '触及保护区或禁建区'
     if(m&ENTRY)return '预留出入口'
     if(m&LAMP)return '路灯退让不足'
+    if((roof||p.role==='railing')&&m&CROSS)return '路口退让不足'
+    if(tree&&s.allowCanopyOverWalk===false&&m&(WALK|PATH|OTHER_WALK))return '树冠不得跨步道'
     if(m&BUILDING)return '建筑或窗前空间不足'
     if(m&WALL||!!(m&YARD)!==p.yard)return '院墙或院界退让不足'
     if(m&c.bit)return m&(WALK|PATH)?'保留步道':'与已有物件或树冠冲突'
@@ -216,12 +252,15 @@ export function plantStreet(project:Project,road:Road,s:StreetSpec,area:Bounds,k
   function place(){
    if(out.items.length>=cap)return
    for(let level=0;level<=(tree?2:0);level++){
-    const t=template(p,s,level)
-    for(const shift of p.shifts){
-     const x=p.x+shift*dz,z=p.z-shift*dx,blocked=failure(t,x,z)
+    const t=template(p,s,level,depth)
+    const back=tree&&!p.yard&&level<2&&(s.allowCanopyOverWalk===false||s.heightRange||s.crownRadius)?6:0
+    for(let retreat=0;retreat<=back;retreat++)for(const shift of p.shifts){
+     const x=p.x+shift*dz-retreat*dx,z=p.z-shift*dx-retreat*dz,blocked=failure(t,x,z,retreat)
      if(blocked){if(shift===p.shifts[0]&&level!==2)reason=blocked;continue}
      const {o,cells}=t
-     out.items.push({...o,x:o.x+x,y,z:o.z+z})
+     const item={...o,x:o.x+x,y,z:o.z+z}
+     if(tree&&p.yard&&level<2&&budget&&!budget(item)){reason='院内树冠覆盖率达到设定值';continue}
+     out.items.push(item)
      for(const c of cells)mask[index(x+c.x,z+c.z)]|=c.bit
      if(!tree)out.furniture++
      else if(level===2)out.shrubs++

@@ -8,6 +8,7 @@ import {stateResolver} from '../registry'
 import {SceneIndex} from '../spatial'
 import type {DistrictAccess,PlanIssue} from '../urban/types'
 import {estateAxes} from './perimeter'
+import {estatePlinth} from './spec'
 import type {EstateRecord,RectXZ} from './types'
 
 type Sampler=ReturnType<typeof districtSampler>
@@ -68,21 +69,28 @@ function evidence(row:Home,steps:Point[],report:GateResult){
 export async function auditEstate(project:Project,record:EstateRecord,signal?:AbortSignal):Promise<EstateAudit>{
  signal?.throwIfAborted()
  const {spec:{estate},groundY,target,targets}=record,{boundary:b,gates,wall:{thickness}}=estate
- const {at,outward,reach,span}=estateAxes(estate),y=groundY+1
- const foot=(u:number,v:number)=>({...at(u,v),y})
- const inside=reach-thickness-1
- const exits:Exit[]=gates.map((gate,i)=>({gateKey:gate.key,gateInsideFoot:foot(gate.offset,inside),
-  gateOutsideFoot:foot(gate.offset,reach),targetFoot:targets[i],targetRoadId:gate.targetRoadIds[0]}))
+ const y=groundY+1
+ const axes=gates.map(gate=>{
+  const {at,outward,span,reach}=estateAxes(estate,gate)
+  const foot=(u:number,v:number)=>({...at(u,v),y})
+  return {foot,outward,span,reach,inside:reach-thickness-1}
+ })
+ const exits:Exit[]=gates.map((gate,i)=>{
+  const {foot,inside,reach}=axes[i]
+  return {gateKey:gate.key,gateInsideFoot:foot(gate.offset,inside),gateOutsideFoot:foot(gate.offset,reach),
+   targetFoot:targets[i],targetRoadId:gate.targetRoadIds[0]}
+ })
  const access:EstateAudit['access']={buildings:[],checked:0,passed:0,failed:0,unknown:0,incomplete:0,notApplicable:0}
  const report:EstateAudit={access,issues:[],issueCount:0,truncated:false,complete:true,...exits[0],
   gates:exits.map((e,i)=>({...e,required:gates[i].required,status:'unknown',buildingIds:[]})),
   stats:{samples:0,writes:0,visited:0,candidates:0,chunks:0,missingChunks:0}}
  const ids=record.groups.flat()
+ const heights=ids.map((_,i)=>estatePlinth(estate,i+1))
  const byId=new Map(project.objects.map(o=>[o.id,o]))
  const xs=targets.map(t=>t.x),zs=targets.map(t=>t.z)
  const box={minX:Math.min(b.minX,...xs),maxX:Math.max(b.maxX,...xs),
   minZ:Math.min(b.minZ,...zs),maxZ:Math.max(b.maxZ,...zs),minY:groundY-1,
-  maxY:groundY+Math.max(3,estate.wall.height,estate.building.plinthHeight+2)}
+  maxY:groundY+Math.max(3,estate.wall.height,Math.max(...heights)+2)}
  function failure(code:keyof typeof labels,point:Point,why?:Obstruction,id=report.gateKey,required=true){
   if(why&&uncertain(why))code='ESTATE_AUDIT_INCOMPLETE'
   if(required&&code==='ESTATE_AUDIT_INCOMPLETE')report.complete=false
@@ -138,13 +146,20 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
   }
   // Check each corner once and every wall layer. A broken wall is a
   // global problem. A blocked opening belongs to its own gate below.
-  for(let v=0;v<reach;v++){
+  const openings=new Set<number>()
+  for(const [i,{offset,width}] of gates.entries()){
+   const {foot,inside,reach}=axes[i],half=Math.floor(width/2)
+   for(let v=inside+1;v<reach;v++)for(let u=offset-half;u<=offset+half;u++)
+    openings.add(index(foot(u,v)))
+  }
+  const {foot,inside,reach,span}=axes[0]
+  if(estate.wall.style!=='openHedge')for(let v=0;v<reach;v++){
    if(!(v%128))await sampler.pause()
    const edge=v<thickness||v>inside
    for(let u=0;u<span;u++){
     if(!edge&&u>=thickness&&u<span-thickness)continue
-    if(v>inside&&gates.some(g=>Math.abs(u-g.offset)<=Math.floor(g.width/2)))continue
     const base=foot(u,v)
+    if(openings.has(index(base)))continue
     const floor=check(below(base),'solid')??check(below(below(base)),'solid')
     if(floor)return stop(failure('BOUNDARY_LEAK',base,floor))
     for(let h=0;h<estate.wall.height;h++){
@@ -167,15 +182,25 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
    return check(p,'air')??check({...p,y:y+1},'air')??check(below(below(p)),'solid')
   }
   const owner=(p:Point)=>paths.has(get(below(p)).objectId!)
+  // An L7 footpath may link two interior branches. Only accept actual
+  // walk surfaces at this elevation still owned by the admitted road.
+  // Gate aprons, exterior connectors and public targets stay exclusive.
+  const relay=(p:Point)=>{
+   if(owner(p))return true
+   const id=sidewalks.get(index(p)),o=id&&byId.get(id)
+   return !!o&&o.kind==='road'&&o.network?.grade==='L7'&&get(below(p)).objectId===id
+  }
   const interior={minX:b.minX+thickness,maxX:b.maxX-thickness,minZ:b.minZ+thickness,maxZ:b.maxZ-thickness}
   const trees:{gate:GateResult,exit:Point[],tree:Awaited<ReturnType<typeof routes>>}[]=[]
   gateLoop:for(const [i,gate] of report.gates.entries()){
    const {offset,width}=gates[i],half=Math.floor(width/2)
+   const {foot,outward,reach,inside}=axes[i]
    const {targetFoot:t,targetRoadId:road}=gate,end=outward(t.x,t.z)
    const reject=(code:keyof typeof labels,p:Point,why?:Obstruction)=>{
     gate.status=failure(code,p,why,gate.gateKey,gate.required)
    }
-   if(end<reach||!same(t,foot(offset,end))){
+   const frontage=byId.get(road)
+   if(frontage?.kind!=='road'||frontage.hidden||frontage.network||end<reach||!same(t,foot(offset,end))){
     reject('GATE_NO_FRONTAGE',t)
     continue
    }
@@ -204,7 +229,7 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
     }
     if(v>inside)exit.push(foot(offset,v))
    }
-   const tree=await routes(g,sampler,gate.gateInsideFoot,owner,clear,interior,record.pathIds[0])
+   const tree=await routes(g,sampler,gate.gateInsideFoot,relay,clear,interior,record.pathIds[0])
    if(!tree.connected){
     reject('NO_ESTATE_EXIT',gate.gateInsideFoot,tree.doubt??tree.obstacle)
     continue
@@ -214,13 +239,13 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
   }
   const unresolved=report.gates.find(e=>e.status==='unknown')
   if(!trees.length)return stop(unresolved?'unknown':'fail')
-  for(const id of ids){
+  for(const [i,id] of ids.entries()){
    await sampler.pause()
    const o=byId.get(id),r=row(id)
    // This branch generates one required residential door per site. Never
    // silently accept a replacement with more or fewer required entrances.
    if(!o||o.hidden||o.kind!=='building'||o.style!=='residential'||buildingGroundY(o)!==groundY||
-     !o.entranceDesign||o.y!==groundY+estate.building.plinthHeight){
+     !o.entranceDesign||o.y!==groundY+heights[i]){
     verdict(r,failure('ENTRY_RUN_BLOCKED',report.gateInsideFoot,undefined,id));continue
    }
    const entries=entryGroups(o),lane=entries[0]?.lanes[0]

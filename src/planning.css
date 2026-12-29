@@ -49,6 +49,14 @@ dialog:has(#planning) .heading{padding:12px 17px}
 .planKey span.planWater:before{background:#2469a4}
 #planStages{display:flex;gap:3px}
 #planStages button{height:28px;padding:0 10px}
+#planLayerToggle{flex:none;height:27px;padding:0 6px;font-size:12px;color:var(--a)}
+#planLayerToggle svg{width:14px}
+#planLayerToggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.planToolbar:has(#planLayerToggle:not([hidden])) #planKey{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-left:auto}
+#planLayers{padding:5px 16px;background:#202a35;border-bottom:1px solid var(--line)}
+#planLayers>div{display:flex;flex-wrap:wrap;gap:1px 13px}
+#planLayers label{display:flex;min-height:24px;align-items:center;gap:4px;font-size:12px;cursor:pointer}
+#planLayers label:has(:disabled){cursor:default;opacity:.55}
 #planDetails{display:flex;align-items:center;gap:6px;padding:8px 16px;border-top:1px solid var(--line)}
 #planTarget{width:clamp(111px,10vw,135px);height:28px;font-size:12px}
 #planDescription{flex:1;min-width:0;max-height:44px;overflow:auto;line-height:1.6;font-size:12px;color:#ccdae7;user-select:text}

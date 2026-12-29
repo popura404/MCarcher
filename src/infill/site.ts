@@ -10,6 +10,7 @@ import type {FillParcel} from './types'
 
 type Face='north'|'south'|'east'|'west'
 export interface Plot {
+ road:Road
  bounds:Bounds
  front:Face
  width:number
@@ -20,12 +21,13 @@ export interface Plot {
  open(offset:number):boolean
 }
 
-export function plots(p:Project,s:DistrictSpec,survey:Survey,road:Road,signal?:AbortSignal){
+export function plots(p:Project,s:DistrictSpec,survey:Survey,selected:Road[],signal?:AbortSignal){
  const {area:a}=s,y=p.ground
  const clip={minX:a.minX-2,maxX:a.maxX+2,minZ:a.minZ-2,maxZ:a.maxZ+2,minY:-64,maxY:319}
  const w=clip.maxX-clip.minX+1,n=w*(clip.maxZ-clip.minZ+1)
  const index=(x:number,z:number)=>(z-clip.minZ)*w+x-clip.minX
- const taken=new Uint8Array(n),street=new Uint8Array(n),blocked=new Uint8Array(n)
+ const taken=new Uint8Array(n),street=new Int8Array(n),blocked=new Uint8Array(n)
+ const numbers=new Map(selected.map((r,i)=>[r.id,i+1]))
  let work=0
  function charge(cost:number){
   if((work>>13)!==((work+cost)>>13))signal?.throwIfAborted()
@@ -75,7 +77,8 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,road:Road,signal?:A
   if(h===y&&!resolve(state).support||h>y&&h<=y+2&&!isAir(state))blocked[i]=1
  }
  emit.roadSurface=q=>{
-  if(q.roadId===road.id&&q.y===y)street[index(q.x,q.z)]=districtRoadAccess(q,roadMap)==='target'?2:1
+  const id=numbers.get(q.roadId)
+  if(id&&q.y===y)street[index(q.x,q.z)]=districtRoadAccess(q,roadMap)==='target'?id:-id
  }
  budget(roads,clip)
  generate(roads,emit,clip)
@@ -91,26 +94,30 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,road:Road,signal?:A
   const i=index(b.minX-1,b.minZ-1),j=index(b.maxX,b.maxZ)
   return !(sum[j]+sum[i]-sum[index(b.minX-1,b.maxZ)]-sum[index(b.maxX,b.minZ-1)])
  }
- const runs:{front:Face,start:number,end:number,at:Plot['at'],open:(u:number)=>boolean}[]=[]
+ const runs:{road:Road,front:Face,start:number,end:number,at:Plot['at'],open:(u:number)=>boolean}[]=[]
  const faces:[Face,boolean,number][]=[['south',true,-1],['north',true,1],['east',false,-1],['west',false,1]]
  for(const [front,across,sign] of faces){
   const lo=across?a.minX:a.minZ,hi=across?a.maxX:a.maxZ
   for(let v=(across?a.minZ:a.minX)-1;v<=(across?a.maxZ:a.maxX)+1;v++){
    const at=(u:number,d:number)=>across?{x:u,z:v+d*sign}:{x:v+d*sign,z:u}
    const open=(u:number)=>!blocked[across?index(u,v):index(v,u)]
-   let start=lo
+   let start=lo,last=0
    for(let u=lo;u<=hi+1;u++){
     const i=across?index(u,v):index(v,u),step=across?w*sign:sign
-    if(u<=hi&&street[i]===2&&street[i-step]&&!taken[i+step])continue
-    if(u-start>=10)runs.push({front,start,end:u-1,at,open})
-    start=u+1
+    const owner=u<=hi&&street[i]>0&&Math.abs(street[i-step])===street[i]&&!taken[i+step]?street[i]:0
+    if(owner===last)continue
+    if(last&&u-start>=10)runs.push({road:selected[last-1],front,start,end:u-1,at,open})
+    start=u
+    last=owner
    }
   }
  }
- const occupied:Bounds[]=[],load=new Map<Face,number>()
- function choose(width:number,depth:number,commercial=false){
+ const occupied:Bounds[]=[],load=new Map<string,number>(),byRoad=new Map<string,number>()
+ const edge=(q:{road:Road,front:Face})=>q.road.id+'/'+q.front
+ function choose(width:number,depth:number,commercial=false,sidewalk=1){
   let best:Plot|undefined,score=Infinity
   for(const r of runs){
+   if(r.road.sidewalk<sidewalk)continue
    signal?.throwIfAborted()
    for(let u=r.start;u+width<=r.end+1;u++){
     charge(1)
@@ -122,12 +129,12 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,road:Road,signal?:A
     if(!enabled(b)||occupied.some(o=>touches(o,b)))continue
     // Cluster storefronts on long blocks. On short runs start at an
     // endpoint to avoid splitting the last potential courtyard in half.
-    const target=(r.start+r.end)/2-(load.has(r.front)?0:width/2+1)
+    const target=(r.start+r.end)/2-(load.has(edge(r))?0:width/2+1)
     const fit=commercial&&r.end-r.start>=150?Math.abs(mid-target):Math.min(u-r.start,r.end-u-width+1)
-    const cost=(load.get(r.front)??0)*2048+fit
+    const cost=(byRoad.get(r.road.id)??0)*4194304+(load.get(edge(r))??0)*2048+fit
     if(cost>=score)continue
     score=cost
-    best={bounds:b,front:r.front,width,depth,at:(i,j)=>r.at(u+i,j),
+    best={road:r.road,bounds:b,front:r.front,width,depth,at:(i,j)=>r.at(u+i,j),
      open:k=>r.open(u+k-1)&&r.open(u+k)&&r.open(u+k+1)}
    }
   }
@@ -135,7 +142,8 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,road:Road,signal?:A
  }
  function claim(q:Plot){
   const b=q.bounds
-  load.set(q.front,(load.get(q.front)??0)+q.width)
+  load.set(edge(q),(load.get(edge(q))??0)+q.width)
+  byRoad.set(q.road.id,(byRoad.get(q.road.id)??0)+q.width)
   occupied.push({...b,minX:b.minX-1,maxX:b.maxX+1,minZ:b.minZ-1,maxZ:b.maxZ+1})
   for(let z=b.minZ;z<=b.maxZ;z++)left.fill(0,index(b.minX,z),index(b.maxX,z)+1)
  }
@@ -168,7 +176,7 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,road:Road,signal?:A
     let clear=0
     for(let j=0;j<width;j++){
      const k=index(x+dx,z+dz)+j*stride
-     clear=street[k]===2&&!blocked[k]?clear+1:0
+     clear=street[k]>0&&!blocked[k]?(j&&street[k-stride]===street[k]?clear+1:1):0
      if(clear>=3){approach=true;break}
     }
    }

@@ -218,7 +218,7 @@
 | `read_object` | 按 `id` 读取对象参数。道路节点、投影调色板和建筑楼层覆盖项支持 `offset` 和 `limit` 分页 |
 | `inspect_road` | 按 `id` 检查道路。`maxSlope` 为高差与水平距离的比值，默认 0.125。指定 `offset` 或 `limit` 时返回纵断面。最多采样 1,024 个点和 128 个区块，仅按中心线估算净空与路基 |
 | `inspect_building` | 按 `id` 检查建筑。省略 `level` 时返回巡检概览，指定从 0 起的层号时返回该层 ASCII 平面、门、楼梯和家具 |
-| `inspect_district` | 按 `ids` 或 `area` 在组合场景检查主入口和到人行道的通路。必填 `revision`。独立服务可附普通设计的 `planId` 或街区的 `districtId` |
+| `inspect_district` | 按 `ids` 或 `area` 在组合场景逐门检查到人行道的通路。必填 `revision`。独立服务可附普通设计的 `planId` 或街区的 `districtId` |
 | `search_blocks` | `query` 支持名称或 ID，可按 `namespace` 和 `registeredOnly` 筛选。施工前需核对 `registered`、`blockEntity`、`properties` 和 `defaultState` |
 
 ## 离线规划街区
@@ -435,7 +435,7 @@
 
 ## 街区通行巡检
 
-`validate_design` 对有效候选的受影响入口做快检，含门内、门槛、门外第一格的支撑与两格净空。即使只新增一面墙，也会检查附近既有住宅。`districtAudit.entryOnly=true` 时，`errors` 是入口确定受阻的建筑数，`affectedIds` 最多列出 32 栋。状态 `not_run` 表示没有受影响入口，`partial` 需要分区或补读，`complete` 仅表示快检完成。允许有意封门，入口问题不会使合法设计的 `valid` 变为假。
+`validate_design` 对有效候选的受影响入口做快检，核对门内通道、门槛和门外支撑与净空。已配置门廊时还会沿平台、直梯检查到梯脚。即使只新增一面墙，也会检查附近既有住宅。`districtAudit.entryOnly=true` 时，`errors` 是必达入口确定受阻的建筑数，`affectedIds` 最多列出 32 栋。状态 `not_run` 表示没有受影响入口，`partial` 需要分区或补读，`complete` 仅表示快检完成。允许有意封门，入口问题不会使合法设计的 `valid` 变为假。
 
 要查通路，调用只读工具 `inspect_district`。例如，先用 `validate_design` 试算住宅门外的墙体，再用墙体计划编号和原住宅 ID 检查候选。
 
@@ -450,7 +450,8 @@
 ```
 
 - 独立服务指定 `planId` 或 `districtId` 其一来检查候选，两者均省略时检查当前草稿。巡检不会消费计划或改变版本。版本过期、计划被淘汰需重新试算。桌面 MCP 只读当前草稿，候选在编辑器复核面板中检查。
-- `ids` 接受 1–32 个可见对象编号，联动子项解析到主体并去重。也可改用六个坐标字段的 `area`，框选正门或门外第一格。框内没有参数化入口时可列出命中的独立投影。空结果不代表通行。
+- `ids` 接受 1–32 个可见对象编号，联动子项解析到主体并去重。也可改用六个坐标字段的 `area`，框选任一门洞或门外通道上的脚位。命中一扇门会检查整栋楼的全部入口。框内没有参数化入口时可列出命中的独立投影。空结果不代表通行。
+- 多门楼或启用门廊的楼在 `buildings[].entries` 逐门返回 `key`、`required`、`status`、`minWidth`、`openWidth` 及路径结果。用 `issues[].entryKey` 定位问题。建筑的通行结论按必达门汇总，可选门受阻会单列警告。同一宽门按最大连续净宽判断，默认至少 1 格。
 - 普通人行道和分级步道按最终路面归属识别。同一高度的交汇会检查道路等级是否允许步行接入。立交分层独立判定。禁止通行时可查看 `blockerId` 和 `roadId`，归属资料不全会提示 `UNKNOWN_ROAD`。过街线可供穿行，单独的过街线不算人行道目标。
 - `radius` 为 4–64，默认 16。每个门外落脚点向外扩展搜索，脚部高差最多 ±4 格。目标为道路合并后仍归属道路的人行道。按四邻域取最短路，支持常规实心方块、可开木门及有净空的直楼梯，禁止跳墙和斜穿。距离从门外第一格算起，已位于目标时为 0。可选 `includePath` 返回最多 64 个转折与端点。
 - `scope` 为 `draft` 或 `candidate`。`buildings` 按建筑返回 `entry`、`start`、`target`、`roadId`、`distance` 和采样 `bounds`。`issues` 提供坐标 `at`、状态 `state`、来源 `source`、责任对象 `blockerId` 和建议。覆盖入口时可附 `previousId`。最多返回 32 条问题，详见 `issueCount` 与 `truncated`。
@@ -492,7 +493,7 @@
 
 ### 沿斜街旋转建筑
 
-`building.add.rotation` 和建筑的 `edit.set.rotation` 接受任意有限数值，单位为度。从上方看，正值顺时针，0° 时正门朝南，90° 时朝西。负角度和超过一圈的角度都按 360° 归一化。例如以下商铺的 `-38.8` 保存为 `321.2`。
+普通建筑的 `building.add.rotation` 和 `edit.set.rotation` 接受任意有限数值，单位为度。带台基或门廊的建筑和联动商住楼仅支持 90° 的整数倍。从上方看，正值顺时针，0° 时正门朝南，90° 时朝西。负角度和超过一圈的角度都按 360° 归一化。例如以下商铺的 `-38.8` 保存为 `321.2`。
 
 ```json
 {"revision":"<revision>","operations":[{"type":"building.add","style":"shop","x":-32,"y":64,"z":-16,"width":17,"depth":13,"floors":3,"rotation":-38.8}]}
@@ -506,7 +507,33 @@
 
 ### 建筑与附属构件联动
 
-要放置沿街商住楼，请使用 `template: "china-millennium"` 和 `variant: "shop-house"`。也可直接在 `building.add` 传入 `"assembly":{"recipe":"shop-house","version":1}`。每组包含主体和一件门面投影，占两项操作额度。默认六层，支持 2–17 层、25×13 住宅、入口偏移 +10，限直角旋转。降层保留已编辑的装修，增层补齐新住宅。覆盖依次执行 `resetFloors`、`floorRanges` 和 `floorPlans`，`details: []` 明确清空摆件。首层保持零售用途及五条通道，街区巡检只检查住宅主入口。
+要放置沿街商住楼，请使用 `template: "china-millennium"` 和 `variant: "shop-house"`。也可直接在 `building.add` 传入 `"assembly":{"recipe":"shop-house","version":1}`。每组包含主体和一件门面投影，占两项操作额度。默认六层，支持 2–17 层、25×13 住宅、入口偏移 +10，限直角旋转。降层保留已编辑的装修，增层补齐新住宅。覆盖依次执行 `resetFloors`、`floorRanges` 和 `floorPlans`，`details: []` 明确清空摆件。首层保持零售用途及五条通道。
+
+**给第二间店单设门廊**　在地面 Y 为 64 的空白工程中，用 `studio_status` 返回的当前版本替换 `<revision>`，将以下参数传给 `validate_design`。整楼台基高 3 格，省略 `y` 时首层地板为 Y 67。第二间店的平台深 4 格，直梯 3 级，含梯脚共需预留 8 格。
+
+```json
+{
+  "revision": "<revision>",
+  "operations": [
+    {"type":"road.add","points":[[-40,64,18],[40,64,18]],"width":7,"sidewalk":6,"lamps":false},
+    {
+      "type":"building.add","x":-12,"z":-12,
+      "assembly":{"recipe":"shop-house","version":1},
+      "entranceDesign":{
+        "plinthHeight":3,
+        "porch":{"width":5,"depth":2,"stairWidth":3},
+        "entries":[
+          {"key":"shop-2","required":false,"porch":{"width":3,"depth":4,"stairMaterial":"oak_stairs"}}
+        ]
+      }
+    }
+  ]
+}
+```
+
+把试算返回的 `planId` 和 `groups[0].rootId` 用于[街区通行巡检](#街区通行巡检)，将主体编号放入 `ids`。本例的四扇铺门 `shop-1` 至 `shop-4` 和住宅主门 `main` 均可到达人行道。五门默认必达，只有铺门可设 `required:false`。即使标为可选，首层家具仍须避开店内通道。
+
+每门的 `porch` 将未填字段从共用门廊复制一次，后续独立保留。相邻平台不得重叠。编辑前用 `read_object` 读出主体，在 `edit.set.entranceDesign` 提交完整配置。删除某门的 `porch` 可恢复共用设置，保留该门的 `required:false` 可继续将它设为可选门。首次引入独立门廊或可选门时请另存新文件。商住楼解除联动前须先传 `"entranceDesign":null` 关闭整楼台基和门廊。
 
 启用 `--skills china-millennium` 后，使用默认模板新建家属楼。省略 `variant` 即可得到原来的六层外观。
 

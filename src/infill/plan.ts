@@ -19,7 +19,7 @@ import {auditFill} from './audit'
 import {amenity,frontage,frontageSize} from './details'
 import {plots,type Plot} from './site'
 import {fillRoad} from './spec'
-import type {FillParcel,FillReview} from './types'
+import {fillStreets,type FillParcel,type FillReview} from './types'
 
 const yards={
  factory:{palette:'camphor',spacing:12,density:40,furniture:false},
@@ -41,7 +41,7 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
  const {signal,onProgress}=options,{project}=source,{area,fill}=spec
  if(!fill||project.world||source.world)throw Error('自动填充只适用于未关联存档的平地工程')
  const {ground:y}=project,{roadId,era,maxFrontages,maxEstates,homesPerEstate}=fill
- const road=fillRoad(project,roadId),{check}=watchSite(source,signal)
+ const roads=[roadId,...fill.additionalRoadIds??[]].map(id=>fillRoad(project,id)),{check}=watchSite(source,signal)
  check()
  const stamp=sourceStamp(project)
  const survey=await surveySite(source,spec,options)
@@ -53,23 +53,23 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
   placed:{...zero},shortfall:{...zero},survey:survey.stats,ready:false,
   access:{buildings:[],checked:0,passed:0,failed:0,unknown:0,incomplete:0,notApplicable:0},
   network:{roads:[],connected:false,joins:[],issues:[],deadEnds:[]}}
- const site=plots(project,spec,survey,road,signal)
+ const site=plots(project,spec,survey,roads,signal)
  const paths=new Set<string>(),child={signal}
  function scene(){
   const ctx=districtCandidate(source,[...project.objects,...c.items])
   if(estates.length)ctx.project.estates=[...project.estates??[],...estates]
   if(landscapes.length)ctx.project.landscapes=[...project.landscapes??[],...landscapes]
-  if(review.street)ctx.project.streets=[...project.streets??[],review.street]
+  if(review.street)ctx.project.streets=[...project.streets??[],...fillStreets(review)]
   return ctx
  }
  function key(q:Plot,kind:string){
   const {minX,minZ}=q.bounds
-  return 'fill-'+kind+'-'+Math.floor(variation(1997,roadId)*4294967296).toString(36)+'-'+minX+'-'+minZ
+  return 'fill-'+kind+'-'+Math.floor(variation(1997,q.road.id)*4294967296).toString(36)+'-'+minX+'-'+minZ
  }
  function take(q:Plot,kind:FillParcel['kind'],reason:string,draft:Pick<DistrictCandidate,'items'|'ids'|'batches'>){
   check()
   const ids=draft.items.map(o=>o.id)
-  const parcel={kind,bounds:q.bounds,reason,ids}
+  const parcel={kind,roadId:q.road.id,bounds:q.bounds,reason,ids}
   parcels.push(parcel)
   site.claim(q)
   c.items.push(...draft.items)
@@ -80,15 +80,17 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
  // Bind each courtyard's fixtures immediately after its construction
  // batch. The ordinary street editor can then recognise and retain them
  // during gate revisions, without claiming the street or other estates.
- const prior=streetRecord(project,roadId)
- const slots=new Set<string>()
- async function plant(parcel:FillParcel,b:Bounds){
-  if(prior||(project.streets?.length??0)>=256){
-   if(estates.length===1)issues.push({code:'FILL_PLANTING',level:'warning',
+ const slots=new Set<string>(),warned=new Set<string>()
+ async function plant(parcel:FillParcel,b:Bounds,road:Plot['road']){
+  const roadId=road.id,prior=streetRecord(project,roadId)
+  const added=fillStreets(review),existing=added.find(s=>s.spec.roadId===roadId)
+  if(prior||!existing&&(project.streets?.length??0)+added.length>=256){
+   if(!warned.has(roadId))issues.push({code:'FILL_PLANTING',level:'warning',id:roadId,
     message:prior?'目标道路已有绿化记录，本次保留原有布置，未新增院内绿化':'街道绿化记录已达上限，未新增院内绿化'})
+   warned.add(roadId)
    return
   }
-  const ctx=scene(),settings=review.street?.spec??streetSpec(project,{roadId,seed:spec.seed,yard:true,...yards[era]})
+  const ctx=scene(),settings=existing?.spec??streetSpec(project,{roadId,seed:spec.seed,yard:true,...yards[era]})
   const trial=plantStreet(ctx.project,road,settings,b,new Map(),signal)
   const raw=trial.items.filter(o=>o.id.includes('-yard-')&&containsBox(b,bounds(o)))
   if(raw.length+slots.size>256){
@@ -99,7 +101,11 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
   const draft=await stageBatches(ctx,{...spec,area:b},raw,issues,child)
   check()
   if(draft.items.length!==raw.length)return
-  const record=review.street??={version:1,spec:settings,area,links:[]}
+  const record:NonNullable<FillReview['street']>=existing??{version:1,spec:settings,area,links:[]}
+  if(!existing){
+   if(!review.street)review.street=record
+   else (review.additionalStreets??=[]).push(record)
+  }
   for(const [i,item] of draft.items.entries()){
    const key=raw[i].id,slot=slotKey(key)
    if(slots.has(slot)||item.id!==draft.ids[key])throw Error('院内绿化编号重复或批次顺序无效')
@@ -144,7 +150,7 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
    const ctx=scene(),a=plot.at(0,5),b=plot.at(width-1,depth)
    const boundary={minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)}
    const id=key(plot,'estate')
-   const gate={side:plot.front,key:id+'-gate',width:7,targetRoadIds:[roadId]}
+   const gate={side:plot.front,key:id+'-gate',width:7,targetRoadIds:[plot.road.id]}
    async function court(offset?:number){
     const gates=offset?[gate,{...gate,key:id+'-second',offset}]:[gate]
     const normalized=districtSpec(ctx.project,{area:plot!.bounds,counts:{residential:homesPerEstate},
@@ -165,7 +171,7 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
    estates.push(record)
    record.pathIds.forEach(v=>paths.add(v))
    const parcel=take(plot,'estate',homesPerEstate+' 栋共用独立院门，接入指定人行道',trial)
-   if(fill.planting)await plant(parcel,{...plot.bounds,...boundary})
+   if(fill.planting)await plant(parcel,{...plot.bounds,...boundary},plot.road)
    m.estates++
    placed=true
    onProgress?.('复核独立院门与内部步道',m.estates,maxEstates)
@@ -178,14 +184,15 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
  }
  check()
  onProgress?.('安排口袋公园、停车与活动空间',0,1)
- const park=road.sidewalk>=2&&(site.choose(44,56)??site.choose(42,36)??site.choose(28,25))
+ const park=site.choose(44,56,false,2)??site.choose(42,36,false,2)??site.choose(28,25,false,2)
  if(park){
   const ctx=scene(),id=key(park,'park')
-  const input=districtSpec(ctx.project,{area:park.bounds,landscape:{kind:'park',key:id,targetId:roadId,
+  const input=districtSpec(ctx.project,{area:park.bounds,landscape:{kind:'park',key:id,targetId:park.road.id,
    seed:spec.seed,palette:era==='garden'?'banyan':era==='nineties'?'flame':'camphor',density:75,minimumTrees:1}})
   const trial=await computeGreenery(ctx,input,child)
   check()
   if(trial.ready&&trial.landscape){
+   issues.push(...trial.issues.filter(i=>i.code==='PARK_FRONTAGE'))
    const record=trial.landscape.record
    landscapes.push(record)
    for(const l of record.links)if(l.key.startsWith('path-park-'))paths.add(l.id)
@@ -199,6 +206,8 @@ export async function computeFill(source:SamplingContext,spec:DistrictSpec,optio
   if(await stage(q,kind,kind==='parking'?'临街开口与标线车位':'接入步道的小型活动场',[amenity(q,kind,y)]))m[kind]++
  }
  const {total,list}=site.remnants()
+ for(const road of roads)if(!parcels.some(p=>p.roadId===road.id))
+  issues.push({code:'FILL_UNUSED',id:road.id,level:'warning',message:'此路沿线未分配到连续地块或已达到填充上限，保留原状'})
  parcels.push(...list)
  m.vacant=total
  if(total>list.length)issues.push({code:'FILL_TRUNCATED',level:'info',message:'共保留 '+total+' 片未施工用地，列出前 '+list.length+' 片'})

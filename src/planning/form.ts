@@ -36,6 +36,7 @@ export function planFields(area:Bounds,choices:string){
  <div class="planGroup"><label class="planRow">${check('fill.enabled',false)}街区自动填充</label>
   <div id="fillSettings" hidden>
    ${field('沿用道路',select('fill.roadId','',{}),true)}
+   <details id="fillRoads" hidden><summary>联合填充其他道路</summary><p>可再选 7 条，共用下方数量上限。</p><div id="fillRoadList"></div></details>
    ${field('片区年代',select('fill.era','nineties',eraNames),true)}
    ${pair(field('小区上限',number('fill.maxEstates',2,0,4),true),field('每院栋数',number('fill.homesPerEstate',4,2,8),true))}
    ${pair(field('沿街楼上限',number('fill.maxFrontages',4,0,12),true),field('随机种子',number('fill.seed',1997,0,2147483647),true))}
@@ -106,6 +107,28 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  for(const o of vp.project.objects)if(o.kind==='road'&&!o.hidden&&!o.network&&o.sidewalk&&o.points.every(p=>p.y===vp.project.ground))
   road.add(new Option(o.name+' · '+o.id,o.id))
  if(!road.length)road.add(new Option('请先创建带人行道的普通道路',''))
+  const extra:HTMLInputElement[]=[]
+  if(road.length>1){
+   const group=$<HTMLDetailsElement>('fillRoads')
+   group.hidden=false
+   for(const option of Array.from(road.options)){
+    const line=document.createElement('label'),input=document.createElement('input')
+    input.type='checkbox';input.value=option.value
+    line.className='planRow'
+    line.append(input,option.text)
+    $('fillRoadList').append(line)
+    extra.push(input)
+   }
+  }
+  function updateRoads(ids?:string[]){
+   for(const input of extra){
+    input.parentElement!.hidden=input.value===road.value
+    input.disabled=input.value===road.value
+    if(input.disabled||ids)input.checked=!input.disabled&&!!ids?.includes(input.value)
+   }
+  }
+  updateRoads()
+  road.onchange=()=>updateRoads()
  fill.onchange=display
  const street=streetForm(vp.project,display,b=>{
   for(const [k,value] of Object.entries(b))get(k).value=String(value)
@@ -227,7 +250,8 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  function read(excludedLotIds:string[]){
    if(street.active)return districtSpec(vp.project,{area:readBox(),...street.read()})
    if(fill.checked)return districtSpec(vp.project,{area:readBox(),...preserve.read(),seed:num('fill.seed'),
-    fill:{roadId:road.value,era:get('fill.era').value,maxEstates:num('fill.maxEstates'),
+    fill:{roadId:road.value,...(extra.some(i=>i.checked)?{additionalRoadIds:extra.filter(i=>i.checked).map(i=>i.value)}:{}),
+     era:get('fill.era').value,maxEstates:num('fill.maxEstates'),
      homesPerEstate:num('fill.homesPerEstate'),maxFrontages:num('fill.maxFrontages'),planting:get('fill.planting').checked}})
    if(estate.active)return districtSpec(vp.project,{area:readBox(),...estate.read(),...preserve.read()})
    const connections=points.map(({roadId},i)=>{
@@ -270,9 +294,11 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    city.write(spec.city)
    fill.checked=!!spec.fill
    if(spec.fill){
-    const {planting,...params}=spec.fill
+    const {planting,additionalRoadIds,...params}=spec.fill
     get('fill.planting').checked=!!planting
     for(const [k,value] of Object.entries({...params,seed:spec.seed}))get('fill.'+k).value=String(value)
+    updateRoads(additionalRoadIds??[])
+    if(extra.length)$<HTMLDetailsElement>('fillRoads').open=!!additionalRoadIds
    }
    estate.write(spec)
    street.write(spec.street??spec.landscape)

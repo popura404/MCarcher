@@ -22,7 +22,7 @@ function key(v:unknown){
  return v
 }
 function preset(condition:boolean):asserts condition{
- if(!condition)throw Error('小区 v1 仅支持均衡分组和 1–4 个同侧院门')
+ if(!condition)throw Error('小区仅支持均衡分组和 1–4 个院门')
 }
 function eraKey(value:unknown):EstateEra{
  if(typeof value!=='string'||!Object.hasOwn(eraNames,value))throw Error('小区年代无效')
@@ -40,8 +40,11 @@ function provenance(raw:unknown){
   throw Error('小区生成器引用、版本或摘要无效')
  return {ref,version,digest}
 }
+export function estatePlinth(e:EstateSpec,home:number){
+ return e.plinths?.find(p=>p.home===home)?.plinthHeight??e.building.plinthHeight
+}
 export function estateSpec(raw:unknown,area:Bounds,homes=32):EstateSpec{
- const e=fields(raw,'version key boundary layout grouping crowding minGap building wall gates walk greenReservePercent era generator facades')
+ const e=fields(raw,'version key boundary layout grouping crowding minGap building wall gates walk greenReservePercent era generator facades plinths')
  const era=e.era===undefined?undefined:eraKey(e.era),defaults=era?eraDefaults[era]:undefined
  let facades:EstateSpec['facades']
  if(e.facades!==undefined){
@@ -51,6 +54,16 @@ export function estateSpec(raw:unknown,area:Bounds,homes=32):EstateSpec{
    const {home,facade}=fields(f,'home facade')
    last=integer(home,last+1,homes,'立面楼号（升序且不可重复）')
    return {home:last,facade:facadeKey(facade)}
+  })
+ }
+ let plinths:EstateSpec['plinths']
+ if(e.plinths!==undefined){
+  if(!Array.isArray(e.plinths)||!e.plinths.length||e.plinths.length>homes)throw Error('单楼台基数量无效')
+  let last=0
+  plinths=e.plinths.map(p=>{
+   const {home,plinthHeight}=fields(p,'home plinthHeight')
+   last=integer(home,last+1,homes,'台基楼号（升序且不可重复）')
+   return {home:last,plinthHeight:integer(plinthHeight,0,4,'单楼台基高度')}
   })
  }
  const b=fields(e.boundary,'minX minZ maxX maxZ')
@@ -65,7 +78,7 @@ export function estateSpec(raw:unknown,area:Bounds,homes=32):EstateSpec{
  const mainWidth=integer(walk.mainWidth,3,7,'主路宽度',defaults?.walk.mainWidth??3)
  const branchWidth=integer(walk.branchWidth,2,Math.min(mainWidth,5),'支路宽度',Math.min(mainWidth,defaults?.walk.branchWidth??3))
  const surface=walk.surface===undefined?defaults?.walk.surface??'plain':walk.surface
- if(wall.style!==undefined&&wall.style!=='brick'&&wall.style!=='rail'&&wall.style!=='hedge')throw Error('围墙样式无效')
+ if(wall.style!==undefined&&wall.style!=='brick'&&wall.style!=='rail'&&wall.style!=='hedge'&&wall.style!=='openHedge')throw Error('围墙样式无效')
  if(mainWidth%2!==1||surface!=='plain'&&surface!=='brick'&&surface!=='stone')throw Error('主路须为 3、5、7 格，铺装须为 plain、brick 或 stone')
  preset(fixed(e.version,1)&&fixed(e.grouping,'balanced')&&Array.isArray(e.gates)&&e.gates.length>=1&&e.gates.length<=4)
  const gates=e.gates.map((item,i):EstateGate=>{
@@ -81,15 +94,14 @@ export function estateSpec(raw:unknown,area:Bounds,homes=32):EstateSpec{
  })
  if(!gates.some(g=>g.required))throw Error('小区至少需要一个必达院门')
  for(const [i,g] of gates.entries())for(const h of gates.slice(0,i)){
-  if(g.side!==h.side||g.targetRoadIds[0]!==h.targetRoadIds[0])throw Error('当前支持同侧院门接入同一条公共道路')
-  if(Math.abs(g.offset-h.offset)<(g.width+h.width)/2+2)throw Error('院门位置 '+g.offset+' 与 '+h.offset+' 的门洞或门柱重叠')
+  if(g.side===h.side&&Math.abs(g.offset-h.offset)<(g.width+h.width)/2+2)throw Error('院门位置 '+g.offset+' 与 '+h.offset+' 的门洞或门柱重叠')
   if(g.key===h.key)throw Error('院门编号重复')
  }
  const layout=e.layout===undefined?defaults?.layout??'rows':e.layout
  if(layout!=='rows'&&layout!=='staggered')throw Error('小区仅支持行列或错列布局')
  return {
   version:1,key:key(e.key===undefined?'estate-'+minX+'-'+minZ:e.key),boundary,layout,
-  ...(era?{era}:{}),...(facades?{facades}:{}),
+  ...(era?{era}:{}),...(facades?{facades}:{}),...(plinths?{plinths}:{}),
   ...(e.generator===undefined?{}:{generator:provenance(e.generator)}),
   crowding:integer(e.crowding,0,100,'拥挤度',defaults?.crowding??45),
   ...(e.minGap===undefined?{}:{minGap:integer(e.minGap,1,32,'最小楼间净距')}),
@@ -130,7 +142,23 @@ export function moveGate(spec:EstateSpec,raw:unknown){
 }
 
 export function estateRevision(spec:EstateSpec,raw:unknown,area:Bounds,homes=32):EstateSpec{
- const edit=fields(raw,'gateOffset gateKey era home facade walk wall')
+ const edit=fields(raw,'gateOffset gateKey era home facade walk wall count crowding plinthHeight')
+ if(edit.count!==undefined||edit.crowding!==undefined){
+  fields(raw,'count crowding')
+  if(edit.count===33)throw Error('每院最多 32 栋，33 栋可拆成 17 + 16 栋')
+  const count=integer(edit.count,1,32,'住宅栋数',homes)
+  const crowding=integer(edit.crowding,0,100,'拥挤度',spec.crowding)
+  const facades=spec.facades?.filter(f=>f.home<=count),plinths=spec.plinths?.filter(p=>p.home<=count)
+  return estateSpec({...spec,crowding,facades:facades?.length?facades:undefined,
+   plinths:plinths?.length?plinths:undefined},area,count)
+ }
+ if(edit.plinthHeight!==undefined){
+  fields(raw,'home plinthHeight')
+  const home=integer(edit.home,1,homes,'台基楼号'),plinthHeight=integer(edit.plinthHeight,0,4,'单楼台基高度')
+  const plinths=(spec.plinths??[]).filter(p=>p.home!==home)
+  if(plinthHeight!==spec.building.plinthHeight)plinths.push({home,plinthHeight})
+  return estateSpec({...spec,plinths:plinths.length?plinths.sort((a,b)=>a.home-b.home):undefined},area,homes)
+ }
  if(edit.gateOffset!==undefined||edit.gateKey!==undefined)return estateSpec(moveGate(spec,raw),area,homes)
  if(edit.era!==undefined){
   fields(raw,'era')

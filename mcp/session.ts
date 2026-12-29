@@ -353,6 +353,9 @@ export async function createSession(opts:Options){
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
      const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
       features.estateStyle&&!savedFeatures.estateStyle?'首次保存小区年代或建筑包':
+      features.advancedEstate&&!savedFeatures.advancedEstate?'首次保存多侧门、开放院界或单楼台基':
+      features.customDoors&&!savedFeatures.customDoors?'首次保存独立入口配置':
+      features.advancedGreen&&!savedFeatures.advancedGreen?'首次保存高级绿化或街景':
       features.street&&!savedFeatures.street?'首次保存街道绿化':
       features.landscape&&!savedFeatures.landscape?'首次保存公共绿化':
       features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':

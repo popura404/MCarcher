@@ -4,13 +4,14 @@ import {bundle} from './bundle.mjs'
 import {estateSite,context} from './fixtures/estate.mjs'
 
 const {interpretDistrict,planDistrict,replanDistrict,districtProject,districtSpec,serialize,initialView,parseProject,
- archiveDelta,archiveSnapshot,savedEstates,makeRoad,makeBuilding,generate}=bundle(`
+ archiveDelta,archiveSnapshot,savedEstates,makeRoad,makeBuilding,generate,objectDigest}=bundle(`
  export {planDistrict,replanDistrict} from './src/urban/plan'
  export {interpretDistrict} from './src/urban/intent'
  export {districtProject} from './src/urban/stage'
  export {districtSpec} from './src/urban/spec'
  export {serialize,initialView,parseProject} from './src/model'
  export {archiveDelta,archiveSnapshot} from './src/archive'
+ export {objectDigest} from './src/city/revisit'
  export {savedEstates} from './src/estate/spec'
  export {makeRoad,makeBuilding,generate} from './engine/index.ts'
 `)
@@ -35,7 +36,7 @@ test('B01 · 精确栋数与独立院界，不接受截断、旧用途混用、�
  for(const change of [{sidewalk:0},{hidden:true}])assert.throws(()=>districtSpec({...project,objects:[{...road,...change}]},spec))
 })
 
-test('中文小区需求区分栋数、层数、台基和门位，不接受开放边界和模糊配额',async()=>{
+test('中文小区需求区分栋数、层数、台基和门位，开放边界须明确矮绿篱',async()=>{
  const {project,spec,ctx}=estateSite()
  const request=text=>interpretDistrict(project,text,{area:spec.area})
  const result=request('建一个 6 栋 7 层的小区，地基高两格，南边开门')
@@ -52,7 +53,10 @@ test('中文小区需求区分栋数、层数、台基和门位，不接受开�
  assert.equal(dense.spec.estate.crowding,60)
  assert.deepEqual(dense.spec.counts,c.spec.counts)
  assert.deepEqual(dense.spec.estate.building,c.spec.estate.building)
- for(const text of ['小区2到12栋都行','小区不要商铺，不要围墙，只留矮绿篱','开放式小区','建3.5栋小区','建33栋住宅小区']){
+ const open=request('小区不要商铺，不要围墙，只留矮绿篱')
+ assert.equal(open.spec.estate.wall.style,'openHedge')
+ assert.equal(open.spec.counts.shop,0)
+ for(const text of ['小区2到12栋都行','小区不要矮绿篱','开放式小区','建3.5栋小区','建33栋住宅小区']){
   const r=request(text)
   assert.ok(r.questions.length&&!r.spec)
  }
@@ -176,6 +180,103 @@ test('T03 · 篡改引用、复核证据、临时 ID、院界或入口标高均�
  }
  await assert.rejects(planDistrict(context(p),{...spec,revisit,seed:2026}),/重新勘测/)
  await assert.rejects(replanDistrict(ctx,c,{estate:{gateOffset:45},counts:{residential:1}}),/未知参数/)
+})
+
+test('T03 · 设计层数或合法格式的摘要被改时重勘拦截，门键和目标不得重复或错序',async()=>{
+ const {project,ctx,spec}=estateSite()
+ spec.estate.gates.push({...spec.estate.gates[0],key:'second',offset:18})
+ const c=await planDistrict(ctx,spec)
+ ready(c)
+ const data=save(districtProject(project,c))
+ assert.deepEqual(c.estate.record.gateBindings,['south-main','second'].map(key=>({key,roadId:'public-south',required:true})))
+ for(const mutate of [r=>r.spec.estate.gates[1].key=r.spec.estate.gates[0].key,
+  r=>r.spec.estate.gates[0].key='renamed',r=>r.spec.estate.gates[0].required=false,
+  r=>r.spec.estate.gates[0].targetRoadIds[0]='side-road',r=>r.gateBindings[0].key='renamed',
+  r=>r.gateBindings.pop(),r=>r.gateBindings.reverse(),r=>r.gateBindings[1].extra=true,
+  r=>r.targets.reverse(),r=>r.spec.estate.gates.reverse()]){
+  const doc=JSON.parse(data)
+  mutate(doc.estates[0])
+  assert.throws(()=>parseProject(JSON.stringify(doc)))
+ }
+ for(const mutate of [r=>r.spec.estate.building.floors++,r=>r.digests[0]='abcd-abcd',
+  r=>[r.digests[0],r.digests[1]]=[r.digests[1],r.digests[0]]]){
+  const doc=JSON.parse(data)
+  mutate(doc.estates[0])
+  const p=parseProject(JSON.stringify(doc)),before=save(p),review=await reopen(p)
+  assert.equal(review.ready,false)
+  assert.ok(review.issues.some(i=>i.code==='ESTATE_SITE'&&i.message.includes(c.ids['home-1'])))
+  assert.throws(()=>districtProject(p,review))
+  assert.equal(save(p),before)
+ }
+})
+
+test('T03 · 旧同侧门记录重勘不改写，移门后新增绑定，跨侧院门缺绑定时拒绝',async()=>{
+ const {project,ctx,spec}=estateSite()
+ const gate=spec.estate.gates[0]
+ spec.estate.gates.push({...gate,key:'second',offset:18})
+ const c=await planDistrict(ctx,spec)
+ ready(c)
+ const doc=JSON.parse(save(districtProject(project,c)))
+ delete doc.estates[0].gateBindings
+ const p=parseProject(JSON.stringify(doc)),before=save(p),review=await reopen(p)
+ ready(review)
+ assert.equal(Object.hasOwn(review.estate.record,'gateBindings'),false)
+ assert.equal(save(districtProject(p,review)),before)
+ const move=await moved(context(p),review)
+ ready(move)
+ const q=parseProject(save(districtProject(p,move)))
+ assert.deepEqual(q.estates[0].gateBindings,c.estate.record.gateBindings)
+ assert.equal(save(p),before)
+ const bad=doc.estates[0]
+ bad.spec.estate.gates[1].side='north'
+ bad.targets[1].z=-40
+ assert.throws(()=>parseProject(JSON.stringify(doc)),/小区记录/)
+ q.estates[0].spec.estate.gates[0].key='renamed'
+ assert.equal((await reopen(q)).ready,false)
+})
+
+test('T03 · 单楼台基、立面重算保存设计摘要，旧版立面含室内手改时保留并提示核对',async()=>{
+ const {project,ctx,spec}=estateSite()
+ const c=await planDistrict(ctx,spec),p=parseProject(save(districtProject(project,c)))
+ const id=c.ids['home-1'],home=q=>q.objects.find(o=>o.id===id)
+ home(p).floors=4
+ home(p).floorPlans={2:{finish:'warm'}}
+ const edit=async(q,options)=>replanDistrict(context(q),await reopen(q),{estate:{home:1,...options}})
+ const raised=await edit(p,{plinthHeight:3})
+ ready(raised)
+ const q=parseProject(save(districtProject(p,raised)))
+ assert.notEqual(q.estates[0].digests[0],objectDigest(home(q)))
+ ready(await reopen(q))
+ const revised=await edit(p,{facade:'ribbon'})
+ ready(revised)
+ const restored=parseProject(save(districtProject(p,revised)))
+ const digest=restored.estates[0].digests[0]
+ assert.notEqual(digest,objectDigest(home(restored)))
+ assert.equal(home(restored).floors,4)
+ assert.deepEqual(home(restored).floorPlans,home(p).floorPlans)
+ const clean=await reopen(restored)
+ ready(clean)
+ assert.ok(!clean.issues.some(i=>i.code==='ESTATE_FACADE_REVIEW'))
+ // Older records fingerprinted the actual home at the time of the facade edit.
+ restored.estates[0].digests[0]=objectDigest(home(restored))
+ assert.equal((await reopen(restored)).ready,false)
+ delete restored.estates[0].gateBindings
+ home(restored).floors=5
+ const old=parseProject(save(restored)),review=await reopen(old)
+ ready(review)
+ assert.equal(save(districtProject(old,review)),save(old))
+ assert.ok(review.issues.some(i=>i.level==='warning'&&i.code==='ESTATE_FACADE_REVIEW'&&i.id===id))
+ const rejected=await replanDistrict(context(old),review,{estate:{era:'factory'}})
+ assert.ok(!rejected.ready&&rejected.issues.some(i=>i.level==='error'&&i.message.includes(id)),JSON.stringify(rejected.issues))
+ const move=await moved(context(old),review)
+ ready(move)
+ const next=parseProject(save(districtProject(old,move)))
+ assert.ok(next.estates[0].gateBindings)
+ assert.deepEqual(home(next),home(old))
+ assert.equal(next.estates[0].digests[0],digest)
+ const again=await reopen(next)
+ ready(again)
+ assert.ok(!again.issues.some(i=>i.code==='ESTATE_FACADE_REVIEW'))
 })
 
 test('B07/T05 · 禁建、道路重叠、锁定和过期候选无法绕过复核',async()=>{

@@ -3,19 +3,49 @@ import {roadBudget} from '../agent-sample'
 import {districtRoadAccess,DistrictGrid,SearchLimit} from '../district-sample'
 import {walkers} from '../district-walk'
 import {groundBlock} from '../eyedropper'
-import {bounds,design,touches,type Point,type Project,type Road} from '../model'
+import {bounds,design,touches,type Bounds,type Point,type Project,type Road} from '../model'
 
 type Side='left'|'right'
 interface Finding {point:Point;reason:string}
 interface Result extends Partial<Finding> {side:Side;minimum:number;passed:boolean}
 interface Stats {samples:number;writes:number;visited:number}
 export interface WalkWidthAudit {
+ frontage?:{axis:'x'|'z',min:number,max:number}
  complete:boolean
  passed:boolean
  required:number
  minimum:number
  sides:Result[]
  stats:Stats
+}
+
+// A park connects to the block between intersections. Only an existing
+// perpendicular public street spanning BOTH sidewalks is a boundary. A
+// driveway, wall, pier, partial overlap or sloping approach never is.
+function parkFrontage(project:Project,road:Road,site:Bounds):WalkWidthAudit['frontage']{
+ if(road.points.length!==2)return
+ const [a,b]=road.points
+ if(a.x!==b.x&&a.z!==b.z)return
+ const horizontal=a.z===b.z,axis=horizontal?'x':'z',across=horizontal?'z':'x'
+ const low=horizontal?'minX':'minZ',high=horizontal?'maxX':'maxZ'
+ const left=horizontal?'minZ':'minX',right=horizontal?'maxZ':'maxX'
+ let min=Math.min(a[axis],b[axis]),max=Math.max(a[axis],b[axis])
+ const box=bounds(road)
+ if(site[low]<min||site[high]>max)return
+ let changed=false
+ for(const other of project.objects){
+  if(other.kind!=='road'||other.id===road.id||other.hidden||other.network||!other.sidewalk||other.points.length!==2)continue
+  const [c,d]=other.points
+  if(c.y!==a.y||d.y!==a.y||c[axis]!==d[axis]||Math.min(c[across],d[across])>box[left]||
+    Math.max(c[across],d[across])<box[right])continue
+  const cut=bounds(other)
+  if(cut[high]<min||cut[low]>max)continue
+  if(cut[high]<site[low])min=cut[high]+1
+  else if(cut[low]>site[high])max=cut[low]-1
+  else return
+  changed=true
+ }
+ if(changed)return {axis,min,max}
 }
 
 // A left/right pair of open strips has no unambiguous through-route at
@@ -124,7 +154,7 @@ function continuous(width:number,depth:number,limit:number,cells:Uint8Array,side
 /** Synchronous, read-only ordinary-road audit on an unlinked flat project.
  * The isolated road supplies intended sides only. All occupancy and access
  * decisions use the merged scene, including manual layers and road grades. */
-export function auditWalkWidth(project:Project,input:Road,required:number,signal?:AbortSignal):WalkWidthAudit{
+export function auditWalkWidth(project:Project,input:Road,required:number,signal?:AbortSignal,park?:Bounds):WalkWidthAudit{
  signal?.throwIfAborted()
  if(!Number.isInteger(required)||required<1||required>64)throw Error('人行道净宽须为 1–64 格整数')
  const stats:Stats={samples:0,writes:0,visited:0}
@@ -144,6 +174,11 @@ export function auditWalkWidth(project:Project,input:Road,required:number,signal
  if(!road.sidewalk)return {complete:true,passed:false,required,minimum:0,stats,
   sides:names.map(side=>({side,minimum:0,passed:false,reason:'道路未设人行道'}))}
  const box={...bounds(road),minY:y,maxY:y+2}
+ const frontage=park&&parkFrontage(project,road,park)
+ if(frontage){
+  if(frontage.axis==='x'){box.minX=frontage.min;box.maxX=frontage.max}
+  else{box.minZ=frontage.min;box.maxZ=frontage.max}
+ }
  const {minX,minZ}=box,width=box.maxX-minX+1,depth=box.maxZ-minZ+1,n=width*depth
  if(n*3>500000)return unavailable(dense)
  const roads=new Map<string,Road>()
@@ -199,7 +234,9 @@ export function auditWalkWidth(project:Project,input:Road,required:number,signal
    if(s.kind!=='sidewalk')return
    const {x,z}=s,position=station(x,z)
    if(!position)return
-   const {side,start,end}=position,i=index(x,z),base=grid.cells[i]
+   const {side}=position,i=index(x,z),base=grid.cells[i]
+   const start=frontage?s[frontage.axis]===frontage.min:position.start
+   const end=frontage?s[frontage.axis]===frontage.max:position.end
    progress[i]=position.along+1
    const note=(reason:string,h:number,doubt=false)=>{
     const notes=doubt?unknown:barriers
@@ -239,7 +276,7 @@ export function auditWalkWidth(project:Project,input:Road,required:number,signal
    return {side,minimum,passed:false,...(barriers[id]??{reason:'转角或栅格断面无法维持指定净宽'})}
   })
   const minimum=Math.min(...sides.map(s=>s.minimum))
-  return {complete,passed:complete&&minimum>=required,required,minimum,sides,stats}
+  return {complete,passed:complete&&minimum>=required,required,minimum,sides,stats,...(frontage?{frontage}:{})}
  }catch(e){
   if(e instanceof SearchLimit)return unavailable(dense)
   throw e

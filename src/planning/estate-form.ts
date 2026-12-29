@@ -8,7 +8,7 @@ import {check,field,get,number,pair,select} from '../ui'
 const n=(k:string,name:string,value:number,min?:number,max?:number)=>field(name,number('estate.'+k,value,min,max),true)
 const v=(k:string)=>get('estate.'+k)
 const read=(k:string)=>v(k).valueAsNumber
-export const wallNames={brick:'实心砖墙',rail:'半墙栏杆',hedge:'绿篱'}
+export const wallNames={brick:'实心砖墙',rail:'半墙栏杆',hedge:'绿篱',openHedge:'开放式矮绿篱'}
 export const surfaceNames={plain:'素色铺装',brick:'红砖',stone:'石砖'}
 
 export function estateFields(){
@@ -30,7 +30,10 @@ export function estateFields(){
   pair(n('thickness','墙厚',1,1,3),n('postEvery','墙柱间隔',6,3,12))+
   pair(field('围墙',select('estate.style','brick',wallNames),true),field('院路铺装',select('estate.surface','plain',surfaceNames),true))+
   pair(field('主路宽',select('estate.mainWidth','3',{3:'3 格',5:'5 格',7:'7 格'}),true),n('branchWidth','支路宽',3,2,5))+
-  field('同侧其他门偏移（最多 3 个，以逗号分隔）','<input data-field="estate.more" placeholder="例如 18, 76" type="text">',true)+
+  field('其他门偏移（最多 3 个，以逗号分隔）','<input data-field="estate.more" placeholder="例如 18, 76" type="text">',true)+
+  '<details id="estateGateRoads"><summary>逐门指定方向与道路</summary><p>按偏移列表顺序设置，留空沿用主门。请将各门接驳都纳入范围。</p>'+
+  [1,2,3].map(i=>pair(field('侧门 '+i,select('estate.side'+i,'',{'':'同主门',south:'南',north:'北',east:'东',west:'西'}),true),
+   field('接入道路',select('estate.road'+i,'',{'':'同主门'}),true))).join('')+'</details>'+
   '<p>偏移从院界最小 X 或最小 Z 起算，门宽为奇数。移门请在试算通过后选择「局部重算」。</p>'+
   n('seed','随机种子',1997,0,2147483647)+'</div></div>'
 }
@@ -39,7 +42,8 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
  const enabled=v('enabled'),road=v('road') as unknown as HTMLSelectElement
  const roads=p.objects.filter(o=>o.kind==='road'&&!o.network&&!o.hidden&&o.sidewalk)
  if(!roads.length)road.add(new Option('请先创建带人行道的普通道路',''))
- for(const r of roads)road.add(new Option(r.name+' · '+r.id,r.id))
+ for(const r of roads)for(const k of ['road','road1','road2','road3'])
+  (v(k) as unknown as HTMLSelectElement).add(new Option(r.name+' · '+r.id,r.id))
  let base:DistrictSpec['estate']
  const packs=listGenerators(),picker=v('pack') as unknown as HTMLSelectElement
  for(const g of packs)picker.add(new Option(g.ref+' · '+g.packVersion,g.ref))
@@ -107,18 +111,21 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
     return Number(t)
    }):[]
    const pack=source(),era=v('era').value,style=v('style').value
+   if(positions.length>3)throw Error('最多再设 3 扇侧门')
    const surface=v('surface').value,mainWidth=Number(v('mainWidth').value),branchWidth=read('branchWidth')
    return {counts:{residential:read('count')},seed:read('seed'),estate:{
     ...(pack?{generator:{ref:pack.ref,version:pack.packVersion,digest:pack.digest}}:{}),
     ...(era?{era}:{}),...(base?.facades?{facades:base.facades}:{}),
+    ...(base?.plinths?{plinths:base.plinths}:{}),
     ...(era||pack||base?.walk||mainWidth!==3||branchWidth!==3||surface!=='plain'?{walk:{mainWidth,branchWidth,surface}}:{}),
     version:1,key:base?.key,boundary:{minX:read('minX'),maxX:read('maxX'),minZ:read('minZ'),maxZ:read('maxZ')},
     layout:v('layout').value,crowding:read('crowding'),minGap:read('minGap'),greenReservePercent:read('greenReservePercent'),
     wall:{height:read('height'),postEvery:read('postEvery'),thickness:read('thickness'),
      ...(era||pack||base?.wall.style||style!=='brick'?{style}:{})},
     building:{width:read('width'),depth:read('depth'),floors:read('floors'),plinthHeight:read('plinthHeight')},
-    gates:[read('offset'),...positions].map((offset,i)=>({side,key:base?.gates[i]?.key,offset,
-     required:base?.gates[i]?.required,width:i&&base?.gates[i]?base.gates[i].width:read('gateWidth'),targetRoadIds:[road.value]}))}}
+    gates:[read('offset'),...positions].map((offset,i)=>({side:i?v('side'+i).value||side:side,key:base?.gates[i]?.key,offset,
+     required:base?.gates[i]?.required,width:i&&base?.gates[i]?base.gates[i].width:read('gateWidth'),
+     targetRoadIds:[i?v('road'+i).value||road.value:road.value]}))}}
   },
   write(spec:DistrictSpec){
    base=spec.estate
@@ -126,6 +133,12 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
    display()
    if(!base)return
    const gate=base.gates[0]
+   for(const i of [1,2,3]){
+    const g=base.gates[i]
+    v('side'+i).value=g&&g.side!==gate.side?g.side:''
+    v('road'+i).value=g&&g.targetRoadIds[0]!==gate.targetRoadIds[0]?g.targetRoadIds[0]:''
+   }
+   $<HTMLDetailsElement>('estateGateRoads').open=base.gates.some(g=>g.side!==gate.side||g.targetRoadIds[0]!==gate.targetRoadIds[0])
    picker.value=base.generator?.ref??''
    source()
    put({era:base.era??'',style:base.wall.style??'brick',mainWidth:3,branchWidth:3,surface:'plain',...base.walk})

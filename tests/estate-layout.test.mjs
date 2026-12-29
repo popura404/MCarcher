@@ -94,10 +94,10 @@ test('B06 · openings reserve independent posts and stay clear of thick corners'
  second.offset++
  assert.equal(run().targets.length,2)
  second.side='north'
- assert.throws(run,/同侧/)
+ assert.throws(run,/未找到指定人行道/)
  second.side='south'
  second.targetRoadIds=['other']
- assert.throws(run,/同一条/)
+ assert.throws(run,/指定.*普通道路/)
  second.targetRoadIds=gate.targetRoadIds
  second.key=gate.key
  assert.throws(run,/重复/)

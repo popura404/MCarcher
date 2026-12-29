@@ -31,7 +31,7 @@ function result(report:DistrictReport,objects:Item[],skipped:number,points:Point
    const origin=[i.entryKey?esc(i.entryKey):'',i.blockerId?name(i.blockerId):i.source?sources[i.source]:'',esc(i.state),i.protected?'保护区':'',i.baseUnknown?'底图未知':''].filter(Boolean)
    return '<p class="districtIssue" data-issue="'+i.code+'">'+locate(i.at,'定位')+' '+origin.join(' · ')+'<br>'+esc(i.hint)+'</p>'
   }).join('')
-  const rows=b.entries?.map(e=>'<p>'+locate(e.entry,e.key==='main'?'正门':esc(e.key))+' '+verdict[e.status]+
+  const rows=b.entries?.map(e=>'<p>'+locate(e.entry,e.key==='main'?'正门':esc(e.key))+(e.required?' · 必达 ':' · 可选 ')+verdict[e.status]+
    ' · 连续净宽 '+e.openWidth+' 格'+(e.distance!==null?' · '+e.distance+' 步':'')+' '+locate(e.target,'人行道')+'</p>').join('')
   return '<div class="districtResult" data-status="'+b.status+'"><b>'+name(b.id)+'</b> · '+verdict[b.status]+
    (rows||((b.distance!==null?' · '+b.distance+' 步':'')+' '+locate(b.entry,'正门')+locate(b.target,'人行道')))+issues+'</div>'

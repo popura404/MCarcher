@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto'
+import {fillStreets} from '../src/infill/types'
 import type {World} from '../world/index.cjs'
 import type {Project} from '../src/model'
 import {cleanName} from '../src/design-limits'
@@ -33,18 +34,18 @@ function report(c:DistrictCandidate,districtId:string){
  const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
  const {buildings,...counts}=access
  return structuredClone({
-  ...(c.fill?{fill:{estimate:c.fill.estimate,parcels:c.fill.parcels,yardObjects:c.fill.street?.links.length??0,
+  ...(c.fill?{fill:{estimate:c.fill.estimate,parcels:c.fill.parcels,yardObjects:fillStreets(c.fill).reduce((n,s)=>n+s.links.length,0),
    estates:c.fill.estates.map(r=>({key:r.spec.estate.key,revisit:r.groups[0][0],area:r.spec.area})),
    parks:c.fill.landscapes.map(r=>({key:r.spec.key,area:r.area}))}}:{}),
   ...(c.landscape?{landscape:{kind:c.landscape.record.spec.kind,key:c.landscape.record.spec.key,trees:c.landscape.trees,
    shrubs:c.landscape.shrubs,paths:c.landscape.paths,furniture:c.landscape.furniture,target:c.landscape.target,
    skippedCount:c.landscape.skippedCount,skipped:c.landscape.skipped,truncated:c.landscape.skippedCount>c.landscape.skipped.length,
-   width:c.landscape.width,objects:c.landscape.record.links.map(({key,id})=>({key,id}))}}:{}),
+   coverage:c.landscape.coverage,width:c.landscape.width,objects:c.landscape.record.links.map(({key,id})=>({key,id}))}}:{}),
   ...(c.street?{street:{trees:c.street.trees,shrubs:c.street.shrubs,furniture:c.street.furniture,target:c.street.target,
    skippedCount:c.street.skippedCount,skipped:c.street.skipped,truncated:c.street.skippedCount>c.street.skipped.length,
-   width:c.street.width,objects:c.street.record.links.map(({key,id})=>({key,id}))}}:{}),
+   coverage:c.street.coverage,width:c.street.width,objects:c.street.record.links.map(({key,id})=>({key,id}))}}:{}),
   ...(c.estate?{estate:{groups:c.estate.record.groups,metrics:c.estate.metrics,wallIds:c.estate.record.wallIds,
-   pathIds:c.estate.record.pathIds,exit:c.estate.evidence}}:{}),
+   pathIds:c.estate.record.pathIds,exit:c.estate.evidence,removed:c.estate.removed}}:{}),
   ...(c.city?{city:{
    algorithm:c.city.record.algorithm,variant:c.city.record.variant,locks:c.city.locks,
    before:c.city.before,scores:c.city.scores,decisions:choiceNotes(c.city.scores),stages:['site','land','banks','network','lots','buildings','finish'],

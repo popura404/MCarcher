@@ -13,19 +13,20 @@ import type {StreetRecord} from './types'
 import {auditWalkWidth} from './width'
 import {profileClear} from './spec'
 
-export type GatePlants={street:StreetRecord,changed:string[],removed:string[]}
+export type GatePlants={street:StreetRecord,others?:StreetRecord[],changed:string[],removed:string[]}
 
 /** A gate edit owns only its immediate clearance and its connector.
  * Check actual occupied cells, never the bounding box of a whole tree. */
 export async function clearGate(source:SamplingContext,project:Project,old:EstateRecord,record:EstateRecord,street:StreetRecord,
  road:Road,c:DistrictCandidate,options:PlanOptions):Promise<GatePlants|undefined>{
- const {estate,area}=record.spec,{at,outward,reach,thickness}=estateAxes(estate)
+ const {estate,area}=record.spec,full=street.spec.allowCanopyOverWalk===false
  const changed=estate.gates.flatMap((gate,i)=>{
   if(gate.offset===old.spec.estate.gates[i].offset)return []
+  const {at,outward,reach,thickness}=estateAxes(estate,gate)
   const half=Math.floor(gate.width/2)+1,t=record.targets[i]
   const a=at(gate.offset-half,reach-thickness-3),b=at(gate.offset+half,outward(t.x,t.z))
   return [{minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z),
-   minY:project.ground,maxY:project.ground+4}]
+   minY:project.ground,maxY:project.ground+(full?16:4)}]
  })
  if(!changed.length)return
  const byId=new Map(project.objects.map(o=>[o.id,o])),keep=new Map<string,Item>()
@@ -36,7 +37,7 @@ export async function clearGate(source:SamplingContext,project:Project,old:Estat
  const approach=new Set<string>()
  generate([after],(x,_,z)=>{approach.add(x+','+z)})
  generate([before],(x,_,z)=>{approach.delete(x+','+z)})
- const path={...bounds(after),maxY:project.ground+2}
+ const path={...bounds(after),maxY:project.ground+(full?16:2)}
  const affected=new Map<string,string>()
  let budget=0
  for(const l of street.links){
@@ -75,8 +76,10 @@ export async function clearGate(source:SamplingContext,project:Project,old:Estat
   throw Error('移门后无法满足绿化最低树数，请调整门位')
  // Preserve layer order and recheck the entire street, even for an empty planting strip.
  const removed=[...relink].filter(id=>!next.has(id))
+ const yardOnly=street.links.length>0&&street.links.every(l=>l.key.includes('-yard-'))
  const width=auditWalkWidth({...scene,objects:proposedStreet(project,batch.items,removed)},road,
-  Math.max(profileClear(road),street.spec.clearWidth),options.signal)
+  Math.max(profileClear(road),street.spec.clearWidth),options.signal,yardOnly?area:undefined)
+ if(width.frontage)c.issues.push({code:'GATE_FRONTAGE',level:'warning',message:'院内绿化仅复核所接街段净宽，未穿越交叉道路'})
  if(!width.complete||!width.passed)throw Error('移门后人行道连续净宽未通过复核')
  if(!affected.size&&links.length===street.links.length)return
  c.batches.push(...batch.batches)

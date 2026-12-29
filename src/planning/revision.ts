@@ -4,7 +4,7 @@ import {check,field,get,icon,number,pair,select} from '../ui'
 import type {DistrictCandidate,DistrictRevision,Use} from '../urban/types'
 import {half} from '../urban/intent-site'
 import {range} from './assistant'
-import {eraNames,type EstateEdit,type EstateEra,type WallStyle,type WalkSurface} from '../estate/spec'
+import {eraNames,estatePlinth,type EstateEdit,type EstateEra,type WallStyle,type WalkSurface} from '../estate/spec'
 import {wallNames,surfaceNames} from './estate-form'
 import type {Facade} from '../../engine/model.ts'
 import {purposes,styleKey,type planChoices} from './choices'
@@ -18,7 +18,14 @@ const directions=(a:Bounds)=>({all:a,west:half(a,'west'),east:half(a,'east'),nor
 const controls=(label:string,id:string,symbol:string)=>'<button type="button" id="'+id+'">'+icon(symbol)+label+'</button>'
 export function revisionFields(choices:ReturnType<typeof planChoices>){
  return `<div class="planGroup" id="estateEdit" hidden>
-  ${field('本次调整',select('estateChange','gate',{gate:'移动院门',era:'整院更换年代',finish:'围墙与铺装',facade:'单栋立面'}))}
+  ${field('本次调整',select('estateChange','gate',{gate:'移动院门',resize:'栋数与拥挤度',plinth:'单栋台基',era:'整院更换年代',finish:'围墙与铺装',facade:'单栋立面'}))}
+  <div id="editEstateResize" hidden>
+  ${pair(field('目标栋数',number('resizeCount',6,1,32)),field('拥挤度',number('resizeCrowding',45,0,100)))}
+  <p>在原院界内重排。减少栋数会从末号楼开始撤出，请先查看移除清单。锁定或手改冲突时会停止。</p>
+  </div><div id="editEstatePlinth" hidden>
+  ${pair(field('楼号',number('plinthHome',1,1,32)),field('新台基高',number('newPlinth',2,0,4)))}
+  <p>联动调整本栋首层、门廊、直梯及院内支路，保留其他住宅。</p>
+  </div>
   <div id="editEstateGate">
   ${field('选择院门',select('editGateKey','',{}))}
   <p id="estateGateHint"></p>
@@ -122,12 +129,20 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    const gates=spec.estate.gates,picker=get('editGateKey') as unknown as HTMLSelectElement
    picker.replaceChildren(...gates.map((g,i)=>new Option((i?'侧门 '+i:'主门')+' · '+g.offset+' 格',g.key)))
    const change=revision.estate,mode=get('estateChange')
-   mode.value=!change||'gateOffset' in change?'gate':'era' in change?'era':'facade' in change?'facade':'finish'
+   mode.value=!change||'gateOffset' in change?'gate':'era' in change?'era':'facade' in change?'facade':
+    'plinthHeight' in change?'plinth':'count' in change||'crowding' in change?'resize':'finish'
    const chooseEdit=()=>{
-    for(const part of ['Gate','Era','Finish','Facade'])$('editEstate'+part).hidden=mode.value!==part.toLowerCase()
+    for(const part of ['Gate','Era','Finish','Facade','Resize','Plinth'])$('editEstate'+part).hidden=mode.value!==part.toLowerCase()
    }
    mode.onchange=chooseEdit
    chooseEdit()
+   const home=get('plinthHome'),height=get('newPlinth')
+   home.max=String(spec.counts.residential)
+   home.value=String(change&&'plinthHeight' in change?change.home:1)
+   home.oninput=()=>{height.value=String(estatePlinth(spec.estate!,home.valueAsNumber))}
+   height.value=String(change&&'plinthHeight' in change?change.plinthHeight:estatePlinth(spec.estate,1))
+   get('resizeCount').value=String((change&&'count' in change?change.count:undefined)??spec.counts.residential)
+   get('resizeCrowding').value=String((change&&'crowding' in change?change.crowding:undefined)??spec.estate.crowding)
    get('newEra').value=change&&'era' in change?change.era:spec.estate.era??'garden'
    get('newWall').value=change&&'wall' in change?change.wall?.style??'':''
    get('newSurface').value=change&&'walk' in change?change.walk?.surface??'':''
@@ -137,7 +152,7 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    if(change&&'gateKey' in change&&change.gateKey)picker.value=change.gateKey
    const choose=()=>{
     const gate=gates[picker.selectedIndex],axis=gate.side==='north'||gate.side==='south'?'X，正向为东':'Z，正向为南'
-    $('estateGateHint').textContent='当前偏移 '+gate.offset+' 格。从最小 '+axis+'。'
+    $('estateGateHint').textContent=({north:'北门',south:'南门',east:'东门',west:'西门'})[gate.side]+' → '+gate.targetRoadIds[0]+' · 当前偏移 '+gate.offset+' 格。从最小 '+axis+'。'
     get('newGateOffset').value=String(gate.offset)
    }
    choose()
@@ -232,6 +247,8 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    if(site?.spec.estate){
     const mode=get('estateChange').value
     if(mode==='era')return {estate:{era:get('newEra').value as EstateEra}}
+    if(mode==='resize')return {estate:{count:get('resizeCount').valueAsNumber,crowding:get('resizeCrowding').valueAsNumber}}
+    if(mode==='plinth')return {estate:{home:get('plinthHome').valueAsNumber,plinthHeight:get('newPlinth').valueAsNumber}}
     if(mode==='facade')return {estate:{home:get('editHome').valueAsNumber,facade:get('newFacade').value as Facade}}
     if(mode==='finish'){
      const style=get('newWall').value as WallStyle,surface=get('newSurface').value as WalkSurface

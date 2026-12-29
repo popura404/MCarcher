@@ -1,0 +1,92 @@
+'use strict'
+// Uses the same isolated profile, disabled network and disposable workspace
+// as the planning UI checks. Only --shots keeps images under .qa/doors-ui.
+const assert=require('node:assert/strict')
+const {runQA,fail}=require('./planning-ui-qa.cjs')
+
+const home=p=>p.objects.find(o=>o.kind==='building')
+const entry=(p,key)=>home(p).entranceDesign.entries.find(e=>e.key===key)
+
+async function main(){
+ const {doorsExamples}=await import('./doors-example.mjs')
+ const {single:site,'shop-house':shops}=await doorsExamples()
+ await runQA('doors',{site,shops},async({page,loc,control,action,fill,settle,shot,save,open,content})=>{
+  const inspector='#inspector'
+  const edit=k=>control('entry.'+k,inspector)
+  const number=(k,v)=>fill('entry.'+k,v,inspector)
+  async function photo(name){
+   await settle()
+   await edit('stairWidth').evaluate(el=>el.scrollIntoView({block:'center'}))
+   await shot(name)
+  }
+  async function inspect(n,capture=false){
+   await loc('#inspector [data-do="inspectDistrict"]').click()
+   const result=loc('#districtPanel .districtResult')
+   await result.waitFor()
+   assert.equal(await result.getAttribute('data-status'),'pass',await result.textContent())
+   assert.equal(await result.locator('p').filter({hasText:'可通行'}).count(),n)
+   if(n===5){
+    assert.match(await result.textContent(),/shop-2.*可选 可通行/)
+    assert.equal(await result.locator('p').filter({hasText:'必达 可通行'}).count(),4)
+    if(capture)await shot('door-check')
+   }
+   await page.keyboard.press('Escape')
+   await loc('#districtPanel').waitFor({state:'hidden'})
+  }
+  assert.equal(await edit('height').inputValue(),'2')
+  await photo('single-porch')
+  await number('height',4)
+  assert.match(await loc(inspector).textContent(),/地面 Y 64 · 门槛 Y 68 · 门前需留 7 格/)
+  await inspect(1)
+  const raised=await save('raised')
+  assert.equal(home(raised).y,68)
+  await action('undo')
+  assert.equal(await edit('height').inputValue(),'2')
+  await action('redo')
+  assert.deepEqual(content(await save('raised-again')),content(raised))
+  console.log('单栋台基调整、巡检和撤销重做通过')
+
+  await open('shops',shops.project)
+  await photo('five-doors')
+  await edit('door').selectOption('shop-2')
+  assert.ok(!await edit('required').isChecked())
+  assert.ok(await edit('independent').isChecked())
+  assert.equal(await edit('depth').inputValue(),'4')
+  assert.equal(await edit('stairMaterial').inputValue(),'minecraft:oak_stairs')
+  await photo('shop-2')
+  await inspect(5,true)
+  await edit('required').check()
+  await number('depth',2)
+  await edit('stairWidth').selectOption('1')
+  const changed=await save('custom')
+  const second=entry(changed,'shop-2')
+  assert.equal(second.required,undefined)
+  assert.deepEqual([second.porch.depth,second.porch.stairWidth],[2,1])
+  for(const k of ['shop-1','shop-3','main'])assert.deepEqual(entry(changed,k),entry(shops.project,k))
+  assert.deepEqual(home(changed).floorPlans,home(shops.project).floorPlans)
+  assert.deepEqual(home(changed).assembly,home(shops.project).assembly)
+  await action('undo')
+  assert.equal(await edit('stairWidth').inputValue(),'3')
+  await action('redo')
+  assert.deepEqual(content(await save('redo')),content(changed))
+
+  await open('custom',changed)
+  await edit('door').selectOption('shop-2')
+  assert.ok(await edit('required').isChecked())
+  assert.equal(await edit('stairWidth').inputValue(),'1')
+  await edit('required').uncheck()
+  await edit('independent').uncheck()
+  assert.equal(await edit('depth').count(),0)
+  const shared=await save('shared')
+  assert.equal(entry(shared,'shop-2').porch,undefined)
+  assert.equal(entry(shared,'shop-2').required,false)
+  await edit('independent').check()
+  assert.equal(await edit('stairMaterial').inputValue(),home(shared).entranceDesign.porch.stairMaterial)
+  await edit('door').selectOption('main')
+  assert.equal(await edit('required').count(),0)
+  assert.equal(await edit('stairWidth').inputValue(),'5')
+  await inspect(5)
+  console.log('四铺和住宅主入口逐门巡检、独立门廊、可选切换和重开通过')
+ })
+}
+main().catch(fail)

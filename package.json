@@ -22,6 +22,8 @@
     "planning:street": "node tools/street-example.mjs",
     "planning:landscape": "node tools/landscape-example.mjs",
     "planning:era": "node tools/era-example.mjs",
+    "planning:neighborhood": "node tools/neighborhood-example.mjs",
+    "planning:doors": "node tools/doors-example.mjs",
     "planning:audit": "node tools/city-audit.mjs",
     "planning:bench": "node tools/city-bench.mjs",
     "desktop:check": "tsc --noEmit -p desktop/tsconfig.json",

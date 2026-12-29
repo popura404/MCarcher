@@ -25,7 +25,26 @@ export async function planDistrict(source:SamplingContext,raw:unknown,options:Pl
   if(JSON.stringify(spec)!==JSON.stringify(original))throw Error('先重新勘测已确认街区，再局部重算参数')
  }
  if(spec.street||spec.landscape)return computeGreenery(source,spec,options)
- if(spec.estate)return computeEstate(source,{...spec,estate:spec.estate},options)
+ if(spec.estate){
+  const estate=spec.estate,c=await computeEstate(source,{...spec,estate},options)
+  // Compare two fully inspected drafts on new sites only. The alternate
+  // draft never supplies objects, IDs, or batches to the selected plan.
+  if(options.relief&&!spec.revisit&&spec.counts.residential>1&&c.ready){
+   const layout=estate.layout==='rows'?'staggered':'rows'
+   options.onProgress?.('比较行列与错列布局',0,1)
+   const other=await computeEstate(source,{...spec,estate:{...estate,layout}},{signal:options.signal,singleBatch:options.singleBatch})
+   options.onProgress?.('比较行列与错列布局',1,1)
+   options.signal?.throwIfAborted()
+   assertPrevious(source.project,c)
+   c.estateComparison={layout,result:other.ready&&other.estate?{
+    metrics:other.estate.metrics,passed:other.access.passed,
+    longest:Math.max(0,...other.access.buildings.map(b=>b.distance??0)),
+    writes:other.batches.reduce((sum,b)=>sum+b.writes,0)
+   }:{reason:other.issues.find(i=>i.level==='error')?.message??'未通过复核'}}
+   c.reviewKey=reviewKey(source.project,c)
+  }
+  return c
+ }
  if(spec.city)return computeCity(source,{...spec,city:spec.city},options)
  return compute(source,spec,options)
 }

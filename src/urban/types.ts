@@ -186,6 +186,10 @@ export interface DistrictCandidate {
  landscape?:import('../streets/types').LandscapeReview
  street?:import('../streets/types').StreetReview
  estate?:import('../estate/types').EstateReview
+ estateComparison?:{
+  layout:'rows'|'staggered'
+  result:{metrics:import('../estate/types').EstateLayout['metrics'],passed:number,longest:number,writes:number}|{reason:string}
+ }
  comparison?:import('../city/relief').Comparison
  city?:import('../city/types').CityReview
  spec:DistrictSpec

@@ -112,8 +112,9 @@ function fillIntent({spec:base,project,prompt,objects,previous}:Site){
  if(eras.length>1)throw Error('请为本次填充选择一个年代')
  const roads=objects.filter(o=>o.kind==='road'&&o.sidewalk&&!o.network)
  const named=roads.filter(o=>prompt.includes(o.id)||o.name&&o.name!=='道路'&&prompt.includes(o.name))
- const roadId=named.length===1?named[0].id:base.fill?.roadId??(roads.length===1?roads[0].id:undefined)
- if(named.length>1||!roadId)throw Error('请先选一条有公共人行道的普通道路')
+ const roadId=named[0]?.id??base.fill?.roadId??(roads.length===1?roads[0].id:undefined)
+ if(!roadId)throw Error('请先选一条有公共人行道的普通道路')
+ const additionalRoadIds=named.length>1?named.slice(1).map(o=>o.id):named.length?undefined:base.fill?.additionalRoadIds
  const era=eras[0]??base.fill?.era
  if(!era)throw Error('请选择要填充的年代，例如「按九十年代商住街自动填充」')
  const count=(pattern:RegExp,current?:number)=>{
@@ -122,7 +123,7 @@ function fillIntent({spec:base,project,prompt,objects,previous}:Site){
   return values[0]??current
  }
  const spec=districtSpec(project,{area:base.area,keepIds:base.keepIds,noBuild:base.noBuild,seed:base.seed,
-  fill:{roadId,era,planting:off?false:green||base.fill?.planting,maxEstates:count(/(\d+)个?小区/g,base.fill?.maxEstates),
+  fill:{roadId,additionalRoadIds,era,planting:off?false:green||base.fill?.planting,maxEstates:count(/(\d+)个?小区/g,base.fill?.maxEstates),
    homesPerEstate:count(/每(?:院|个?小区)(\d+)栋/g,base.fill?.homesPerEstate),
    maxFrontages:count(/沿街(?:楼|商住楼)?(?:最多)?(\d+)栋/g,base.fill?.maxFrontages)}})
  const f=spec.fill!

@@ -7,6 +7,7 @@ import {compileBoxes} from '../structure'
 import {materialResolver} from '../terrain/properties'
 import {variation} from '../urban/lot-appearance'
 import {landscapeItem,slotKey} from './plant'
+import {canopyBudget} from './canopy'
 import {facing} from './slots'
 import type {LandscapeSpec,PlantResult} from './types'
 
@@ -58,7 +59,8 @@ function survey(p:Project,s:LandscapeSpec,a:Bounds,pathId?:string,signal?:AbortS
   if(o.id===pathId&&(o.kind!=='prefab'||o.hidden||b.minY!==y||b.maxY!==y||
    !hit(a,b.minX,b.minZ)||!hit(a,b.maxX,b.maxZ)))throw Error('保留园路已隐藏、移出范围或不再与地面同高')
   if(o.kind==='building'){
-   for(const q of buildingRegions(o,true))exclude({...q,minX:q.minX-1,maxX:q.maxX+1,minZ:q.minZ-1,maxZ:q.maxZ+1})
+   const gap=s.avoidWindows===undefined?1:s.avoidWindows?3:0
+   for(const q of buildingRegions(o,true))exclude({...q,minX:q.minX-gap,maxX:q.maxX+gap,minZ:q.minZ-gap,maxZ:q.maxZ+gap})
    for(const entry of buildingEntries(o))for(const l of entry.lanes){
     exclude({...clip,minX:l.x+Math.min(l.dx*12,0)-1,maxX:l.x+Math.max(l.dx*12,0)+1,
      minZ:l.z+Math.min(l.dz*12,0)-1,maxZ:l.z+Math.max(l.dz*12,0)+1})
@@ -148,20 +150,21 @@ export function plantPark(p:Project,s:LandscapeSpec,a:Bounds,keep:Map<string,Ite
  route(g,!!old)
  const {occupied,index,X,Z,path,y,w}=g,dist=margins(g)
  const out:PlantResult={items:[],trees:0,shrubs:0,furniture:0,target:0,skipped:[]}
+ const budget=canopyBudget(out,edit,s.coveragePercent,keep,()=>true,signal)
  const held=new Set([...keep.keys()].map(slotKey)),limit=Math.min(256,512-keep.size)
  if(!old){
   if(limit<=0)throw Error('公园物件数量已达上限，无法增设园路')
   out.items.push(paving(g,pathKey)!)
  }
  const available=()=>out.items.length<limit-Number(!held.has(lawnKey))
- for(let i=0;i<path.length;i++)if(path[i])occupied[i]|=31
+ for(let i=0;i<path.length;i++)if(path[i])occupied[i]|=s.allowCanopyOverWalk===false?ALL:31
  function place(o:Item){
   const b=bounds(o)
   if(o.kind!=='prefab'||!hit(edit,b.minX,b.minZ)||!hit(edit,b.maxX,b.maxZ)||
    b.minY<edit.minY||b.maxY>Math.min(edit.maxY,319))return false
   let valid=true
   generate([o],(x,h,z)=>{if(occupied[index(x,z)]&1<<(h-y))valid=false})
-  if(!valid)return false
+  if(!valid||o.id.startsWith('tree-')&&budget&&!budget(o))return false
   generate([o],(x,h,z)=>{occupied[index(x,z)]|=1<<(h-y)})
   out.items.push(o)
   return true

@@ -70,8 +70,8 @@ export function buildingEntrances(input:Building):BuildingEntrance[]{
 
 export function buildingEntries(input:Building){
   const b=makeBuilding(input.id,input.x,input.y,input.z,input),g=buildingGeometry(b)
-  return localEntries(b).map(({key,role,x,width,minWidth})=>({
-    key,role,required:true,minWidth,lanes:opening(b,g,x,b.depth-1,width)
+  return localEntries(b).map(({key,role,x,width,minWidth,required})=>({
+    key,role,required,minWidth,lanes:opening(b,g,x,b.depth-1,width)
   }))
 }
 
@@ -476,8 +476,8 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
       const slot=access&&sy>0&&sy<=2?access.cells.get(f*access.stride+key):undefined
       let material:string
       if(y<0)material=b.entranceDesign!.base.material
-      else if(y===0)material=z===d-1&&thresholds?.some(e=>x>=e.x&&x<e.x+e.width)?
-        b.entranceDesign!.porch.thresholdMaterial:flooring[0]
+      else if(y===0)material=z===d-1?
+        thresholds?.find(e=>x>=e.x&&x<e.x+e.width)?.porch?.thresholdMaterial??flooring[0]:flooring[0]
       else if(y>=high)material=facade?.at(x,y,z)??rooftop(x,y,z)
       else if(access&&y<=6&&access.portals.has(key))material=AIR
       else if(step!==undefined&&step>=1&&step<=5){

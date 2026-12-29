@@ -44,7 +44,7 @@ function details(project:Project,answer:DistrictUnderstanding){
   if(spec.street)result.push('净宽至少 '+spec.street.clearWidth+' 格 · '+(spec.street.pavingOnly?'保留全部绿植':'株距 '+spec.street.spacing+' 格'))
   else if(spec.landscape)result.push('株距 '+spec.landscape.spacing+' 格 · 最低树数 '+spec.landscape.minimumTrees+' 棵')
   else if(spec.estate)result.push('院门 '+spec.estate.gates.length+' 处 · 主路宽 '+(spec.estate.walk?.mainWidth??3)+' 格')
-  else if(spec.fill)result.push('沿用道路 '+spec.fill.roadId+' · 每院 '+spec.fill.homesPerEstate+' 栋')
+  else if(spec.fill)result.push('沿用道路 '+[spec.fill.roadId,...spec.fill.additionalRoadIds??[]].join('、')+' · 每院 '+spec.fill.homesPerEstate+' 栋')
   else if(spec.city)result.push((spec.city.water==='none'?'大道 ':'滨河大道 ')+spec.city.boulevard+' · 街道 '+spec.city.street+
    (spec.city.water==='new'?' · 水位 Y'+spec.city.waterY:spec.city.water==='existing'?' · 保留现有水位':''))
   else result.push('主干路 '+mainWidth+' 格 · '+(spacing?'支路 '+branchWidth+' 格 · 间距 '+spacing+' 格':'不建支路'))

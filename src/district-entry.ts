@@ -16,8 +16,8 @@ export function districtEntries(b:Building){
 /** A lane starts at a leaf of one door. For wide openings a narrower
  * stair may require a sideways step on the last row of the landing. */
 export function entryGroups(b:Building){
- const porch=b.entranceDesign?.porch
  return buildingEntries(b).map(entry=>{
+  const porch=b.entranceDesign?.entries?.find(o=>o.key===entry.key)?.porch??b.entranceDesign?.porch
   const center=Math.floor((entry.lanes.length-1)/2)
   const lanes=entry.lanes.map((l,i)=>{
    const points=channel(b,l),run=[points.outside]
@@ -38,7 +38,7 @@ export function entryGroups(b:Building){
     }
     for(let d=depth+1;d<=depth+h+1;d++)add(d)
    }
-   return {...points,run,aisle}
+   return {...points,run,aisle,porch}
   })
   return {...entry,lanes}
  })
@@ -49,7 +49,7 @@ type Lane=EntryGroup['lanes'][number]
 /** Inspect the same real cells for entry-only review and for estate
  * routing. A pass on a nearby stair cannot hide a defective straight run. */
 export function checkLane(g:DistrictGrid,walk:ReturnType<typeof walkers>,b:Building,lane:Lane):Obstruction|undefined{
- const {door,aisle,outside,run}=lane,porch=b.entranceDesign?.porch
+ const {door,aisle,outside,run,porch}=lane
  const dir=normals.findIndex(([dx,dz])=>outside.x-door.x===dx&&outside.z-door.z===dz)
  let doubt:Obstruction|undefined
  for(const at of [...aisle,door,outside]){

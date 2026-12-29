@@ -168,8 +168,10 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
   if(counts.warehouse||counts.shop||counts.residential<1||counts.residential>32)
    throw Error('每个小区仅支持 1–32 栋住宅，超过 32 栋请分院规划，例如 33 栋可拆成 17 + 16 栋')
   if(connections.length||ids(a.excludedLotIds,'排除地块').length)throw Error('请在院门指定公共道路，无需提供沿街接点或地块')
-  const road=objects.get(estate.gates[0].targetRoadIds[0])
-  if(road?.kind!=='road'||road.hidden||road.network||!road.sidewalk)throw Error('请指定一条可见、有公共人行道的普通道路')
+  for(const gate of estate.gates){
+   const road=objects.get(gate.targetRoadIds[0])
+   if(road?.kind!=='road'||road.hidden||road.network||!road.sidewalk)throw Error('请指定一条可见、有公共人行道的普通道路 · '+gate.key)
+  }
   if(project.estates?.some(r=>r.spec.estate.key===estate.key&&estateId(r)!==revisit))throw Error('小区编号重复，请重新勘测原小区或更换编号')
  }
  for(const id of keepIds)if(!objects.has(id))throw Error('找不到保留对象 '+id)
@@ -220,8 +222,9 @@ export function districtRevision(project:Project,previous:DistrictCandidate,raw:
  if(base.estate){
   const input=fields(raw,['estate'],'小区重算参数')
   const estate=estateRevision(base.estate,input.estate,base.area,base.counts.residential)
-  const spec=districtSpec(project,{...base,estate})
   const change=structuredClone(input.estate as EstateEdit)
+  const counts='count' in change?{...base.counts,residential:change.count}:base.counts
+  const spec=districtSpec(project,{...base,counts,estate})
   if('gateOffset' in change)change.gateKey??=estate.gates[0].key
   return {edit:{estate:change} as DistrictRevision,spec}
  }

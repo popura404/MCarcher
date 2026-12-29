@@ -164,12 +164,25 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  const verify=s?'核对绿化与通行':'核对人行道连续净宽'
  onProgress?.(verify,0,1)
  const summary={...totals,target,skippedCount,skipped:result.skipped.slice(0,32),removed,retained:retained.map(o=>o.id)}
+ const {coverage}=result
+ if(coverage&&coverage.canopy>coverage.limit)c.issues.push({code:'CANOPY_RETAINED',level:'warning',
+  message:'保留树木的树冠已覆盖 '+coverage.canopy+' 格，超过本轮上限 '+coverage.limit+' 格。未移除保留树木'})
+ const facility=s?.railing?'railing':!pavingOnly&&street?.streetscape
+ if(facility&&facility!=='none'&&facility!=='auto'&&!links.some(l=>l.key.startsWith(facility+'-')))
+  c.issues.push({code:'FACILITY_SPACE',level:'warning',message:'没有可布置所选街景设施的连续空间，请核对净空、道路边界和保护范围'})
+ const cover=coverage?{coverage}:{}
  const approach=s?.kind==='park'?streetRoad(proposal,s.targetId):paved
- const width=approach&&auditWalkWidth(proposal,approach,street?.clearWidth??Math.max(profileClear(approach),s!.clearWidth),signal)
+ const width=approach&&auditWalkWidth(proposal,approach,street?.clearWidth??Math.max(profileClear(approach),s!.clearWidth),signal,
+  s?.kind==='park'?site:undefined)
+ if(width?.frontage){
+  const {axis,min,max}=width.frontage
+  c.issues.push({code:'PARK_FRONTAGE',level:'warning',message:'公园两侧净宽仅核对所在街段 '+axis.toUpperCase()+
+   ' '+min+' 至 '+max+'，不跨越交叉道路'})
+ }
  if(s){
   const record={version:1 as const,spec:s,area:site,links}
   proposal.landscapes=[...project.landscapes?.filter(r=>r.spec.key!==s.key)??[],record]
-  c.landscape={...summary,record,width,paths:links.filter(l=>l.key.startsWith('path-park-')).length}
+  c.landscape={...summary,...cover,record,width,paths:links.filter(l=>l.key.startsWith('path-park-')).length}
   if(!links.length&&!removed.length)c.issues.push({code:'LANDSCAPE_EMPTY',level:'error',message:'此范围没有可布置的绿化，请检查目标、密度与退让距离'})
   if(s.kind==='park')try{auditPark(proposal,s,site,signal)}catch(e){
    check()
@@ -181,7 +194,7 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   const config={...settings,roadId}
   const priorStreet=streetRecord(working,roadId)
   const record:StreetRecord=pavingOnly&&priorStreet?{...priorStreet,links}:{version:1,spec:config,area:site,links}
-  c.street={...summary,record,width:width!}
+  c.street={...summary,...cover,record,width:width!}
  }
  c.network.connected=!width||width.complete&&width.passed
  for(const side of width?.sides??[])if(!side.passed)c.issues.push({code:'SIDEWALK_WIDTH',level:'error',point:side.point,
@@ -193,7 +206,7 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  else if(target>totals.trees)c.issues.push({code:'TREE_TARGET',level:'warning',
   message:'目标 '+target+' 棵，实际 '+totals.trees+' 棵。其余 '+(target-totals.trees)+' 个位置改种灌木或留空'})
  for(const r of project.estates??[]){
-  if(r.spec.estate.gates[0].targetRoadIds[0]!==roadId&&!touches(r.spec.area,spec.area))continue
+  if(!r.spec.estate.gates.some(g=>g.targetRoadIds[0]===roadId)&&!touches(r.spec.area,spec.area))continue
   const audit=await auditEstate(proposal,r,signal)
   for(const k of ['passed','checked','unknown','failed','incomplete'] as const)c.access[k]+=audit.access[k]
   c.issues.push(...audit.issues)

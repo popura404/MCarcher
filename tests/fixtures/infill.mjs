@@ -1,7 +1,8 @@
 import {bundle} from '../bundle.mjs'
 import {planningContext} from './planning.mjs'
 
-const {fresh,makeBuilding,makeRoad}=bundle(`
+const {fresh,plantDigest,makeBuilding,makeRoad}=bundle(`
+ export {plantDigest} from './src/streets/plan'
  export {fresh} from './src/model'
  export {makeBuilding,makeRoad} from './engine/index.ts'
 `)
@@ -16,4 +17,29 @@ export function infillSite(era='nineties'){
  const fill={era,roadId:road.id,maxEstates:2,homesPerEstate:6,maxFrontages:4,planting:true}
  const spec={area,fill}
  return {project,area,fill,spec,ctx:planningContext({project})}
+}
+
+// Normalize only new objects in synthetic projects. Existing roads and
+// retained homes keep their IDs, including references from saved plans.
+export function stableDistrict(p,added){
+ const names=new Map(added.map(({id},i)=>[id,'block-'+(i+1)]))
+ const id=v=>names.get(v)??v
+ for(const o of p.objects){
+  o.id=id(o.id)
+  if(o.binding)o.binding.parentId=id(o.binding.parentId)
+  if(o.assembly)for(const k of Object.keys(o.assembly.slots))o.assembly.slots[k]=id(o.assembly.slots[k])
+ }
+ const byId=new Map(p.objects.map(o=>[o.id,o]))
+ for(const r of p.estates??[]){
+  for(const k of Object.keys(r.ids))r.ids[k]=id(r.ids[k])
+  r.groups=r.groups.map(g=>g.map(id))
+  r.wallIds=r.wallIds.map(id)
+  r.pathIds=r.pathIds.map(id)
+  r.digests=Object.values(r.ids).map(v=>plantDigest(byId.get(v)))
+ }
+ for(const r of [...p.landscapes??[],...p.streets??[]])for(const link of r.links){
+  link.id=id(link.id)
+  link.digest=plantDigest(byId.get(link.id))
+ }
+ return p
 }

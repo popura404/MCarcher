@@ -16,6 +16,7 @@ export async function auditFill(source:SamplingContext,scene:SamplingContext,c:D
  const added=new Set(c.items.map(o=>o.id))
  const affected=new Set(affectedBuildings(old.objects,p.objects,16,scene.index).filter(id=>!added.has(id)))
  const homes=new Set(review.estates.flatMap(r=>r.groups.flat()))
+ const targets=new Map(review.parcels.flatMap(parcel=>parcel.ids.map(id=>[id,parcel.roadId] as const)))
  const ids=c.items.filter(o=>o.kind==='building'&&!homes.has(o.id)).map(o=>o.id)
  if(affected.size)await checkChangedAccess(source,p.objects,issues,{signal},affected)
  for(let i=0;i<ids.length;i+=4){
@@ -24,8 +25,9 @@ export async function auditFill(source:SamplingContext,scene:SamplingContext,c:D
   for(const b of result.buildings){
    access.buildings.push(b)
    access.checked++
-   if(b.status==='pass'&&b.roadId===c.spec.fill!.roadId&&
-    b.entries?.every(e=>!e.required||e.status==='pass'&&e.roadId===c.spec.fill!.roadId)!==false)access.passed++
+   const target=targets.get(b.id)
+   if(target&&b.status==='pass'&&b.roadId===target&&
+    b.entries?.every(e=>!e.required||e.status==='pass'&&e.roadId===target)!==false)access.passed++
    else{
     access.failed++
     issues.push({code:'FILL_ENTRY',id:b.id,level:'error',message:'沿街住宅或商铺未能逐门接入指定人行道，请检查路灯、净空与入口'})

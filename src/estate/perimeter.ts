@@ -7,7 +7,7 @@ import type {EstateDistrict,EstateGate,EstateSpec} from './types'
 
 // u follows the gate offset (always +X or +Z), v increases towards the
 // street. Keep the offset convention even when the facade is reversed.
-export function estateAxes({boundary:b,gates:[gate],wall:{thickness=1}}:EstateSpec){
+export function estateAxes({boundary:b,gates,wall:{thickness=1}}:EstateSpec,gate=gates[0]){
  const {side}=gate,across=side==='north'||side==='south'
  const sign=side==='north'||side==='west'?-1:1
  const x0=side==='west'?b.maxX:b.minX,z0=side==='north'?b.maxZ:b.minZ
@@ -20,15 +20,15 @@ export function estateAxes({boundary:b,gates:[gate],wall:{thickness=1}}:EstateSp
 
 /** Stop the connector *before* the first road surface, including rounded
  * end caps. A guessed centreline distance can overwrite lanes on bends. */
-export function publicWalks(spec:EstateDistrict,groundY:number,road:Road){
+export function publicWalks(spec:EstateDistrict,groundY:number,road:Road,roads:Road[]=[road]){
  const charge=roadBudget()
- return spec.estate.gates.map(gate=>publicWalk(spec,groundY,road,gate,charge))
+ return spec.estate.gates.map(gate=>publicWalk(spec,groundY,roads.find(r=>r.id===gate.targetRoadIds[0])??road,gate,charge))
 }
 
 function publicWalk({estate,area}:EstateDistrict,groundY:number,road:Road,gate:EstateGate,charge:ReturnType<typeof roadBudget>){
  const {offset,targetRoadIds:[id]}=gate
  if(road.id!==id||road.network||!road.sidewalk)throw Error('院门 '+gate.key+' 须连接指定的带人行道普通道路')
- const {at,outward,reach}=estateAxes(estate)
+ const {at,outward,reach}=estateAxes(estate,gate)
  // A read-only target may be the very next cell past the selection.
  const edge=Math.max(outward(area.minX,area.minZ),outward(area.maxX,area.maxZ))
  const end=Math.min(edge+1,Math.max(outward(-EDGE,-EDGE),outward(EDGE,EDGE)))
@@ -76,7 +76,9 @@ export function estateWalls({boundary:b,wall:{height,postEvery,thickness=1,style
    const z=horizontal?side==='north'?b.minZ:b.maxZ-thickness+1:b.minZ+i
    const X=horizontal?x:x+thickness-1,Z=horizontal?z+thickness-1:z
    const post=i%postEvery===0||i<thickness||i>end-thickness||distance===1
-   if(post||style==='brick'){
+   if(style==='openHedge'){
+    if(i%6!==4&&i%6!==5)boxes.push([x,1,z,X,1,Z,'minecraft:oak_leaves[persistent=true]'])
+   }else if(post||style==='brick'){
     if(!post)boxes.push([x,1,z,X,height-1,Z,'minecraft:bricks'])
     boxes.push([x,post?1:height,z,X,height,Z,'minecraft:stone_bricks'])
    }else{

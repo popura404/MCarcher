@@ -1,5 +1,5 @@
-import type {EstateRecord} from './types'
-import {estateSpec} from './spec'
+import type {EstateDistrict,EstateRecord,EstateSpec} from './types'
+import {estatePlinth,estateSpec} from './spec'
 import {box,DISTRICT_DEFAULTS,DISTRICT_LIMIT} from '../urban/spec'
 
 function valid(ok:unknown):asserts ok{
@@ -16,13 +16,26 @@ const same=(v:unknown,expected:unknown):boolean=>{
  return Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k)&&same(Reflect.get(v,k),Reflect.get(expected,k)))
 }
 
+function gateBindings(e:EstateSpec){
+ return e.gates.map(({key,targetRoadIds:[roadId],required})=>({key,roadId,required}))
+}
+
+// An unchanged review of a legacy record must not force a new save format
+// or silently replace a fingerprint belonging to a hand-edited facade.
+export function designRecord(spec:EstateDistrict,previous:EstateRecord|undefined,edited:boolean,digests:string[]){
+ if(previous&&!previous.gateBindings&&!edited&&same(previous.spec,spec))
+  return {digests:previous.digests.slice()}
+ return {gateBindings:gateBindings(spec.estate),digests}
+}
+
 // Object membership may outlive edits and deletions. Do not repair or execute
 // saved plans on load. Reopening checks the live objects and their elevations.
 export function validateEstates(records:EstateRecord[]){
  valid(Array.isArray(records)&&records.length<=1024)
  const claimed=new Set<string>(),names=new Set<string>()
  for(const r of records){
-  exact(r,['algorithm','spec','ids','groundY','target','targets','groups','wallIds','pathIds','digests'])
+  exact(r,['algorithm','spec','ids','groundY','target','targets','groups','wallIds','pathIds','digests',
+   ...(r?.gateBindings===undefined?[]:['gateBindings'])])
   valid(r.algorithm==='estate-1')
   const s=r.spec
   exact(s,['estate','area','counts','connections','noBuild','keepIds','excludedLotIds',...Object.keys(DISTRICT_DEFAULTS)])
@@ -30,6 +43,9 @@ export function validateEstates(records:EstateRecord[]){
   valid(w<=1024&&d<=1024&&w*d<=DISTRICT_LIMIT)
   const e=estateSpec(s.estate,a),g=e.gates[0]
   valid(same(s.estate,e)&&!names.has(e.key))
+  if(r.gateBindings!==undefined)valid(same(r.gateBindings,gateBindings(e)))
+  else valid(!e.plinths&&e.wall.style!=='openHedge'&&e.gates.every(other=>
+   other.side===g.side&&other.targetRoadIds[0]===g.targetRoadIds[0]))
   names.add(e.key)
   valid(same(s.connections,[])&&same(s.excludedLotIds,[]))
   valid(Array.isArray(s.noBuild)&&s.noBuild.length<=64&&Array.isArray(s.keepIds)&&s.keepIds.length<=512&&s.keepIds.every(id))
@@ -39,14 +55,14 @@ export function validateEstates(records:EstateRecord[]){
   exact(s.counts,['warehouse','residential','shop'])
   const n=s.counts.residential
   valid(Number.isSafeInteger(n)&&n>=1&&n<=32&&s.counts.warehouse===0&&s.counts.shop===0)
-  valid(!e.facades?.some(f=>f.home>n))
+  valid(!e.facades?.some(f=>f.home>n)&&!e.plinths?.some(p=>p.home>n))
   const homes=Array.from({length:n},(_,i)=>'home-'+(i+1))
   const walls=['wall-north','wall-south','wall-west','wall-east'],paths=['path-core','path-gate']
   const keys=[...homes,...walls,...paths]
   exact(r.ids,keys)
   for(const k of keys){
    const value=r.ids[k]
-   valid(id(value)&&value!==g.targetRoadIds[0]&&!claimed.has(value))
+   valid(id(value)&&e.gates.every(gate=>value!==gate.targetRoadIds[0])&&!claimed.has(value))
    claimed.add(value)
   }
   const groups=Math.ceil(n/8)
@@ -59,7 +75,8 @@ export function validateEstates(records:EstateRecord[]){
   }
   valid(same(r.wallIds,walls.map(k=>r.ids[k]))&&same(r.pathIds,paths.map(k=>r.ids[k])))
   valid(Array.isArray(r.digests)&&r.digests.length===keys.length&&r.digests.every(d=>typeof d==='string'&&/^[a-f0-9]{1,8}-[a-f0-9]{1,8}$/.test(d)))
-  const y=r.groundY,roof=y+Math.max(e.building.plinthHeight+e.building.floors*5+2,e.wall.height)
+  const highest=Math.max(...homes.map((_,i)=>estatePlinth(e,i+1)))
+  const y=r.groundY,roof=y+Math.max(highest+e.building.floors*5+2,e.wall.height)
   valid(Number.isInteger(y)&&y>=Math.max(-64,a.minY)&&roof<=Math.min(319,a.maxY))
   valid(Array.isArray(r.targets)&&r.targets.length===e.gates.length&&same(r.target,r.targets[0]))
   for(const [i,t] of r.targets.entries()){

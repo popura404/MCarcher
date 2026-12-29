@@ -1,6 +1,15 @@
 import type {Bounds,Item} from '../model'
 
-export interface StreetSpec {
+export interface PlantOptions {
+ crownRadius?:number
+ heightRange?:[number,number]
+ avoidWindows?:boolean
+ allowCanopyOverWalk?:boolean
+ coveragePercent?:number
+}
+export type Streetscape='none'|'auto'|'arcade'|'shelter'|'railing'
+export interface StreetSpec extends PlantOptions {
+ streetscape?:Streetscape
  roadId:string
  seed:number
  density:number
@@ -13,6 +22,7 @@ export interface StreetSpec {
  clearWidth:number
 }
 export interface PlantResult {
+ coverage?:{area:number,canopy:number,limit:number}
  items:Item[]
  target:number
  trees:number
@@ -24,7 +34,8 @@ export interface StreetInput extends StreetSpec {
  paving?:string
  pavingOnly?:boolean
 }
-export interface LandscapeSpec extends Omit<StreetSpec,'roadId'|'yard'> {
+export interface LandscapeSpec extends Omit<StreetSpec,'roadId'|'yard'|'streetscape'> {
+ railing?:boolean
  kind:'median'|'park'|'waterfront'
  targetId:string
  key:string

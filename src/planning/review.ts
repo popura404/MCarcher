@@ -3,7 +3,7 @@ import {bounds,center,lengthOf,type Point} from '../model'
 import {icon} from '../ui'
 import {landscapeNames} from '../streets/spec'
 import type {DistrictCandidate,DistrictLot,Street} from '../urban/types'
-import {fillNames,frontage,lotLabel,uses,xyz,type Stage,stages,titles,lastStage} from './diagram'
+import {defaultLayers,fillNames,frontage,lotLabel,uses,xyz,type Stage,stages,titles,lastStage} from './diagram'
 import {eraNames} from '../estate/spec'
 import type {planningMap} from './map'
 
@@ -15,10 +15,31 @@ const labels:Record<Stage,string[]>={
 function nav(steps:Stage[]){
  return steps.map((s,i)=>'<button type="button" data-stage="'+s+'" '+(i?'disabled':'class="on"')+'>'+(i+1)+'　'+titles[s]+'</button>').join('')
 }
+type Layer=keyof typeof defaultLayers
+const layerLabels:Record<Layer,[string,string]>={
+ boundary:['院界','院界内的深绿色底色'],walls:['院墙','院墙或绿篱的实际底部轮廓'],
+ walks:['步道','院内铺装和院门接驳'],gates:['院门','院门内侧的通行状态标记'],
+ steps:['平台与台阶','住宅入口平台及每级台阶'],landings:['梯脚预留','蓝色虚线标出平台或直梯末端的落脚范围'],
+ routes:['离院路线','仅显示复核通过且路径完整的路线'],conflicts:['冲突点','前 32 处带坐标的错误，隐藏标记不影响复核'],
+ canopies:['树冠示意','按乔木包围范围绘制，隐藏后保留中心点'],shrubs:['灌木','灌木的位置'],
+ facilities:['设施','座椅、花箱、灯、垃圾桶及沿街和滨水设施的位置']
+}
+function layerChecks(keys:Layer[]){
+ return keys.map(k=>{
+  const [name,title]=layerLabels[k]
+  return '<label title="'+title+'"><input type="checkbox" data-plan-layer="'+k+'" '+(defaultLayers[k]?'checked':'')+'>'+name+'</label>'
+ }).join('')
+}
 export const stepControls=`
  <div class="planToolbar">
   <div id="planStages">${nav(classic)}</div>
   <div class="planKey" id="planKey"></div>
+  <button type="button" id="planLayerToggle" aria-controls="planLayers" aria-expanded="false" hidden>
+   ${icon('Layers2')}图层${icon('ChevronDown')}</button>
+ </div>
+ <div id="planLayers" hidden role="group" aria-label="俯视图显示图层">
+  <div id="estateLayers">${layerChecks(['boundary','walls','walks','gates','steps','landings','routes','conflicts'])}</div>
+  <div id="greenLayers">${layerChecks(['canopies','shrubs','facilities'])}</div>
  </div>`
 export const reviewDetails=`
  <div id="planDetails" hidden>
@@ -68,9 +89,31 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  const issues=$('planIssues'),counts=$('planCounts'),status=$('planningStatus'),key=$('planKey')
  const toggle=$<HTMLButtonElement>('togglePlanIssues')
  const lock=$<HTMLButtonElement>('lockLot')
+ const layers=$('planLayers'),layerToggle=$('planLayerToggle')
  let current:DistrictCandidate|undefined,step:Stage='roads'
  let lastValid=false
  let focus:Point|undefined
+ function showLayers(open:boolean){
+  layers.hidden=!open
+  layerToggle.setAttribute('aria-expanded',String(open))
+ }
+ layerToggle.onclick=()=>showLayers(layers.hidden)
+ for(const input of layers.querySelectorAll<HTMLInputElement>('[data-plan-layer]'))
+  input.oninput=()=>map.layer(input.dataset.planLayer as Layer,input.checked)
+ function configureLayers(c?:DistrictCandidate){
+  const estate=!!c?.spec.estate,green=!!(c?.street||c?.landscape)
+  layerToggle.hidden=!estate&&!green
+  if(layerToggle.hidden)showLayers(false)
+  $('estateLayers').hidden=!estate
+  $('greenLayers').hidden=!green
+  if(!c?.spec.estate)return
+  // A failed revisit may have only the saved geometry, without audited routes.
+  for(const input of $('estateLayers').querySelectorAll<HTMLInputElement>('[data-plan-layer]')){
+   const layer=input.dataset.planLayer
+   input.disabled=layer==='conflicts'?!c.issues.some(i=>i.level==='error'&&i.point):
+    !c.estate&&(!c.spec.revisit||layer==='boundary'||layer==='gates'||layer==='routes')
+  }
+ }
  function issueVisibility(hidden:boolean){
   const all=current?.issues??[],errors=all.filter(i=>i.level==='error').length,warnings=all.filter(i=>i.level==='warning').length
   toggle.hidden=!all.length
@@ -123,6 +166,16 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   if(c.spec.estate){
    buttons()
    const row=c.access.buildings[i],m=c.estate?.metrics
+   const index=i-c.access.buildings.length,gate=c.estate?.evidence.gates[index]
+   if(gate){
+    focus=gate.gateInsideFoot
+    locate.hidden=false
+    map.show(c,step,'@gate-'+index)
+    text.textContent=gate.gateKey+' → '+gate.targetRoadId+' · '+gate.buildingIds.length+' 栋经此门 · '+
+     ({pass:'已连通',fail:'阻塞',unknown:'待复核'})[gate.status]
+    text.title=text.textContent
+    return
+   }
    focus=row?.entry??c.estate?.record.target
    locate.hidden=!focus
    map.show(c,step,row?.id)
@@ -150,6 +203,11 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  }
  function pick(id:string){
   if(!current)return
+  if(current.estate&&id.startsWith('@gate-')){
+   target.selectedIndex=current.access.buildings.length+1+Number(id.slice(6))
+   detail()
+   return
+  }
   const index=current.fill?current.fill.parcels.findIndex((_,i)=>id==='parcel-'+i):
    (current.street?.record.links??current.landscape?.record.links??(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots)).findIndex(o=>o.id===id)
   if(index<0)return
@@ -176,6 +234,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const index=steps.indexOf(s),end=s===lastStage(c)
   if($('planStages').childElementCount!==steps.length||steps.length===1)$('planStages').innerHTML=nav(steps)
   $('planning').dataset.step=s
+  configureLayers(c)
   key.innerHTML=labels[s].map(item=>'<span>'+item+'</span>').join('')
   if(c?.survey.water)key.innerHTML+='<span class="planWater">水面</span>'
   for(const b of $('planStages').querySelectorAll<HTMLButtonElement>('button')){
@@ -236,8 +295,10 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   if(c.spec.estate){
    status.textContent=c.ready?'全院通行已复核':'请先解决小区冲突'
    counts.textContent=c.placed.residential+'/'+c.spec.counts.residential+' 栋 · '+inspected(c)
-   key.textContent=(c.spec.estate.era?eraNames[c.spec.estate.era]+' · ':'')+'点击楼栋查看通路'
-   target.innerHTML='<option>全部住宅</option>'+c.access.buildings.map((_,i)=>'<option>住宅 '+(i+1)+' 号楼</option>').join('')
+   key.textContent=c.estate?(c.spec.estate.era?eraNames[c.spec.estate.era]+' · ':'')+'点楼看通路，点院门看服务楼栋':
+    c.spec.revisit?'显示已保存场地 · 请查看冲突提示':'请查看冲突提示'
+   target.innerHTML='<option>全部住宅</option>'+c.access.buildings.map((_,i)=>'<option>住宅 '+(i+1)+' 号楼</option>').join('')+
+    (c.estate?.evidence.gates.map(g=>'<option>院门 · '+esc(g.gateKey)+'</option>').join('')??'')
   }
   detail()
  }

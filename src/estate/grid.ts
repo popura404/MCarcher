@@ -1,5 +1,6 @@
 import {variation} from '../urban/lot-appearance'
 import {estateAxes} from './perimeter'
+import {estatePlinth} from './spec'
 import type {EstateDistrict} from './types'
 
 /** Interpolate between preset midpoints. This is a preference, never
@@ -67,7 +68,8 @@ export type Strip=[number,number,number,number]
 export function estateSites(grid:Grid,spec:EstateDistrict,doorU:number,approach:number,stops:number[]){
  const {rows,columns,u0,v0,gap,rowGap,shift,cut,widen}=grid
  const {estate,counts:{residential:n}}=spec
- const {width:w,depth:d}=estate.building
+ const {width:w,depth:d,plinthHeight}=estate.building
+ const {reach,thickness}=estateAxes(estate)
  const half=Math.floor((estate.walk?.mainWidth??3)/2),branch=estate.walk?.branchWidth??3
  const spine=columns===1?u0-half-1:u0+cut*(w+gap)-gap+Math.floor((gap+widen+shift-1)/2)
  const sites:{u:number,v:number}[]=[],core:Strip[]=[],exit:Strip[]=[]
@@ -75,11 +77,19 @@ export function estateSites(grid:Grid,spec:EstateDistrict,doorU:number,approach:
  for(let i=0;i<rows;i++){
   const count=Math.floor(n/rows)+Number(i<n%rows)
   const from=count<columns&&cut*2>=columns?1:0
-  const v=v0+i*(d+rowGap),landing=v+d+approach
+  // Keep the original dwelling grid when a single stair flight changes.
+  // Extend only this row's path to the longest flight and add short spurs
+  // from the lower landings. Do not pave over a stair or the next row.
+  const v=v0+i*(d+rowGap),baseline=v+d+approach
+  const landings=Array.from({length:count},(_,k)=>baseline+estatePlinth(estate,sites.length+k+1)-plinthHeight)
+  const landing=Math.max(baseline,...landings)
+  if(landing+branch>(i+1<rows?v+d+rowGap:reach-thickness))return
   let lo=rows===1?Infinity:spine,hi=rows===1?-Infinity:spine
   for(let j=from;j<from+count;j++){
    const u=u0+j*(w+gap)+(j>=cut?widen:0)+(i%2)*shift
    sites.push({u,v})
+   const foot=landings[j-from]
+   if(foot<landing)core.push([u+doorU-half,foot,u+doorU+half,landing-1])
    lo=Math.min(lo,u+doorU)
    hi=Math.max(hi,u+doorU)
   }
@@ -87,7 +97,7 @@ export function estateSites(grid:Grid,spec:EstateDistrict,doorU:number,approach:
   next=landing+branch
   core.push([lo-half,landing,hi+half,next-1])
   if(i===rows-1){
-   const offsets=estate.gates.map(g=>g.offset),left=Math.min(...offsets),right=Math.max(...offsets)
+   const offsets=estate.gates.filter(g=>g.side===estate.gates[0].side).map(g=>g.offset),left=Math.min(...offsets),right=Math.max(...offsets)
    if(left<lo)exit.push([left-half,landing,lo-half-1,next-1])
    if(right>hi)exit.push([hi+half+1,landing,right+half,next-1])
    offsets.forEach((u,j)=>exit.push([u-half,next,u+half,stops[j]-1]))

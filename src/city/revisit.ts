@@ -84,12 +84,17 @@ export function proposedStreet(p:Project,items:Item[],deleted:string[]){
   }
   return [...result,...next.values()]
 }
+// Only the suffix of the original numbered homes may be removed. Never
+// infer deletions from a partial preview, a missing item or the diff.
+export function withdrawnHomes(p:Project,s:DistrictSpec){
+ return s.estate&&s.revisit?findEstate(p,s.revisit).groups.flat().slice(s.counts.residential):[]
+}
 export function proposedItems(p:Project,c:DistrictCandidate,items=c.items){
  if(c.landscape)return proposedStreet(p,items,c.landscape.removed)
  if(c.street)return proposedStreet(p,items,c.street.removed)
  if(!c.spec.revisit)return [...p.objects,...items]
  if(c.spec.estate){
-  return proposedStreet(p,items,c.estate?.plants?.removed??[])
+  return proposedStreet(p,items,[...withdrawnHomes(p,c.spec),...c.estate?.plants?.removed??[]])
  }
  const plan=findPlan(p,c.spec.revisit)
  const ids=new Set(plan.links.map(l=>l.id))
