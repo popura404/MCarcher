@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
 const {proposal,filterProposal,fresh,shift,makePrefab,importTemplate,design,
+ buildingOutline,attachmentColumns,
  groupBounds,groupItems,updateGroup,checkLinkedPlacement,movedFootprint,replaceSlot,compile}=bundle(`
  export * from './src/model'
  export * from './src/assembly'
  export * from './src/editor-assembly'
+ export * from './src/building-outline'
  export * from './src/planner'
  export * from './src/palette'
  export * from './src/compile-worker'
@@ -38,6 +40,24 @@ test('selecting the linked operation previews one complete, movable group in the
  const invalid=updateGroup(p,{...b,wall:'minecraft:chest'})
  assert.throws(()=>checkLinkedPlacement(p,invalid),/方块实体/)
  assert.notEqual(b.wall,'minecraft:chest')
+})
+
+test('oblique editor contours stay perpendicular and attachment picking matches only generated columns',()=>{
+ const p=selected()
+ for(const rotation of [38.75,45,123.4,315]){
+  const [b,...parts]=updateGroup(p,{...p.objects[0],rotation})
+  const [a,c,,d]=buildingOutline(b)
+  const u=[c[0]-a[0],c[1]-a[1]],v=[d[0]-a[0],d[1]-a[1]]
+  assert(Math.abs(u[0]*v[0]+u[1]*v[1])<1e-8)
+  assert(Math.abs(Math.hypot(...u)-b.width)<1e-8)
+  assert(Math.abs(Math.hypot(...v)-b.depth)<1e-8)
+  for(const part of parts){
+   const occupied=new Set(),t=part.template
+   design([part],(x,y,z)=>occupied.add(x-part.x+(z-part.z)*t.width))
+   assert.deepEqual(attachmentColumns(t),occupied)
+   assert(occupied.size>0&&occupied.size<t.width*t.depth)
+  }
+ }
 })
 
 test('linked palette replacement cannot update any derived projection, even through another instance',()=>{

@@ -72,12 +72,13 @@ export function valid(o:Item):Item{
   for(const material of [o.lampMaterial,o.poleMaterial,o.plinthMaterial])if(material!==undefined)canonicalState(material)
  }else{
   coord(o)
-  if(o.kind!=='terrain'&&![0,90,180,270].includes(o.rotation))throw Error('无效建筑朝向')
   if(o.kind==='prefab'){
+   if(![0,90,180,270].includes(o.rotation))throw Error('投影朝向仅支持 0、90、180、270 度')
    if(o.selectionMove!==undefined&&(!o.manual||typeof o.selectionMove!=='boolean'))throw Error('选区移动标记无效')
    checkAsset(o.template)
   }
   else if(o.kind==='building'){
+   if(!Number.isFinite(o.rotation)||o.rotation<0||o.rotation>=360)throw Error('无效建筑朝向，请使用 0 至小于 360 的角度')
    if(!['warehouse','residential','shop'].includes(o.style))throw Error('无效建筑类型')
    if(![o.depth,o.width,o.floors,o.doorOffset].every(Number.isInteger)||o.width<11||o.depth<11||o.depth>512||o.width>512||o.floors<1||o.floors>48)throw Error('有效建筑尺寸为 11–512 格、1–48 层')
    validateArchitecture(o)

@@ -1,6 +1,7 @@
 import {createElement,BookOpen,BookMarked,FolderOpen,Save,Undo2,Redo2,ChevronDown,ChevronRight,ChevronUp,PackageOpen,CircleHelp,Box,Boxes,Building2,House,Store,Warehouse,Map,MousePointer2,Route,Hand,Landmark,Layers2,LocateFixed,Plus,Minus,PanelLeft,Scan,Footprints,Sparkles,Eye,EyeOff,Lock,LockOpen,Bookmark,MapPin,ShieldCheck,Copy,Trash2,RotateCw,SquareDashed,Mountain,Waves,ImagePlus,FilePlus2,FileJson2,FolderInput,History,SaveAll,FileOutput,ClipboardCopy,RefreshCw,Settings2,PackagePlus,X,Library,Focus,PenLine,Blocks,PencilRuler,Download,Check,GripVertical,MapPinned,Paintbrush,Move,Scissors,ArrowLeftRight,ArrowUpDown,MoveRight,Search,Grid2X2} from 'lucide'
 import {$,escapeHtml as esc,errorText} from './api'
 import {colorForBlock} from '../world/colors.cjs'
+import {normalizeBuildingRotation} from '../engine/index.ts'
 const icons={BookOpen,BookMarked,FolderOpen,Save,Undo2,Redo2,ChevronDown,ChevronRight,ChevronUp,PackageOpen,CircleHelp,Box,Boxes,Building2,House,Store,Warehouse,Map,MousePointer2,Route,Hand,Landmark,Layers2,LocateFixed,Plus,Minus,PanelLeft,Scan,Footprints,Sparkles,Eye,EyeOff,Lock,LockOpen,Bookmark,MapPin,ShieldCheck,Copy,Trash2,RotateCw,SquareDashed,Mountain,Waves,ImagePlus,FilePlus2,FileJson2,FolderInput,History,SaveAll,FileOutput,ClipboardCopy,RefreshCw,Settings2,PackagePlus,X,Library,Focus,PenLine,Blocks,PencilRuler,Download,Check,GripVertical,MapPinned,Paintbrush,Move,Scissors,ArrowLeftRight,ArrowUpDown,MoveRight,Search,Grid2X2}
 const glyphs=new globalThis.Map<string,string>()
 export function icon(name:string){
@@ -23,6 +24,35 @@ export const number=(k:string,n:number,lo=-29999983,hi=29999983)=>input(k,n,'num
 export const check=(k:string,v:boolean)=>input(k,1,'checkbox',v?'checked':'')
 export const pair=(...parts:string[])=>'<div class="pair">'+parts.join('')+'</div>'
 export const select=(k:string,v:string|number,options:Record<string,string>)=>'<select data-field="'+esc(k)+'">'+Object.entries(options).map(([val,s])=>'<option value="'+esc(val)+'" '+(String(v)===val?'selected':'')+'>'+esc(s)+'</option>').join('')+'</select>'
+const compass=['南','西南','西','西北','北','东北','东','东南']
+export function buildingAngle(degrees:number){
+ return '<div class="field buildingAngle"><span>朝向 °</span><div class="angleControls">'+
+  '<span class="angleArrow" aria-hidden="true">↓</span>'+
+  input('rotation',degrees,'number','step="any" required aria-label="建筑朝向（度）" title="正门朝南为 0°，顺时针旋转，可输入小数或负数"')+
+  '<select aria-label="常用朝向"><option value="" disabled>自定</option>'+
+  compass.map((s,i)=>'<option value="'+i*45+'">'+s+'</option>').join('')+'</select></div></div>'
+}
+export function angleValue(el:HTMLInputElement){
+ const value=Number(el.value)
+ if(!el.value||!el.checkValidity()||!Number.isFinite(value))throw Error('请输入有效的建筑朝向，例如 32.5°')
+ return normalizeBuildingRotation(value)
+}
+export function bindBuildingAngle(root:HTMLElement){
+ const row=root.querySelector<HTMLElement>('.buildingAngle')
+ if(!row)return
+ const input=row.querySelector('input')!,preset=row.querySelector('select')!,arrow=row.querySelector<HTMLElement>('.angleArrow')!
+ const sync=()=>{
+  const a=normalizeBuildingRotation(input.valueAsNumber||0)
+  preset.value=a%45===0?String(a):''
+  arrow.style.transform='rotate('+a+'deg)'
+ }
+ input.oninput=sync
+ preset.onchange=e=>{
+  e.stopPropagation();input.value=preset.value;sync()
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+ }
+ sync()
+}
 export const badge=(s:string)=>'<i class="swatch" style="background:#'+colorForBlock(s).toString(16).padStart(6,'0')+'"></i>'
 export const modal=$<HTMLDialogElement>('dialog')
 export const get=(k:string)=>modal.querySelector<HTMLInputElement>('[data-field="'+k+'"]')!

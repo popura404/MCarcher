@@ -1,12 +1,13 @@
 import {version as appVersion} from '../package.json'
-import {makeBuilding,makePrefab,makeRoad,buildingPlan,AIR} from '../engine/index.ts'
+import {makeBuilding,makePrefab,makeRoad,buildingPlan,buildingGeometry,normalizeBuildingRotation,AIR} from '../engine/index.ts'
+import {buildingOutline,attachmentColumns,drawAttachment} from './building-outline'
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
 import {sample} from './sample'
 import {mapAgent} from './agent'
 import {visibleRuns} from './path-overlay'
 import {Viewport} from './viewport'
 import {$,escapeHtml as esc,invoke,readChunks,errorText} from './api'
-import {paint,icon,btn,section,field,input,number,check,pair,select,badge,modal,get,val,num,toast,fail,close,dialog,styles,materials} from './ui'
+import {paint,icon,btn,section,field,input,number,check,pair,select,badge,modal,get,val,num,toast,fail,close,dialog,styles,materials,buildingAngle,bindBuildingAngle,angleValue} from './ui'
 import {surfaceContext} from './ai-context'
 import {showSkills,ensureSkills,activeSkills,resetAssistantSkills,applyPacks} from './skill-ui'
 import {openDistrict,type City} from './districts/projects'
@@ -330,7 +331,7 @@ function inspector(){
  }else{
   s+=propertyGroup('位置 · 方块坐标',pair(fx('x','X',o.x),fx('z','Z',o.z))+fx('y',o.kind==='terrain'?'原地面 Y':'基准 Y',o.y,-2048,2047))
   if(o.kind==='building'){
-   s+=propertyGroup('建筑布局',btn('architecture','Building2','整楼设计 · 外墙与内饰','查看立面、平面、布置家具或复制标准层','archOpen bordered')+field('类型',select('style',o.style,styles))+pair(fx('width','宽',o.width,11,512),fx('depth','深',o.depth,11,512))+pair(fx('floors','楼层',o.floors,1,48),fx('doorOffset','门偏移',o.doorOffset,-256,256))+field('朝向',select('rotation',o.rotation,{0:'南 · 0°',90:'西 · 90°',180:'北 · 180°',270:'东 · 270°'}))+field('室内陈设',check('furnished',o.furnished))+field('房间隔断',check('split',o.split))+pair(b('floor','Layers2','逐层查看'),b('editLevel','PencilRuler','分层微调')))
+   s+=propertyGroup('建筑布局',btn('architecture','Building2','整楼设计 · 外墙与内饰','查看立面、平面、布置家具或复制标准层','archOpen bordered')+field('类型',select('style',o.style,styles))+pair(fx('width','面宽',o.width,11,512),fx('depth','进深',o.depth,11,512))+pair(fx('floors','楼层',o.floors,1,48),fx('doorOffset','门偏移',o.doorOffset,-256,256))+buildingAngle(o.rotation)+field('室内陈设',check('furnished',o.furnished))+field('房间隔断',check('split',o.split))+pair(b('floor','Layers2','逐层查看'),b('editLevel','PencilRuler','分层微调')))
    s+=propertyGroup('建筑材质',mat('wall','外墙',o.wall)+mat('roof','屋面',o.roof)+mat('floor','地板',o.floor)+mat('glass','窗户',o.glass)+(o.facade&&o.facade!=='classic'?mat('trim','收边',o.trim||defaultTrim):''))
   }else if(o.kind==='prefab')s+=propertyGroup('投影参数',field('旋转',select('rotation',o.rotation,{0:'0°',90:'90°',180:'180°',270:'270°'}))+field('镜像',check('mirror',o.mirror))+field('用空气清除原方块',check('includeAir',o.includeAir))+b('palette','Paintbrush','替换投影材质')+o.template.warnings.map(s=>'<p class="warn">'+esc(s)+'</p>').join(''))
   else s+=propertyGroup('地形尺寸','<p>源图 '+(o.sourceWidth??o.width)+' × '+(o.sourceDepth??o.depth)+' 像素</p>'+pair(fx('width','宽',o.width,1,1048576),fx('depth','深',o.depth,1,1048576))+field('采样',select('sampling',o.sampling||'linear',{linear:'双线性 · 平滑',nearest:'最近邻 · 保持台阶'}))+field('东西翻转',check('flipX',!!o.flipX))+field('南北翻转',check('flipZ',!!o.flipZ)))+propertyGroup('高度映射',pair(fx('min','黑点',o.min,-2048,2047),fx('max','白点',o.max,-2048,2047))+field('黑白反转',check('invert',o.invert))+field('低地填水',check('water',o.water))+(o.water?fx('sea','填水至 Y',o.sea,-2048,2047):'')+mat('material','表层',o.material)+'<p>以原地面 Y 为基准挖填。启用填水时所有低于水位的列都会填入水。</p>')
@@ -339,11 +340,16 @@ function inspector(){
  if(!o.hidden&&(o.kind==='building'||o.kind==='prefab'))s+=section('街区通行',b('inspectDistrict','Footprints','街区巡检 · 入口到人行道'))
  const unit=linked(o)?'整组':'此对象'
  s+=propertyGroup('对象操作',pair(b('copy','Copy',linked(o)?'复制整组':'复制'),btn('delete','Trash2',linked(o)?'删除整组':'删除','','wide bordered danger'))+(o.kind!=='terrain'?b('captureItem','Library','存入投影库')+b('schem','FileOutput','导出 .schem'):'')+b('one','PackageOpen','仅导出'+unit+'施工包')+(!p.world?b('oneWorld','Map','用'+unit+'生成独立存档'):''))
- el.innerHTML=s;el.scrollTop=before
+ el.innerHTML=s;bindBuildingAngle(el);el.scrollTop=before
 }
 $('inspector').addEventListener('change',e=>{
  const t=e.target as HTMLInputElement,k=t.dataset.field!
  try{
+  if(k==='rotation'&&t.type==='number'){
+   const o=current()
+   if(o?.kind==='building')update({...o,rotation:angleValue(t)},'旋转建筑')
+   return
+  }
   const data=t.type==='checkbox'?t.checked:t.type==='number'||['node','rotation'].includes(k)?Number(t.value):t.value.trim()
   if(t.type==='number'&&(!t.checkValidity()||!t.value||!Number.isInteger(data)))throw Error('请输入允许范围内的整数')
   if(tool==='brush'&&k==='brushMode'){brushMode=String(data);render();return}
@@ -424,6 +430,11 @@ function hitTest(sx:number,sy:number){
   owner=cells.sort((a,b)=>Math.abs(a.y-pick.y)-Math.abs(b.y-pick.y)||b.y-a.y)[0]?.roadId
  }
  return objects.reverse().find(o=>{
+  if(o.kind==='building')return buildingGeometry(o).contains(pick.x-o.x,pick.z-o.z)
+  if(o.kind==='prefab'&&o.binding&&!o.rotation&&!o.mirror){
+   if(!hit(bounds(o),pick.x,pick.z))return false
+   return attachmentColumns(o.template).has(pick.x-o.x+(pick.z-o.z)*o.template.width)
+  }
   if(o.kind!=='road')return hit(bounds(o),pick.x,pick.z)
   if(o.network)return o.id===owner
   return o.points.slice(1).some((q,i)=>{
@@ -532,13 +543,15 @@ layer.onpointerup=e=>{
    const b=span(d.start,q)
    const w=d.moved?Math.max(11,b.maxX-b.minX+1):31,h=d.moved?Math.max(11,b.maxZ-b.minZ+1):21
    const x=d.moved?b.minX:q.x-Math.floor(w/2),z=d.moved?b.minZ:q.z-Math.floor(h/2)
-   dialog('新建建筑',field('整楼方案',select('archRecipe','',{'':'按建筑类型',...recipes}))+field('建筑类型',select('style','warehouse',styles))+pair(fx('width','面宽',w,11,512),fx('depth','进深',h,11,512))+pair(fx('floors','层数',2,1,48),fx('ground','地坪 Y',d.start.y,-2048,2047))+'<p>西北角 X '+x+'，Z '+z+'。选择方案时会推荐类型与层数，手动修改的值会保留。</p>','生成建筑',()=>{
-    const base=makeBuilding(uid(),x,num('ground'),z,{style:val('style') as Building['style'],width:num('width'),depth:num('depth'),floors:num('floors')})
+   dialog('新建建筑',field('整楼方案',select('archRecipe','',{'':'按建筑类型',...recipes}))+field('建筑类型',select('style','warehouse',styles))+pair(fx('width','面宽',w,11,512),fx('depth','进深',h,11,512))+pair(fx('floors','层数',2,1,48),fx('ground','地坪 Y',d.start.y,-2048,2047))+buildingAngle(0)+
+    '<p>正门朝南为 0°，顺时针旋转，可输入小数。旋转后外接矩形的西北角固定在 X '+x+'，Z '+z+'。选择方案时保留已修改的类型与层数。</p>','生成建筑',()=>{
+    const base=makeBuilding(uid(),x,num('ground'),z,{style:val('style') as Building['style'],width:num('width'),depth:num('depth'),floors:num('floors'),rotation:angleValue(get('rotation'))})
     const recipe=val('archRecipe') as Recipe
     const building=recipe?applyRecipe({...base,name:recipes[recipe]},recipe):base
     add(building)
     if(recipe||base.floors>3)vp.focus(bounds(building))
    })
+   bindBuildingAngle(modal)
    const manual=new Set<string>()
    for(const key of ['style','floors'])get(key).oninput=()=>manual.add(key)
    get('archRecipe').onchange=()=>{
@@ -606,10 +619,10 @@ vp.overlay=(g)=>{
   if(fill){g.closePath();g.fillStyle=fill;g.fill()}
   g.setLineDash(dash?[6,4]:[]);g.stroke();g.setLineDash([])
  }
- const rect=(b:Bounds,color:string,fill='',dashed=false,height=b.minY)=>{
-  const arr=[[b.minX,b.minZ],[b.maxX+1,b.minZ],[b.maxX+1,b.maxZ+1],[b.minX,b.maxZ+1],[b.minX,b.minZ]].map(([x,z])=>vp.screen(x,height+1,z))
-  line(arr,color,dashed,1.7,fill)
- }
+ const corners=(b:Bounds)=>[[b.minX,b.minZ],[b.maxX+1,b.minZ],[b.maxX+1,b.maxZ+1],[b.minX,b.maxZ+1]]
+ const polygon=(points:number[][],height:number,color:string,fill='',dashed=false)=>
+  line([...points,points[0]].map(([x,z])=>vp.screen(x,height+1,z)),color,dashed,1.7,fill)
+ const rect=(b:Bounds,color:string,fill='',dashed=false,height=b.minY)=>polygon(corners(b),height,color,fill,dashed)
  const tag=(s:string,x:number,y:number,c=white)=>{
   g.font='12px Microsoft YaHei UI';const w=g.measureText(s).width+16
   g.fillStyle='#132029ed';g.beginPath();g.roundRect(x-w/2,y-11,w,22,4);g.fill()
@@ -644,6 +657,11 @@ vp.overlay=(g)=>{
  if(a.mode==='map'&&a.zoom<2&&p.objects.length>600)survey.draw(g,a,W,H,p.objects,vp.index)
  else if(a.mode==='map'&&a.zoom<2)for(const o of vp.index.query({minX:a.x-W/(2*a.zoom),maxX:a.x+W/(2*a.zoom),minZ:a.z-H/(2*a.zoom),maxZ:a.z+H/(2*a.zoom)}))if(!o.hidden){
   if(o.kind==='road')line(o.points.map(screen),'#72aeff',false,Math.max(2,o.width*a.zoom))
+  else if(o.kind==='building'&&o.rotation%90)polygon(buildingOutline(o),o.y,'#b2cee2','#98bfdb55')
+  else if(o.kind==='prefab'&&o.binding&&!o.rotation&&!o.mirror){
+   const start=vp.screen(o.x,o.y,o.z)
+   drawAttachment(g,o.template,start.x,start.y,a.zoom)
+  }
   else rect(bounds(o),'#b2cee2','#98bfdb55')
  }
  // Full-height protection starts at the world floor. In perspective its
@@ -663,10 +681,13 @@ vp.overlay=(g)=>{
   else{
    const root=drag?.o??o,b=movedFootprint(selectionBox(root),root,drag?.ghost)
    const height=a.mode==='map'?b.minY:Math.min(a.cut??b.maxY,b.maxY)
-   rect(b,outline,drag?.ghost?'#5e9fff47':'#62acff19',!!drag?.ghost,height)
+   const angled=o.kind==='building'&&o.rotation%90!==0
+   const points=angled?buildingOutline(o):corners(b)
+   if(angled&&o.assembly)rect(b,'#abdaff88','',true,height)
+   polygon(points,height,outline,drag?.ghost?'#5e9fff47':'#62acff19',!!drag?.ghost)
    if(a.mode==='3d'){
-    rect(b,outline,'',true)
-    for(const x of [b.minX,b.maxX+1])for(const z of [b.minZ,b.maxZ+1])line([vp.screen(x,b.minY+1,z),vp.screen(x,height+1,z)],'#abdaffcc',true,1)
+    polygon(points,b.minY,outline,'',true)
+    for(const [x,z] of points)line([vp.screen(x,b.minY+1,z),vp.screen(x,height+1,z)],'#abdaffcc',true,1)
    }
   }
  }
@@ -1117,6 +1138,7 @@ function help(){
  '<p>矩形选区内按 Ctrl+C 复制，Ctrl+V 粘贴，Ctrl+D 复制到指定坐标，Delete 预览清空。方向键移动选框，按住 Shift 每次 10 格。粘贴和移动只处理方块状态，切换工程后剪贴板清空。</p>'+
  '<p>关联存档后，从文件菜单或矩形选区进入“区块管理”。输入区块坐标可对齐选区、设置全高度保护或预览删除。默认将修改写入新副本。</p>'+
  '<p>Home 切换全图，Q 对照存档。方块笔刷中按住 Alt 单击吸取方块，Shift 清除。选中建筑后可分层微调，选中投影可替换材料。</p>'+
+ '<p>在建筑布局中输入朝向角度，南为 0°，顺时针为正，按 T 再转 90°。沿街排布时可让建筑随道路转向。投影保留四个直角朝向。</p>'+
  '<p>选中建筑后点“整楼设计 · 外墙与内饰”。点立面选楼层，在平面图拖出摆件，可把当前设置复制到多层。试改会保留在草稿里，应用后可一次撤销。</p>'+
  '<p>左下“扩展包”可安装材料规则、预览模板和管理文档分享。MCP 分享默认关闭，勾选“启用 MCP 分享”后外部 Agent 可按需读指南。“MCP 连接”允许 Codex 等本机 Agent 读图并提交提案。点击“在地图预览”检查勾选的设计，Q 切换前后效果，Esc 返回复核。</p>'+
  '<p>Ctrl+S 保存 .mcs 工程。导出施工包后在目标整合包内通过 Forge 配套模组应用。请先备份世界。隐藏对象不参与本次生成。预览中颜色和复杂形状为近似效果。</p>'+
@@ -1391,7 +1413,7 @@ async function act(command:string){
   dialog('解除整组关联','<p>将 '+esc(o.name)+' 的联动构件保留为独立投影。当前位置和材质不变，以后调整楼层或位置只改变主体。可用 Ctrl+Z 撤销。</p>','解除关联',()=>commit({...p,objects:detachGroup(p,o)},'解除整组关联'))
   return
  }
- if(cmd==='rotate'&&(o.kind==='building'||o.kind==='prefab')){update({...o,rotation:(o.rotation+90)%360});return}
+ if(cmd==='rotate'&&(o.kind==='building'||o.kind==='prefab')){update({...o,rotation:o.kind==='building'?normalizeBuildingRotation(o.rotation+90):(o.rotation+90)%360});return}
  if(o.kind!=='road')return
  if(o.network&&cmd!=='frontage')return
  if(cmd==='frontage')return showFrontage(o,p,items=>{tab='objects';node=0;commit({...p,objects:[...p.objects,...items]},'沿街排布',items[0].id)})

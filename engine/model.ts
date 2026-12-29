@@ -1,4 +1,5 @@
 import type {GradedCell,RoadNetwork} from './road-types.ts'
+import {buildingGeometry,normalizeBuildingRotation} from './building-geometry.ts'
 /** Integer world block coordinates. All range endpoints are inclusive. */
 export interface Point { x:number; y:number; z:number }
 export interface Bounds { minX:number; minY:number; minZ:number; maxX:number; maxY:number; maxZ:number }
@@ -152,7 +153,7 @@ export function makeBuilding(id:string,x:number,y:number,z:number, options:Parti
     name,...MATERIALS[style],furnished:true,split:true,...options,style,kind:'building',id,...point({x,y,z}),
     width:limitInt(options.width,11,BUILD_LIMIT,width),depth:limitInt(options.depth,11,BUILD_LIMIT,depth),
     floors:limitInt(options.floors,1,MAX_FLOORS,floors),
-    doorOffset:limitInt(options.doorOffset,-BUILD_LIMIT,BUILD_LIMIT,0), rotation:quarter(options.rotation??0)*90
+    doorOffset:limitInt(options.doorOffset,-BUILD_LIMIT,BUILD_LIMIT,0), rotation:normalizeBuildingRotation(options.rotation??0)
   }
 }
 export function makePrefab(id:string,x:number,y:number,z:number,template:Template,options:Partial<Prefab>={}):Prefab {
@@ -257,6 +258,10 @@ export function objectBounds(obj:SceneObject):Bounds {
   const h=prefab?obj.template.height:limitInt(obj.floors,1,MAX_FLOORS,2)*FLOOR_HEIGHT+3
   const swapped=quarter(obj.rotation)%2===1
   const {x,y,z}=point(obj)
+  if(!prefab&&obj.rotation%90!==0){
+    const {width,depth}=buildingGeometry({width:w,depth:d,rotation:obj.rotation})
+    return {minX:x,minY:y,minZ:z,maxX:x+width-1,maxY:y+h-1,maxZ:z+depth-1}
+  }
   return {minX:x,minY:y,minZ:z,maxX:x+(swapped?d:w)-1,maxY:y+h-1,maxZ:z+(swapped?w:d)-1}
 }
 

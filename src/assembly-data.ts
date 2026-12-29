@@ -1,5 +1,7 @@
 import {quarter,type DetailBox} from '../engine/model.ts'
-import {canonicalState,transformXZ} from '../engine/states.ts'
+import {canonicalState,transformState,transformXZ} from '../engine/states.ts'
+import {buildingGeometry} from '../engine/building-geometry.ts'
+import {buildingEntrances} from '../engine/buildings.ts'
 import {courtyardV1} from './assembly-recipes/courtyard'
 import {residenceV1} from './assembly-recipes/cn-residence'
 import type {Item,Project,Template} from './model'
@@ -26,6 +28,47 @@ export function newAssembly(input:unknown,uid:()=>string):Assembly{
  checkRecipe(input as Assembly)
  return {recipe:(input as Assembly).recipe,version:1,slots:{front:uid(),east:uid()}}
 }
+// A recipe extends outside the parent's local rectangle. Sample in that
+// same frame so facade and eaves use exactly the same lattice phase as the
+// building. Bake only these derived snapshots, never the editable parent.
+function rotatedAttachment(root:Root,boxes:DetailBox[]):DetailBox[]{
+ const geo=buildingGeometry(root),doors=buildingEntrances(root)
+ const output:DetailBox[]=[]
+ for(const [x,y,z,X,Y,Z,state] of boxes){
+  const corners=[geo.project(x,z),geo.project(X,z),geo.project(x,Z),geo.project(X,Z)]
+  const xs=corners.map(p=>p[0]),zs=corners.map(p=>p[1])
+  const left=Math.floor(Math.min(...xs)),right=Math.ceil(Math.max(...xs))
+  const back=Math.floor(Math.min(...zs)),front=Math.ceil(Math.max(...zs))
+  const rotated=transformState(state,root.rotation)
+  function write(i:number,j:number){
+   const entry=doors.some(p=>root.x+i===p.x+p.dx&&root.z+j===p.z+p.dz)
+   if(entry&&y<=2&&Y>=1){
+    if(y===0)output.push([i,0,j,i,0,j,rotated])
+    if(Y>=3)output.push([i,3,j,i,Y,j,rotated])
+   }else output.push([i,y,j,i,Y,j,rotated])
+  }
+  const before=output.length
+  for(let i=left;i<=right;i++)for(let j=back;j<=front;j++){
+   const [u,v]=geo.toLocal(i,j)
+   if(u>=x&&u<=X&&v>=z&&v<=Z)write(i,j)
+  }
+  // A one-column pipe or support may fall between all voxel centres.
+  // Keep its base and upper section together on the same exterior face.
+  if(before===output.length&&x===X&&z===Z){
+   const [a,b]=corners[0]
+   let best=Infinity,anchor:[number,number]|undefined
+   for(let i=left-1;i<=right+1;i++)for(let j=back-1;j<=front+1;j++){
+    const [u,v]=geo.toLocal(i,j),dist=(i-a)**2+(j-b)**2
+    if(dist>=best)continue
+    if(x>=root.width?u!==x||v<0||v>root.depth:v!==z||u<0||u>=root.width)continue
+    if(doors.some(p=>root.x+i===p.x+p.dx&&root.z+j===p.z+p.dz))continue
+    best=dist;anchor=[i,j]
+   }
+   if(anchor)write(...anchor)
+  }
+ }
+ return output
+}
 export function derivedPrefabs(root:Root,budget:Budget):Child[]{
  const a=root.assembly
  if(!a)return []
@@ -34,6 +77,10 @@ export function derivedPrefabs(root:Root,budget:Budget):Child[]{
  return slots.map(slot=>{
   const {name,boxes}=parts[slot]
   const canonical=boxes.map(([x,y,z,X,Y,Z,state]):DetailBox=>[x,y,z,X,Y,Z,canonicalState(state)])
+  if(root.rotation%90){
+   const part=compileBoxes(a.slots[slot],root,name,rotatedAttachment(root,canonical),budget)
+   return {...part,binding:{parentId:root.id,slot},locked:root.locked,hidden:root.hidden}
+  }
   const part=compileBoxes(a.slots[slot],{x:0,y:0,z:0},name,canonical,budget)
   // Rotate the anchor in the parent's frame. Keep the local palette and
   // content unrotated for generatePrefab, even outside the parent outline.

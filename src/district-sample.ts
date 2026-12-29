@@ -1,4 +1,4 @@
-import {AIR,clipBounds,inBounds,type Emit,type RoadSurface} from '../engine/index.ts'
+import {AIR,buildingGeometry,clipBounds,inBounds,type Emit,type RoadSurface} from '../engine/index.ts'
 import {roadBudget,type SamplingContext} from './agent-sample'
 import {groundBlock} from './eyedropper'
 import {bounds,design,dims,key,touches,type Bounds,type Chunk} from './model'
@@ -206,9 +206,18 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    try{charge(items,clip)}catch{throw new SearchLimit()}
    // Even a building with several doors is not a pedestrian shortcut.
    for(const o of items)if(o.kind==='building'&&!o.hidden){
-    const a=clipBounds(bounds(o),clip)
-    for(let y=Math.max(a.minY,o.y+1);y<=a.maxY;y++)for(let row=a.minZ;row<=a.maxZ;row++)
-     g.interior.fill(1,g.index(a.minX,y,row),g.index(a.maxX,y,row)+1)
+    const a=clipBounds(bounds(o),clip),geo=buildingGeometry(o)
+    for(let row=a.minZ;row<=a.maxZ;row++){
+     let left=a.minX,right=a.maxX
+     // Each row of the rotated rectangle is a single run of occupied cells.
+     if(geo.oblique){
+      while(left<=right&&!geo.contains(left-o.x,row-o.z))left++
+      while(left<=right&&!geo.contains(right-o.x,row-o.z))right--
+     }
+     if(left>right)continue
+     for(let y=Math.max(a.minY,o.y+1);y<=a.maxY;y++)
+      g.interior.fill(1,g.index(left,y,row),g.index(right,y,row)+1)
+    }
    }
    design(items,emit,clip)
   }

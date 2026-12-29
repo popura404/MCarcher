@@ -1,9 +1,8 @@
-import {buildingPlan,inBounds,quarter} from '../engine/index.ts'
-import {transformXZ} from '../engine/states.ts'
+import {buildingEntrances,inBounds,quarter} from '../engine/index.ts'
 import {bounds,dims,touches,type Bounds,type Building,type Item,type Point} from './model'
 import type {SamplingContext} from './agent-sample'
 import {districtSampler,SearchLimit,type DistrictCell,type DistrictGrid} from './district-sample'
-import {normals,turns,uncertain,walkers,type Obstruction} from './district-walk'
+import {turns,uncertain,walkers,type Obstruction} from './district-walk'
 
 const hints={
  ENTRY_BLOCKED:'检查主门上下半扇、朝向及门内外两格净空。',
@@ -63,10 +62,8 @@ export interface DistrictReport {
 /** One channel per main door leaf or loading bay cell. Service doors cannot
  * rescue a blocked main entrance. All coordinates are feet positions. */
 export function districtEntries(b:Building){
- const plan=buildingPlan(b),turn=quarter(b.rotation),[dx,dz]=normals[(turn+2)%4]
- return Array.from({length:plan.doorWidth},(_,i)=>{
-  const [u,v]=transformXZ(plan.doorX+i,b.depth-1,b.width,b.depth,turn,false)
-  const at=(d:number)=>({x:b.x+u+d*dx,y:b.y+1,z:b.z+v+d*dz})
+ return buildingEntrances(b).map(({x,z,dx,dz})=>{
+  const at=(d:number)=>({x:x+d*dx,y:b.y+1,z:z+d*dz})
   return {door:at(0),inside:at(-1),outside:at(1)}
  })
 }

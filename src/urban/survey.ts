@@ -1,5 +1,5 @@
 import type {Coord} from '../../world/index.cjs'
-import {AIR,canonicalState} from '../../engine/index.ts'
+import {AIR,buildingGeometry,canonicalState} from '../../engine/index.ts'
 import {isAir} from '../../engine/states.ts'
 import type {SamplingContext} from '../agent-sample'
 import {bounds,hit,key,terrainHeight,type Bounds,type Chunk} from '../model'
@@ -215,7 +215,9 @@ export async function surveySite(ctx:SamplingContext,spec:DistrictSpec,options:P
  for(const o of nearby){
   if(o.kind==='road'||o.kind==='terrain'&&!keep.has(o.id)&&!o.locked)continue
   const reason=o.locked?'锁定对象':o.hidden?'隐藏对象':'保留对象'
+  const footprint=o.kind==='building'?buildingGeometry(o):undefined
   visit(bounds(o),(x,z,i)=>{
+   if(footprint&&!footprint.contains(x-o.x,z-o.z))return
    if(o.kind==='terrain'&&o.nature&&!natureColumn(o,x,z))return
    cells[i].blocked??=reason+'「'+o.name+'」'
   })

@@ -151,6 +151,10 @@ input,select,textarea{width:100%;min-width:0;height:31px;border:1px solid #41495
 input::placeholder,textarea::placeholder{color:#acb5c3}
 textarea{resize:vertical;min-height:96px;line-height:1.65;padding:9px}
 input[type=number]{font-family:var(--nums);font-size:13px;max-width:120px}
+.angleControls{display:flex;align-items:center;gap:6px;width:192px;min-width:0}
+.angleControls .angleArrow{color:var(--a);font:20px/20px sans-serif;flex:0 0 20px;text-align:center}
+.angleControls input{flex:1;min-width:0}
+.angleControls select{width:68px;flex:none;padding-left:6px}
 input[type=checkbox]{accent-color:#4589ef;width:15px;height:15px;cursor:pointer}
 input[type=range]{accent-color:var(--a);cursor:pointer;border:0;padding:0}
 input[type=color]{width:38px}

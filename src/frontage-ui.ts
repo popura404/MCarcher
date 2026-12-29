@@ -4,6 +4,7 @@ import {SHADED_DEFAULTS} from './urban/spec'
 import {dialog,get,num,val,field,select,pair,number,styles,modal,fail,check} from './ui'
 import {bounds,lengthOf,type Item,type Road,type Project} from './model'
 import {$,escapeHtml as esc} from './api'
+import {buildingOutline} from './building-outline'
 export function showFrontage(road:Road,p:Project,commit:(items:Item[])=>void){
  const choices:Record<string,string>={residential:'住宅楼',shop:'沿街商铺',shaded:'林荫商住楼',warehouse:'工业仓库'}
  p.library.forEach((t,i)=>choices['asset'+i]='投影 · '+t.name)
@@ -24,7 +25,7 @@ export function showFrontage(road:Road,p:Project,commit:(items:Item[])=>void){
    const shops=type==='shaded'?planShadedFrontage(road,{...common,floors:num('floors'),trees:get('trees').checked},p):undefined
    const result=shops??planFrontage(road,type.startsWith('asset')?
       {...common,style:p.library[Number(type.slice(5))],templateFront:Number(val('templateFront')) as 0|90|180|270}:
-      {...common,style:type as keyof typeof styles,width:num('width'),depth:num('depth'),floors:num('floors')},p)
+      {...common,style:type as keyof typeof styles,width:num('width'),depth:num('depth'),floors:num('floors'),alignToRoad:get('alignToRoad').checked},p)
    items=result.items
    button.disabled=!items.length
    button.textContent=items.length?'添加 '+items.length+' 个对象':'无可用地块'
@@ -35,8 +36,10 @@ export function showFrontage(road:Road,p:Project,commit:(items:Item[])=>void){
   }catch(e){fail(e)}
  }
  let saved:{gap:string,setback:string}|undefined
+ let align=true
  const setFields=()=>{
   const type=val('type')
+  align=get('alignToRoad')?.checked??align
   if(type==='shaded'){
    saved={gap:val('gap'),setback:val('setback')}
    if(saved.gap==='3')get('gap').value='1'
@@ -48,7 +51,8 @@ export function showFrontage(road:Road,p:Project,commit:(items:Item[])=>void){
   if(saved){get('gap').value=saved.gap;get('setback').value=saved.setback;saved=undefined}
   const [w,d,h]=type==='residential'?[17,17,3]:type==='warehouse'?[31,21,2]:[19,15,2]
   $('lotOptions').innerHTML=type.startsWith('asset')?field('原入口朝向',select('templateFront','180',{0:'北',90:'东',180:'南',270:'西'})):
-   pair(n('width','面宽',w,11,512),n('depth','进深',d,11,512),n('floors','层数',h,1,48))
+   pair(n('width','面宽',w,11,512),n('depth','进深',d,11,512),n('floors','层数',h,1,48))+
+   field('沿道路方向旋转建筑',check('alignToRoad',align))
  }
  get('type').onchange=setFields
  $('frontagePreview').parentElement!.onchange=refresh
@@ -62,6 +66,13 @@ function footprints(road:Road,items:Item[],trees:{x:number,z:number}[]=[]){
  return '<svg class="frontage" viewBox="0 0 '+w+' '+d+'" role="img" aria-label="道路两侧布置示意">'+
   '<polyline points="'+pts+'" stroke-linejoin="round" stroke="#637781" stroke-width="'+(road.width+road.sidewalk*2)+'" fill="none"/>'+
   '<polyline points="'+pts+'" stroke="#ffc775" stroke-dasharray="4 4" stroke-width="1" fill="none"/>'+
-  (items.length?boxes.map(b=>'<rect x="'+(b.minX-x)+'" y="'+(b.minZ-z)+'" width="'+(b.maxX-b.minX+1)+'" height="'+(b.maxZ-b.minZ+1)+'" fill="#407469" stroke="#82e4d2"/>').join(''):'')+
+  items.map((o,i)=>{
+   const b=boxes[i],paint=' fill="#407469" stroke="#82e4d2"/>'
+   if(o.kind==='building'){
+    const points=buildingOutline(o).map(([u,v])=>(u-x)+','+(v-z)).join(' ')
+    return '<polygon points="'+points+'"'+paint
+   }
+   return '<rect x="'+(b.minX-x)+'" y="'+(b.minZ-z)+'" width="'+(b.maxX-b.minX+1)+'" height="'+(b.maxZ-b.minZ+1)+'"'+paint
+  }).join('')+
   trees.map(t=>'<circle cx="'+(t.x-x+.5)+'" cy="'+(t.z-z+.5)+'" r="1.5" fill="#b4db73"/>').join('')+'</svg>'
 }

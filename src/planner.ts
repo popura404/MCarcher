@@ -36,11 +36,11 @@ export const schema={
   rules:[
     '上面是各操作的格式示例。根据实际位置、对象、用户要求选择操作，所有新增项可指定 name。area 若存在，修改前后的完整包围盒均须在内，避开 zones。中心点为 center，ground 为默认地面标高。若有 surface 请按采样高度选线。摘要不包含存档方块和精确地形，请给出明确的 Y。materialNames 是材料名称提示，materialDefaults 是部分默认状态，使用确认过的属性。',
     'road.add 的 points 是路面中心线 [x,y,z] 数组。width 为车道宽 1–255，sidewalk 为单侧路缘 0–64。可选 lampSpacing 4–1024、clearance 和 foundation 0–64、material、sidewalkMaterial、markingMaterial、lampMaterial、poleMaterial、plinthMaterial。接路可给 connectTo 目标道路 id，起点落在其车道上。',
-    '建筑和投影 x,y,z 为旋转后包围盒最小角，建筑 y 为地板。rotation 顺时针 0/90/180/270 度，正门朝南/西/北/东。style 为 warehouse/residential/shop。宽深 11–512，floors 1–48，高度为层数 × 5 + 3。可选 doorOffset、furnished、split、wall、roof、floor、glass。floorPlans 按从 0 开始的楼层号覆盖室内参数，如 {"1":{"partitionOffset":1,"doorOffset":-1,"split":true,"furnished":false}} 调整二楼。building.add 可传 assembly={"recipe":"cn-residence","version":1} 联动封阳台、落水管和檐线。cn-residence 限 25×13，courtyard-residence v1 限 17×17，均须 residential、doorOffset=0，每组占 3 项操作额度。',
+    '建筑和投影 x,y,z 为旋转后包围盒最小角，建筑 y 为地板。建筑 rotation 接受任意有限角度（度，顺时针，可为负数或小数），归一到 [0,360)。0/90/180/270 度正门依次朝南/西/北/东。门和楼梯等方块按最近的四向放置。style 为 warehouse/residential/shop。宽深 11–512，floors 1–48，高度为层数 × 5 + 3。可选 doorOffset、furnished、split、wall、roof、floor、glass。floorPlans 按从 0 开始的楼层号覆盖室内参数，如 {"1":{"partitionOffset":1,"doorOffset":-1,"split":true,"furnished":false}} 调整二楼。building.add 可传 assembly={"recipe":"cn-residence","version":1} 联动封阳台、落水管和檐线。cn-residence 限 25×13，courtyard-residence v1 限 17×17，均须 residential、doorOffset=0，每组占 3 项操作额度。',
     '建筑可选 facade=classic/frame/ribbon/masonry/loggia（原样、明框、带窗、拱窗、花台外廊），bay 开间 3–9，trim 框材；crown=classic/parapet/plant/garden（原样、天窗、机组、花园）。use=auto/lobby/retail/office/meeting/apartment/cafe/library，finish=auto/warm/cool/industrial，partition 隔墙材质。floorPlans 单层可覆盖 facade/use/finish/floor/partition/split/furnished/partitionOffset/doorOffset。使用 floorRanges:[{"from":1,"to":4,"set":{"use":"office"}}] 批量改第 2 至 5 层。先合并范围，后合并单层，均从 0 起，含末端。传 resetFloors:[2] 可先清除第三层的覆盖。仓库主厅保持挑空，上层只改办公翼。',
     'floorPlans 或 floorRanges.set 可用 details:[[x1,y1,z1,x2,y2,z2,"方块状态"]] 定制可随层复制的家具。坐标为建筑旋转前的局部坐标，X 从左到右，Z 从后墙到正门，Y 相对本层地板 1–4，避开外墙、隔断与楼梯。后写覆盖前写，最多每层 128、每楼 1024 项。furnished:false 只关闭自动家具。指定数组会完整替换本层摆件，传 [] 清空。',
-    'prefab.add 按 library 的 index 选已有投影。structure.add 无需库，boxes 每项是相对原点 [x1,y1,z1,x2,y2,z2,方块状态]，含两端，后写覆盖先写，未指定处留空。显式 minecraft:air 挖空。材质用 materials 内的 ID，可加 [属性=值]。',
-    'edit 的 id 引用已有可见且未锁定的对象。set 只放要变更的同类字段，不能改 id、类型、模板、锁定或可见性。部分改路点用 set.pointEdits 数组，例如 [{"index":2,"y":65}]，index 从 0 计数，x、y、z 均为绝对坐标，未写的轴不变。不会联动其他道路，需要同步的交会节点请一起提交。只有替换整条中心线才用 points 完整数组。地形可调整 x/y/z、min、max、sea、water、invert、material。有 binding 的投影跟随主体，须改 binding.parentId 指向的建筑，或先解除整组关联。'
+    'prefab.add 按 library 的 index 选已有投影。独立投影与 structure.add 的 rotation 仅支持 0/90/180/270 度。structure.add 无需库，boxes 每项是相对原点 [x1,y1,z1,x2,y2,z2,方块状态]，含两端，后写覆盖先写，未指定处留空。显式 minecraft:air 挖空。材质用 materials 内的 ID，可加 [属性=值]。',
+    'edit 的 id 引用已有可见且未锁定的对象。建筑 set.rotation 可为任意有限角度，独立投影仍只允许 0/90/180/270 度。set 只放要变更的同类字段，不能改 id、类型、模板、锁定或可见性。部分改路点用 set.pointEdits 数组，例如 [{"index":2,"y":65}]，index 从 0 计数，x、y、z 均为绝对坐标，未写的轴不变。不会联动其他道路，需要同步的交会节点请一起提交。只有替换整条中心线才用 points 完整数组。地形可调整 x/y/z、min、max、sea、water、invert、material。有 binding 的投影跟随主体，须改 binding.parentId 指向的建筑，或先解除整组关联。'
   ],
   limits:{operations:MAX_OPS,pointsPerRoad:MAX_POINTS,boxesPerStructure:MAX_BOXES,pointEdits:128,estimatedBlocks:MAX_CELLS}
 }
@@ -294,8 +294,10 @@ function candidate(o:Data,kind:string,p:Project,materials:Record<string,string>,
   const x=num(o.x===undefined?prev?.x:o.x,'x',-EDGE,EDGE),z=num(o.z===undefined?prev?.z:o.z,'z',-EDGE,EDGE)
   const y=o.y===undefined?prev?.y??terrainHeight(p)(x,z):num(o.y,'y',-2048,2047)
   const position=fields+'x y z '
-  const rotation=n('rotation',0,270,prev&&prev.kind!=='terrain'?prev.rotation:0)
-  if(rotation%90)throw Error('rotation 只支持 0、90、180、270')
+  const previousRotation=prev&&prev.kind!=='terrain'?prev.rotation:0
+  const rotation=kind==='building'?(o.rotation===undefined?previousRotation:o.rotation):n('rotation',0,270,previousRotation)
+  if(typeof rotation!=='number'||!Number.isFinite(rotation))throw Error('rotation 须为有限的度数')
+  if(kind!=='building'&&rotation%90)throw Error('投影和自定义结构的 rotation 只支持 0、90、180、270')
   if(kind==='building'){
     keys(o,position+'style width depth floors rotation wall roof floor glass doorOffset furnished split floorPlans floorRanges resetFloors facade bay trim use finish crown partition'+(old?'':' assembly'))
     const before=prev?.kind==='building'?prev:undefined

@@ -34,7 +34,7 @@ export function checkRange(o:Item,p:Project,area?:Bounds){
   for(const zone of p.zones){
     if(!touches(b,zone))continue
     const conflict=():never=>{throw Error('与保护区「'+cleanName(zone.name)+'」冲突')}
-    if(o.kind==='terrain'||o.kind==='building')conflict()
+    if(o.kind==='terrain'||(o.kind==='building'&&o.rotation%90===0))conflict()
     else generate([o],conflict,zone)
   }
 }

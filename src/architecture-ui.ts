@@ -13,7 +13,7 @@ import {previewProposal,isPreviewing} from './proposal-preview'
 import type {Viewport} from './viewport'
 import {baseBlocks,stateResolver} from './registry'
 import {$,escapeHtml as esc} from './api'
-import {icon,modal,dialog,select,pair,input,field,number,check,badge,fail,materials,section} from './ui'
+import {icon,modal,dialog,select,pair,input,field,number,check,badge,fail,materials,section,buildingAngle,bindBuildingAngle,angleValue} from './ui'
 
 type Pane='base'|'level'|'details'
 type Layout='both'|'elevation'|'plan'|'roof'|'audit'
@@ -61,6 +61,7 @@ function auditPanel(a:BuildingAudit){
 function whole(b:Building){
  return section('整楼方案','<div class="row">'+select('recipe','exchange',recipes)+button('recipe','套用','','bordered')+'</div>'+
    '<small>替换外观、配色、分层与摆件，保留占地和层数。可撤销。</small>')+
+  section('地图朝向',buildingAngle(b.rotation)+'<small>图纸按正门朝下绘制。点“在地图预览”查看旋转后的实际方块。</small>')+
   section('立面与屋顶',field('窗型',select('facade',b.facade??'classic',facades))+
    count('bay','开间',b.bay??5,3,9)+field('屋顶',select('crown',b.crown??'classic',crowns))+
    mat('wall','外墙',b.wall,'')+mat('trim','收边',b.trim??'',defaultTrim)+mat('glass','窗材',b.glass,'')+mat('roof','屋面',b.roof,''))+
@@ -223,6 +224,7 @@ export function designBuilding(vp:Viewport,project:Project,original:Building,sta
   const y=top?0:right.scrollTop
   $('editTabs').innerHTML=bar('pane',tabs,pane)
   right.innerHTML=pane==='base'?whole(b):pane==='level'?local(b,level):objects(b,level,selected,tool,pen,low,high)
+  bindBuildingAngle(right)
   right.scrollTop=y
  }
  const floor=()=>b.floorPlans?.[level]??{}
@@ -282,6 +284,7 @@ export function designBuilding(vp:Viewport,project:Project,original:Building,sta
  function changed(input:HTMLInputElement){
   if(!input.dataset.field)return
   const k=input.dataset.field
+  if(k==='rotation'){write({...b,rotation:angleValue(input)});return}
   if(k==='side'){side=input.value as Side;refresh();return}
   if(['copyMode','from','to','recipe','minx','minz','maxx','maxz'].includes(k))return
   if(pane==='details'){

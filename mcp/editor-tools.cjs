@@ -2,6 +2,7 @@
 const terrain=require('./terrain-schema.cjs')
 const network=require('./network-schema.cjs')
 const district=require('./district-schema.cjs')
+const {operations}=require('./design-schema.cjs')
 const integer=(minimum,maximum,description)=>({type:'integer',minimum,maximum,description})
 const text=(maxLength,description)=>({type:'string',minLength:1,maxLength,description})
 const choice=(values,description)=>({type:'string',enum:values,description})
@@ -15,7 +16,7 @@ const variant=text(64,'仅用于 template。从 variants 选择模板编号，�
 const points={type:'array',minItems:1,maxItems:512,items:{type:'array',minItems:3,maxItems:3,items:{type:'integer'}},description:'最多 512 个世界坐标 [x,y,z]，最多跨 64 个区块。'}
 const design={
  revision,
- operations:{type:'array',minItems:1,maxItems:32,description:'按 read_map 返回的 schema 提供操作。与 template 二选一。',items:{type:'object',properties:{type:choice(['road.add','building.add','prefab.add','structure.add','edit'],'操作类型')},required:['type'],additionalProperties:true}},
+ operations:{...operations,description:'按 read_map 返回的 schema 提供操作。与 template 二选一。'},
  template:text(64,'已分享的设计文档编号。按 origin 放置模板，替代 operations。'),
  exercise:text(64,'兼容旧客户端的 template 别名，请优先使用 template。'),
  variant,
@@ -34,7 +35,7 @@ const tools=[
  tool('search_blocks','搜索材料和属性','Find blocks by ID or Chinese name. Returns registration status, block-entity flags, default state and supported properties. Use registered non-entity blocks for construction.',{...search,namespace:text(64,'只看指定的材料命名空间'),registeredOnly:{type:'boolean'}}),
  tool('list_objects','查找设计对象','Page through visible roads, buildings, terrain and reusable projections, including distant objects beyond read_map.',{...search,kind:choice(['road','building','prefab','terrain'],'对象类型')}),
  tool('read_object','读取设计参数','Inspect a visible object by ID. Page through road points, prefab palettes, or floorPlans overrides ordered by floor. Building pages default to 8 overrides, retaining actual floor keys. Follow nextOffset or request limit 48 for all floors.',{id:text(128,'对象编号'),offset:integer(0,1000000,'起始条目，从 0 计数。建筑按已设置楼层的顺序分页'),limit:integer(1,512,'建筑默认 8 项，道路与投影默认 128 项')},['id']),
- tool('inspect_building','巡检建筑与楼层','Audit a visible parametric building. Omit level for counts on every floor. Supply a zero-based level for that floor only, with its local ASCII plan, door and stair positions, and editable furniture boxes. No world data.',{
+ tool('inspect_building','巡检建筑与楼层','Audit a visible parametric building. Omit level for counts on every floor. Supply a zero-based level for its local ASCII plan, doors, stairs and editable furniture. For oblique buildings, plan.worldEntrances gives the actual design entrance cells in world coordinates. No world data.',{
   id:text(128,'可见参数化建筑编号，先用 list_objects 查找'),level:integer(0,47,'从 0 起的楼层编号，省略时只返回巡检概览')
  },['id']),
  tool('inspect_district','巡检街区通行','Check current visible entrances and routes to designed sidewalks in the combined scene. Supply ids OR area. The editor reviews candidate routes separately.',{

@@ -1,6 +1,6 @@
-import {buildingPlan,FLOOR_HEIGHT,generate,makeBuilding,quarter,transformState,type Building,type Emit,type Point} from '../engine/index.ts'
+import {buildingEntrances,buildingGeometry,buildingPlan,FLOOR_HEIGHT,generate,makeBuilding,quarter,transformState,type Building,type Emit,type Point} from '../engine/index.ts'
 import {floorLayout} from '../engine/buildings.ts'
-import {inverseXZ,isAir,transformXZ} from '../engine/states.ts'
+import {isAir} from '../engine/states.ts'
 
 export interface BuildingLevel {
   /** Zero-based storey and world Y of the supporting floor blocks. */
@@ -57,14 +57,15 @@ function classify(state:string){
 export function auditBuilding(input:Building):BuildingAudit {
   const b=makeBuilding(input.id,input.x,input.y,input.z,input)
   const plan=buildingPlan(b),turn=quarter(b.rotation)
-  const width=turn%2?b.depth:b.width,depth=turn%2?b.width:b.depth
+  const geo=buildingGeometry(b),{width,depth}=geo
   const size=width*depth,height=b.floors*H,volume=size*(height+1)
-  const index=(x:number,y:number,z:number)=>{
-    const [xx,zz]=transformXZ(x,z,b.width,b.depth,turn,false)
+  const index=(x:number,y:number,z:number,stairs=false)=>{
+    const [xx,zz]=stairs?geo.stair(x,z):geo.toWorld(x,z)
     return y*size+zz*width+xx
   }
   const feet=(p:number):Point=>({x:b.x+p%width,y:b.y+Math.floor(p/size)+1,z:b.z+Math.floor(p%size/width)})
-  const entry=feet(index(plan.doorX+Math.floor((plan.doorWidth-1)/2),0,b.depth-1))
+  const entrances=buildingEntrances(b).map(p=>(p.z-b.z)*width+p.x-b.x)
+  const entry=feet(entrances[Math.floor((plan.doorWidth-1)/2)]??index(plan.doorX,0,b.depth-1))
   const result:BuildingAudit={complete:volume<=LIMIT,entry,entryWidth:plan.doorWidth,floors:b.floors,reachableFloors:0,
     scope:'仅检查单栋草稿。按双格净空、可开木门和定向楼梯步行，不跳跃。窗材与灯具按格统计，未模拟光照、模组碰撞或周边阻挡。',
     levels:[],issues:[],checks:[]}
@@ -80,6 +81,13 @@ export function auditBuilding(input:Building):BuildingAudit {
   // Only the ceiling of the highest floor is needed. Six bytes per sampled
   // voxel at most, independent of the length of material names.
   const blocks=new Uint8Array(volume),walk=new Uint8Array(volume),queue=new Int32Array(volume)
+  const exterior=new Uint8Array(size)
+  for(let z=0;z<depth;z++)for(let x=0;x<width;x++){
+    if(!geo.contains(x,z))continue
+    const [u,v]=geo.toLocal(x,z)
+    if(!u||!v||u===b.width-1||v===b.depth-1||
+      !geo.contains(x-1,z)||!geo.contains(x+1,z)||!geo.contains(x,z-1)||!geo.contains(x,z+1))exterior[z*width+x]=1
+  }
   const states=new Map<string,number>(),glass=transformState(b.glass,b.rotation)
   const read:Emit=(x,y,z,state)=>{
     const xx=x-b.x,zz=z-b.z,yy=y-b.y
@@ -87,12 +95,12 @@ export function auditBuilding(input:Building):BuildingAudit {
     if(code===undefined){code=classify(state);states.set(state,code)}
     blocks[yy*size+zz*width+xx]=code
     if(!yy)return
-    if(xx===0||xx===width-1||zz===0||zz===depth-1){
+    if(exterior[zz*width+xx]){
       if(yy%H&&state===glass&&code!==AIR)levels[Math.floor(yy/H)].windows++
     }else if(code===LAMP){
       // A roof light over the double-height loading hall serves the ground
       // floor. Do not count it as a fixture in an upstairs office.
-      const hall=plan.partitionX&&inverseXZ(xx,zz,b.width,b.depth,turn,false)[0]<plan.partitionX
+      const hall=plan.partitionX&&geo.toLocal(xx,zz)[0]<plan.partitionX
       levels[hall?0:Math.floor((yy-1)/H)].lights++
     }
   }
@@ -114,10 +122,12 @@ export function auditBuilding(input:Building):BuildingAudit {
     return 0
   }
   const {stairX:sx,stairZ:sz}=plan
-  const tread=(x:number,f:number,step:number)=>index(x,f*H+step,sz+H-step)
+  const tread=(x:number,f:number,step:number)=>index(x,f*H+step,sz+H-step,true)
+  const threshold=new Set(entrances)
   for(const level of levels){
     const base=level.index*H*size
     for(let z=1;z<depth-1;z++)for(let x=1,p=base+z*width+1;x<width-1;x++,p++){
+      if(!base&&threshold.has(p))continue
       walk[p]=clearance(p)
       if(walk[p]&&blocks[p]<STAIR)level.walkable++
     }
@@ -135,8 +145,9 @@ export function auditBuilding(input:Building):BuildingAudit {
   function visit(p:number,axis:number){
     if((walk[p]&axis)&&!(walk[p]&SEEN)){walk[p]|=SEEN;queue[tail++]=p}
   }
-  for(let x=plan.doorX;x<plan.doorX+plan.doorWidth;x++){
-    const p=index(x,0,b.depth-1),inside=p-offsets[south],axis=1<<(south&1)
+  if(entrances.length!==plan.doorWidth)issue(0,'entrance',index(plan.doorX,0,b.depth-1),'主入口净宽不足。')
+  for(const p of entrances){
+    const inside=p-offsets[south],axis=1<<(south&1)
     if((clearance(p)&axis)&&(walk[inside]&axis)&&(b.style==='warehouse'||doorFaces(p,south))){
       clearEntry++
       visit(inside,axis)
@@ -175,7 +186,7 @@ export function auditBuilding(input:Building):BuildingAudit {
   }
   for(const level of levels){
     const f=level.index,y=f*H,layout=floorLayout(b,f)
-    const landing=index(sx,y,sz-1)
+    const landing=index(sx,y,sz-1,true)
     if(level.reachable){
       result.reachableFloors++
       if(level.walkable-level.reachable>=9){
@@ -187,7 +198,8 @@ export function auditBuilding(input:Building):BuildingAudit {
     if(!level.lights)issue(f,'lights',index(sx,y+H-1,sz-1),'复核室内顶灯，必要时增设灯具。')
     function inspectDoor(x:number,z:number,dir:number){
       level.doors++
-      const p=index(x,y,z),d=offsets[dir],axis=1<<(dir&1)
+      const [u,v]=geo.door(x,z,dir===east,z===layout.backZ&&layout.backZ-layout.frontZ===2)
+      const p=y*size+v*width+u,d=offsets[dir],axis=1<<(dir&1)
       if(doorFaces(p,dir)&&seen(p)&&seen(p-d)&&seen(p+d)&&(walk[p-d]&walk[p+d]&axis))level.reachableDoors++
       else issue(f,'door',p,'检查内门配对、朝向及两侧净空，试着移动门或摆件。')
     }
@@ -205,7 +217,7 @@ export function auditBuilding(input:Building):BuildingAudit {
         p=tread(x,f,k)
         ok=seen(p)&&!!(walk[p]&axis)&&blocks[p]===STAIR+turn
       }
-      if(ok){p=index(x,y+H,sz-1);ok=seen(p)&&!!(walk[p]&axis)}
+      if(ok){p=index(x,y+H,sz-1,true);ok=seen(p)&&!!(walk[p]&axis)}
       if(ok)level.reachableStairs++
       else issue(f,'stairs',p,'检查上行踏步方向、上下平台和连续双格净空。')
     }

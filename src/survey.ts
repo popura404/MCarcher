@@ -1,5 +1,6 @@
 import {bounds,type Item,type View} from './model'
 import type {SceneIndex} from './spatial'
+import {buildingOutline,drawAttachment} from './building-outline'
 
 /** Low-zoom vector plan. Render a margin once to let large city projects
  * pan and move a pointer without repainting thousands of outlines. */
@@ -29,6 +30,15 @@ export class SurveyLayer{
     const b=bounds(o),a=x(b.minX),c=y(b.minZ),rw=(b.maxX-b.minX+1)*v.zoom,rh=(b.maxZ-b.minZ+1)*v.zoom
     const tiny=rw<4||rh<4
     layer.fillStyle=o.kind==='terrain'?'#80c38a44':tiny?'#a5c3dcbe':'#98bfdb55'
+    if(!tiny&&o.kind==='building'&&o.rotation%90){
+     layer.beginPath()
+     for(const [u,t] of buildingOutline(o))layer.lineTo(x(u),y(t))
+     layer.closePath();layer.fill();layer.stroke();continue
+    }
+    if(!tiny&&o.kind==='prefab'&&o.binding&&!o.rotation&&!o.mirror){
+     drawAttachment(layer,o.template,a,c,v.zoom)
+     continue
+    }
     layer.fillRect(a,c,Math.max(1,rw),Math.max(1,rh))
     if(!tiny)layer.strokeRect(a,c,rw,rh)
    }

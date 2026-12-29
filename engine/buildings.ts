@@ -3,6 +3,7 @@ import { AIR, limitInt, makeBuilding, point, quarter, FLOOR_HEIGHT } from './mod
 import { interiorPalette, makeInterior } from './interiors.ts'
 import { makeFacade } from './facades.ts'
 import { inverseXZ, transformState, transformXZ } from './states.ts'
+import { buildingGeometry, type BuildingGeometry } from './building-geometry.ts'
 
 export interface BuildingPlan {
   width:number
@@ -18,6 +19,52 @@ export interface BuildingPlan {
   westDoorZ:number
   doorOfficeX:number
   passageZ:number
+}
+
+export interface BuildingEntrance { x:number; z:number; dx:number; dz:number }
+const outward=[[0,1],[-1,0],[0,-1],[1,0]]
+
+/** Keep the requested number of lanes even if several local cells would
+ * round to the same voxel. Each threshold must lead directly outside. */
+function opening(b:Building,g:BuildingGeometry,u:number,v:number,count:number,west=false,
+  reserved?:Map<number,number>):BuildingEntrance[]{
+  const [dx,dz]=outward[(quarter(b.rotation)+Number(west))%4]
+  const [px,pz]=g.project(u,v)
+  let best=Infinity,result:BuildingEntrance[]=[]
+  // Local +X (or +Z on the west wall) points along the opening.
+  const tx=dz,tz=-dx
+  const range=g.oblique?4:0
+  for(let shift=-range;shift<=range;shift++){
+    const row:BuildingEntrance[]=[]
+    let cost=0
+    for(let i=0;i<count;i++){
+      const a=Math.round(px)+tx*(shift+i),c=Math.round(pz)+tz*(shift+i)
+      let x=a,z=c
+      if(g.oblique){
+        let n=range+count
+        while(n>=-range-count&&!g.contains(a+n*dx,c+n*dz))n--
+        x=a+dx*n;z=c+dz*n
+        if(n< -range-count||!g.contains(x-2*dx,z-2*dz)||g.contains(x+dx,z+dz)
+          ||reserved?.has(z*g.width+x))break
+        const [ix,iz]=g.toLocal(x-dx,z-dz)
+        if(!g.contains(x-dx+tx,z-dz+tz)||!g.contains(x-dx-tx,z-dz-tz))break
+        if(ix===0||ix===b.width-1||iz===0||iz===b.depth-1)cost+=30
+      }
+      const [sx,sz]=g.project(west?u:u+i,west?v+i:v)
+      cost+=(x-sx)**2+(z-sz)**2
+      row.push({x:b.x+x,z:b.z+z,dx,dz})
+    }
+    if(row.length===count&&cost<best){best=cost;result=row}
+  }
+  return result
+}
+
+/** World XZ coordinates in local left-to-right order, plus the outward
+ * cardinal step used by the door block and pedestrian routing. */
+export function buildingEntrances(input:Building):BuildingEntrance[]{
+  const b=makeBuilding(input.id,input.x,input.y,input.z,input)
+  const p=buildingPlan(b)
+  return opening(b,buildingGeometry(b),p.doorX,p.depth-1,p.doorWidth)
 }
 
 /** Architecture decisions use the complete building's coordinates even when
@@ -95,12 +142,115 @@ export function floorLayout(input:Building,index:number):FloorLayout {
   return resolveFloor(b,buildingPlan(b),index)
 }
 
+// Inverse sampling is continuous for the shell, but may duplicate or lose a
+// one-block door and cannot keep successive stair treads face-adjacent. Place
+// those features once on the destination lattice, before applying any clip.
+function accessPlan(b:Building,g:BuildingGeometry,p:BuildingPlan,layouts:FloorLayout[]){
+  const cells=new Map<number,number>(),flights=new Map<number,number>(),portals=new Set<number>()
+  const stride=g.width*g.depth
+  const [fx,fz]=outward[quarter(b.rotation)]
+  function door(x:number,z:number,f:number,side:boolean,hinge:number,exterior=false,loading=false){
+    const key=f*stride+z*g.width+x
+    const delta=side?fz-g.width*fx:-fx-g.width*fz
+    if(loading)portals.add(key)
+    cells.set(key,loading?-1:(side?2:0)+hinge)
+    for(const dir of exterior?[1]:[-1,1]){
+      for(let i=1;i<=(exterior?2:1);i++){
+        const target=key+i*dir*delta
+        if(exterior&&i===2){
+          const [u,v]=g.toLocal(target%g.width,Math.floor(target/g.width))
+          if(!u||!v||u===b.width-1||v===b.depth-1)continue
+        }
+        if(!cells.has(target))cells.set(target,-1)
+      }
+    }
+  }
+  const warehouse=b.style==='warehouse'
+  opening(b,g,p.doorX,b.depth-1,p.doorWidth).forEach(({x,z},i)=>door(x-b.x,z-b.z,0,false,i,true,warehouse))
+  if(warehouse){
+    opening(b,g,p.doorOfficeX,b.depth-1,1,false,cells).forEach(({x,z})=>door(x-b.x,z-b.z,0,false,0,true))
+    opening(b,g,0,p.westDoorZ,2,true,cells).forEach(({x,z},i)=>door(x-b.x,z-b.z,0,true,i,true))
+  }
+  if(b.floors>1)for(let lane=-1;lane<2;lane++)for(let k=0;k<=6;k++){
+    const [x,z]=g.stair(p.stairX+lane,p.stairZ+5-k)
+    flights.set(z*g.width+x,lane<0?-1:k)
+  }
+  layouts.forEach((a,f)=>{
+    if(!a.split)return
+    const front=g.door(a.doorX,a.frontZ)
+    door(...front,f,false,0)
+    if(a.kind==='office'){
+      const close=a.backZ-a.frontZ===2
+      const back=g.door(a.doorX,a.backZ,false,close)
+      door(...back,f,false,0)
+      if(close&&Math.abs(front[0]-back[0])===2&&Math.abs(front[1]-back[1])===2)
+        cells.set(f*stride+((front[1]+back[1])/2)*g.width+(front[0]+back[0])/2,-1)
+      door(...g.door(a.sideX,a.doorZ,true),f,true,0)
+    }
+  })
+  // A sparse local lamp grid can miss all destination centres at once on
+  // compact rotated plans. Hang a fixture inside the occupied wing.
+  function sampledLamp(){
+    for(let v=3;v<b.depth-1;v+=7)for(let u=3;u<b.width-1;u+=8){
+      if(u<=p.partitionX)continue
+      const [x,z]=g.toWorld(u,v),[i,j]=g.toLocal(x,z),key=z*g.width+x
+      if(i===u&&j===v&&!flights.has(key)&&!portals.has(key))return true
+    }
+    return false
+  }
+  const lit=sampledLamp(),lamps:number[]=[]
+  layouts.forEach((a,f)=>{
+    if(lit&&(f<b.floors-1||!b.crown||b.crown==='classic'))return
+    for(let v=2;v<b.depth-1;v++)for(let u=p.partitionX+2;u<b.width-2;u++){
+      const [x,z]=g.toWorld(u,v),[i,j]=g.toLocal(x,z),key=z*g.width+x
+      if(flights.has(key)||portals.has(key)||i<=p.partitionX||i>=b.width-1||j<=0||j>=b.depth-1)continue
+      if(a.split&&(j===a.frontZ||a.kind==='office'&&(j===a.backZ||i===a.sideX)))continue
+      lamps[f]=key;return
+    }
+  })
+  return {cells,flights,portals,stride,lamps}
+}
+
+/** One-cell objects can be missed or duplicated during inverse sampling.
+ * Assign each a single nearest free centre. Resolve all competing anchors
+ * before applying the worker clip, with the same last-authored precedence
+ * as boxes. Multi-cell boxes still use the common inverse transform. */
+function detailAnchors(b:Building,g:BuildingGeometry,access:ReturnType<typeof accessPlan>,
+  plan:BuildingPlan,layout:FloorLayout,f:number,boxes:DetailBox[]){
+  const targets=new Map<number,number>(),used=new Set<number>()
+  for(let i=boxes.length-1;i>=0;i--){
+    const [x,,z,X,,Z]=boxes[i],local=z*b.width+x
+    if(x!==X||z!==Z||targets.has(local))continue
+    const [px,pz]=g.project(x,z),a=Math.round(px),c=Math.round(pz)
+    let best=Infinity,key=-1
+    for(let u=a-1;u<=a+1;u++)for(let v=c-1;v<=c+1;v++){
+      const candidate=v*g.width+u,error=(u-px)**2+(v-pz)**2
+      if(error>=best||used.has(candidate)||access.flights.has(candidate)||
+        access.cells.has(f*access.stride+candidate))continue
+      const [i,j]=g.toLocal(u,v)
+      if(i<=plan.partitionX||j<=0||i>=b.width-1||j>=b.depth-1)continue
+      if(layout.split&&(j===layout.frontZ||layout.kind==='office'&&(
+        j===layout.backZ&&i<=layout.sideX||i===layout.sideX&&j>layout.backZ)))continue
+      key=candidate;best=error
+    }
+    used.add(key);targets.set(local,key)
+  }
+  return targets
+}
+
 export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
   const b=makeBuilding(input.id,input.x,input.y,input.z,input)
   const origin=point(b),turns=quarter(b.rotation)
-  const [x1,z1]=inverseXZ(bounds.minX-origin.x,bounds.minZ-origin.z,b.width,b.depth,turns,false)
-  const [x2,z2]=inverseXZ(bounds.maxX-origin.x,bounds.maxZ-origin.z,b.width,b.depth,turns,false)
-  const xMin=Math.min(x1,x2),xMax=Math.max(x1,x2),zMin=Math.min(z1,z2),zMax=Math.max(z1,z2)
+  const g=b.rotation%90?buildingGeometry(b):undefined
+  const ax=bounds.minX-origin.x,az=bounds.minZ-origin.z,bx=bounds.maxX-origin.x,bz=bounds.maxZ-origin.z
+  const unproject=g?g.toLocal:(x:number,z:number)=>inverseXZ(x,z,b.width,b.depth,turns,false)
+  const [x1,z1]=unproject(ax,az),[x2,z2]=unproject(bx,bz)
+  let xMin=Math.min(x1,x2),xMax=Math.max(x1,x2),zMin=Math.min(z1,z2),zMax=Math.max(z1,z2)
+  if(g){
+    const [x3,z3]=g.toLocal(ax,bz),[x4,z4]=g.toLocal(bx,az)
+    xMin=Math.min(xMin,x3,x4);xMax=Math.max(xMax,x3,x4)
+    zMin=Math.min(zMin,z3,z4);zMax=Math.max(zMax,z3,z4)
+  }
   const yMin=bounds.minY-origin.y,yMax=bounds.maxY-origin.y
   const plan=buildingPlan(b)
   const {width:w,depth:d,partitionX:divider,stairX:sx,stairZ:sz,doorX:entry,doorWidth:doorW,passageZ}=plan
@@ -129,21 +279,30 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
   const furnishings:(ReturnType<typeof makeInterior>|undefined)[]=[]
   const classicColors:(ReturnType<typeof interiorPalette>|undefined)[]=[]
   const partitions:string[]=[],flooring:string[]=[]
-  const details:(DetailBox[]|undefined)[]=[]
+  type Placement=[...DetailBox,number?]
+  const details:(Placement[]|undefined)[]=[]
+  const first=Math.max(0,Math.floor(yMin/FLOOR_HEIGHT)),last=Math.min(yFloor,Math.floor(yMax/FLOOR_HEIGHT))
+  for(let f=first;f<=last;f++)layouts[f]=resolveFloor(b,plan,f)
+  const access=g&&accessPlan(b,g,plan,layouts)
   const facade=b.facade&&b.facade!=='classic'||b.crown&&b.crown!=='classic'||
      b.floorPlans&&Object.values(b.floorPlans).some(p=>p.facade&&p.facade!=='classic')?makeFacade(b,plan):undefined
-  for(let f=Math.max(0,Math.floor(yMin/FLOOR_HEIGHT));f<=Math.min(yFloor,Math.floor(yMax/FLOOR_HEIGHT));f++){
+  for(let f=first;f<=last;f++){
     const settings=b.floorPlans?.[f]
     const use=settings?.use??b.use??'auto',finish=settings?.finish??b.finish??'auto'
-    layouts[f]=resolveFloor(b,plan,f)
     // Skip all boxes outside the requested worker clip before transforming states.
     const boxes=settings?.details
     if(boxes?.length){
-      const visible:DetailBox[]=[]
+      const visible:Placement[]=[]
+      const anchors=g&&access?detailAnchors(b,g,access,plan,layouts[f],f,boxes):undefined
       for(let i=boxes.length-1;i>=0;i--){
         const [x,y,z,X,Y,Z,state]=boxes[i]
-        if(x>xMax||X<xMin||z>zMax||Z<zMin||y+f*FLOOR_HEIGHT>yMax||Y+f*FLOOR_HEIGHT<yMin)continue
-        visible.push([x,y,z,X,Y,Z,oriented(state)])
+        if(y+f*FLOOR_HEIGHT>yMax||Y+f*FLOOR_HEIGHT<yMin)continue
+        const k=x===X&&z===Z?anchors?.get(z*w+x):undefined
+        if(k!==undefined&&g){
+          const u=k%g.width,v=Math.floor(k/g.width)
+          if(u<ax||u>bx||v<az||v>bz)continue
+        }else if(x>xMax||X<xMin||z>zMax||Z<zMin)continue
+        visible.push([x,y,z,X,Y,Z,oriented(state),k])
       }
       if(visible.length)details[f]=visible
     }
@@ -216,14 +375,20 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
     return roof
   }
 
-  function furniture(x:number,z:number,sy:number,f:number,layout:FloorLayout):string {
+  function furniture(x:number,z:number,sy:number,f:number,layout:FloorLayout,key:number):string {
     // Internal walls, doors, stairs and their railings have already taken
     // priority. Explicit objects may replace auto furniture, even if turned off.
     const boxes=details[f]
     if(boxes&&x>divider)for(const a of boxes){
-      if(x>=a[0]&&x<=a[3]&&sy>=a[1]&&sy<=a[4]&&z>=a[2]&&z<=a[5])return a[6]
+      if(sy>=a[1]&&sy<=a[4]&&(a[7]===undefined?x>=a[0]&&x<=a[3]&&z>=a[2]&&z<=a[5]:key===a[7]))return a[6]
     }
     if(!layout.furnished)return AIR
+    // A one-cell aisle sampled on the diagonal may join only at the
+    // corners. Keep a second cell along the circulation spine so its
+    // neighbours remain face-connected after rasterization.
+    if(g&&layout.split&&z<layout.frontZ&&z>=layout.frontZ-2)return AIR
+    if(g&&layout.split&&layout.kind==='office'&&z>layout.backZ&&z<=layout.backZ+2&&
+      Math.abs(x-layout.doorX)<=1)return AIR
     if(warehouse&&x<divider){
       if(sy>2)return AIR
       if(f!==0||x<2||x>=divider-1||z<2||z>=passageZ-2||z>=plan.westDoorZ-1)return AIR
@@ -258,9 +423,9 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
     return AIR
   }
 
-  function interior(x:number,z:number,y:number,f:number,sy:number):string {
+  function interior(x:number,z:number,y:number,f:number,sy:number,key:number):string {
     if(warehouse&&x<divider&&f>0)return AIR
-    if(sx<=x&&x<sx+2&&z>=sz&&z<sz+5&&b.floors>1){
+    if(!g&&sx<=x&&x<sx+2&&z>=sz&&z<sz+5&&b.floors>1){
       const step=sz+5-z
       // The uppermost step occupies the same Y as the upstairs landing floor.
       if(y>=step&&(y-step)%FLOOR_HEIGHT===0&&y-step<(b.floors-1)*FLOOR_HEIGHT)return stair
@@ -272,7 +437,7 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
       if(f>0&&z>=sz&&z<sz+5&&sy>=2&&sy<=3)return glass
       return wall
     }
-    if(f>0&&sy===1){
+    if(!g&&f>0&&sy===1){
       if(z>=sz&&z<sz+5&&(x===sx-1||x===sx+2))return glass
       if(f===yFloor&&z===sz+5&&(x===sx||x===sx+1))return glass
     }
@@ -280,31 +445,52 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
     if(layout.split&&x>divider){
       const office=layout.kind==='office'
       if(z===layout.frontZ||office&&z===layout.backZ&&x<=layout.sideX){
-        if(x===layout.doorX&&sy<=2)return door[0][sy-1]
+        if(!g&&x===layout.doorX&&sy<=2)return door[0][sy-1]
         return partitions[f]
       }
       if(office&&x===layout.sideX&&z>layout.backZ){
-        if(z===layout.doorZ&&sy<=2)return door[1][sy-1]
+        if(!g&&z===layout.doorZ&&sy<=2)return door[1][sy-1]
         return partitions[f]
       }
     }
-    return furniture(x,z,sy,f,layout)
+    return furniture(x,z,sy,f,layout,key)
   }
-  for(let z=zMin;z<=zMax;z++)for(let x=xMin;x<=xMax;x++){
-    const [xx,zz]=transformXZ(x,z,w,d,turns,false),wx=origin.x+xx,wz=origin.z+zz
+  function column(x:number,z:number,xx:number,zz:number){
+    const wx=origin.x+xx,wz=origin.z+zz
+    const key=g?zz*g.width+xx:0,step=access?.flights.get(key)
     const edge=x===0||z===0||x===w-1||z===d-1
     for(let y=yMin;y<=yMax;y++){
       const f=Math.floor(y/FLOOR_HEIGHT),sy=y%FLOOR_HEIGHT
+      const slot=access&&sy>0&&sy<=2?access.cells.get(f*access.stride+key):undefined
       let material:string
       if(y===0)material=flooring[0]
       else if(y>=high)material=facade?.at(x,y,z)??rooftop(x,y,z)
-      else if(!edge)material=interior(x,z,y,f,sy)
+      else if(access&&y<=6&&access.portals.has(key))material=AIR
+      else if(step!==undefined&&step>=1&&step<=5){
+        material=y>=step&&(y-step)%FLOOR_HEIGHT===0&&y-step<high-FLOOR_HEIGHT?stair:AIR
+      }
+      else if(slot!==undefined)material=slot<0?AIR:door[slot>>1][(slot%2)*2+sy-1]
+      else if(step!==undefined)material=sy?AIR:ceiling(x,y,z)
+      else if(!edge)material=interior(x,z,y,f,sy,key)
+      else if(g&&entryCell(x,z,y))material=sy?wall:accent
       else if(warehouse&&z===d-1&&inEntry(x)&&y<=6)material=AIR
       else {
         const cladding=facade&&!entryCell(x,z,y)?facade.at(x,y,z):undefined
         material=cladding??(!sy?ceiling(x,y,z):shell(x,y,z,f,sy))
       }
+      if(access&&sy===4&&key===access.lamps[f]&&material===AIR)material=light
       emit(wx,origin.y+y,wz,material)
     }
+  }
+  if(g){
+    // One inverse sample per destination column. Exterior AABB corners must
+    // not emit even AIR, since they may belong to neighbouring buildings.
+    for(let zz=az;zz<=bz;zz++)for(let xx=ax;xx<=bx;xx++){
+      const [x,z]=g.toLocal(xx,zz)
+      if(x>=0&&x<w&&z>=0&&z<d)column(x,z,xx,zz)
+    }
+  }else{
+    for(let z=zMin;z<=zMax;z++)for(let x=xMin;x<=xMax;x++)
+      column(x,z,...transformXZ(x,z,w,d,turns,false))
   }
 }

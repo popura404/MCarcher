@@ -47,8 +47,8 @@ const sizes:Record<Use,[number,number]>={
   lobby:[6,2],retail:[5,2],office:[5,2],meeting:[7,3],
   apartment:[6,2],cafe:[2,3],library:[5,3]
 }
-function pitch(span:number,target:number){
-  const gap=span>=target*2+2?2:1
+function pitch(span:number,target:number,oblique:boolean){
+  const gap=oblique||span>=target*2+2?2:1
   // In a four-row space keep a full desk and chair, with access behind
   // it, instead of squeezing in two separate rows of unseated desks.
   const fit=(span+gap)/(target+gap)
@@ -177,13 +177,13 @@ function island(use:Use,m:Materials,u:number,v:number,sy:number,w:number,d:numbe
 
 interface Focus {score:number; key:number; count:number}
 function furnish(use:Use,scheme:Scheme,turn:number,x0:number,x1:number,z0:number,z1:number,
-    facesWest:boolean,facesNorth:boolean,focus:Focus):Furniture {
+    facesWest:boolean,facesNorth:boolean,focus:Focus,oblique:boolean):Furniture {
   if(x1<x0)return empty
   const width=x1-x0+1,depth=z1-z0+1,alongZ=depth>width
   const rotation=alongZ?(facesWest?1:3):(facesNorth?2:0)
   const m=finishes[scheme][(turn+rotation)%4]
   const [w,d]=sizes[use]
-  const a=pitch(alongZ?depth:width,w),b=pitch(alongZ?width:depth,d)
+  const a=pitch(alongZ?depth:width,w,oblique),b=pitch(alongZ?width:depth,d,oblique)
   // Rank the actual fitting bays once. The selected bay gets the counter,
   // kitchenette or presentation board, even in separately clipped chunks.
   const compactKitchen=use==='apartment'&&a.size>=3&&b.size===1
@@ -221,12 +221,12 @@ export function makeInterior(b:Building,plan:BuildingPlan,layout:FloorLayout,ind
   if(!layout.furnished)return {at:empty,partition}
 
   const {width:w,depth:d,stairX:sx,stairZ:sz,partitionX:divider}=plan
-  const turn=quarter(b.rotation),stairs=b.floors>1
+  const turn=quarter(b.rotation),stairs=b.floors>1,oblique=b.rotation%90!==0
   const office=layout.split&&layout.kind==='office'
   const left=Math.max(2,divider+1),right=w-3
   const entry=divider?plan.doorOfficeX:plan.doorX,entryWidth=divider?1:plan.doorWidth
   const aisle=layout.split?layout.doorX:!index?entry:Math.floor((left+right)/2)
-  const lanes=!index&&!layout.split?entryWidth:1
+  const lanes=oblique?2:!index&&!layout.split?entryWidth:1
   // Cross the office wing on the landing side of its partition, even if
   // the divider has been moved past the staircase. Keep the upper approach
   // open all the way from that crossing to the first step.
@@ -239,6 +239,13 @@ export function makeInterior(b:Building,plan:BuildingPlan,layout:FloorLayout,ind
   if(stairs&&index===b.floors-1)cuts.push(lower+1)
   if(layout.split)cuts.push(layout.frontZ)
   if(office)cuts.push(layout.backZ,layout.doorZ)
+  if(oblique){
+    // Leave face-connected aisles around the cardinal treads and doors
+    // before sizing the islands, so a rotated gap cannot pinch shut.
+    if(stairs)cuts.push(upper-1,lower+1)
+    if(layout.split)cuts.push(layout.frontZ-1,layout.frontZ+1)
+    if(office)cuts.push(layout.backZ-1,layout.backZ+1,layout.doorZ-1)
+  }
   if(divider&&!index)cuts.push(plan.passageZ,plan.passageZ+1)
   if(!index)cuts.push(d-3)
   cuts.sort((a,b)=>a-b)
@@ -253,7 +260,7 @@ export function makeInterior(b:Building,plan:BuildingPlan,layout:FloorLayout,ind
     const spine=core?Math.min(aisle,index?sx-2:sx-1):aisle
     const north=layout.split&&(last+1===layout.frontZ||office&&last+1===layout.backZ)
     const room=(from:number,to:number,westFacing:boolean)=>
-      furnish(purpose,scheme,turn,from,to,first,last,westFacing,north,focus)
+      furnish(purpose,scheme,turn,from,to,first,last,westFacing,north,focus,oblique)
     // On the far side of an L-shaped divider the clear stair corridor
     // continues to the moved side door. Only furnish the outer recess.
     const side=west&&first>lower?room(layout.sideX+1,sx-1,false):empty

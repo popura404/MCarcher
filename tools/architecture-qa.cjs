@@ -43,7 +43,64 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
   const file=path.join(output,name+'.mcs')
   return {data:JSON.parse(zlib.gunzipSync(fs.readFileSync(file))),file}
  }
+ async function angles(){
+  const name='斜街住宅'
+  await blank(name);await action('map');await action('building')
+  const box=await loc('#layer').boundingBox(),cx=box.x+box.width/2,cz=box.y+box.height/2
+  await page.mouse.click(cx,cz)
+  await pick('style','residential');await set('rotation','-37.5','dialog')
+  await action('accept');await close();await settle()
+  const angle=()=>loc('#inspector [data-field=rotation]').inputValue()
+  assert.equal(await angle(),'322.5')
+  assert((await loc('#inspector .buildingAngle input').boundingBox()).width>=70)
+  await loc('#inspector .buildingAngle select').selectOption('45')
+  assert.equal(await angle(),'45')
+  await action('focus');await settle()
+  await shot('angled-footprint')
+  const {data}=await save(name),{view}=data,b=data.objects[0]
+  assert.equal(b.rotation,45)
+  // Pick the unoccupied northwest corner inside the AABB, then the roof.
+  await page.mouse.click(cx+(b.x+1.5-view.x)*view.zoom,cz+(b.z+1.5-view.z)*view.zoom)
+  assert.equal(await page.locator('#inspector .buildingAngle').count(),0)
+  await page.mouse.click(cx,cz);assert.equal(await angle(),'45')
+  await page.keyboard.press('t');assert.equal(await angle(),'135')
+  await action('undo');assert.equal(await angle(),'45')
+  await open();await set('rotation','398.75','dialog');await ready()
+  assert.equal(await field('rotation').inputValue(),'38.75')
+  await expectNoOverflow();await preview('angled-building')
+  await action('accept');await close()
+  assert.equal(await angle(),'38.75')
+  await set('rotation','122.25');assert.equal(await angle(),'122.25')
+  const {file}=await save(name)
+  await choose(file);await page.keyboard.press('Control+Shift+O');await settle()
+  assert.equal(await angle(),'122.25')
+
+  await blank('斜街排布');await action('map');await action('road')
+  await page.mouse.click(cx-450,cz-225);await page.mouse.click(cx+450,cz+225)
+  await page.keyboard.press('Enter');await action('frontage')
+  const aligned=()=>page.locator('#frontagePreview polygon').evaluateAll(polygons=>polygons.some(p=>{
+   const [a,b]=p.points
+   return Math.abs(a.x-b.x)>.01&&Math.abs(a.y-b.y)>.01
+  }))
+  assert(await field('alignToRoad').isChecked())
+  assert(await aligned())
+  await loc('#toast').waitFor({state:'hidden'})
+  await shot('angled-frontage')
+  await field('alignToRoad').uncheck();assert.equal(await aligned(),false)
+  await pick('type','shaded');assert.equal(await field('alignToRoad').count(),0)
+  await pick('type','shop');assert.equal(await field('alignToRoad').isChecked(),false)
+  await field('alignToRoad').check();assert(await aligned())
+  await action('accept');await close();await settle()
+  await shot('angled-street')
+  await action('3d');await settle();await shot('angled-street-3d')
+  const result=(await save('斜街排布')).data.objects.filter(o=>o.kind==='building')
+  assert(result.length>0&&result.every(o=>o.rotation%90))
+  assert.deepEqual(errors,[])
+  console.log('Angled building, exact picking, edit, preview, save and road alignment passed')
+ }
  if(!process.argv.includes('--fitout')){
+ await angles()
+ if(process.argv.includes('--angles'))return
  await blank('建筑参数')
  await action('building')
  const canvas=await loc('#layer').boundingBox()
@@ -123,6 +180,11 @@ module.exports=async({page,loc,shot,settle,choose,action,set,errors,output,examp
  await action('undo');await action('undo')
  assert.equal(await loc('#inspector [data-field=floors]').inputValue(),'6')
  await action('redo');await action('redo')
+ await set('rotation','38.75');await settle()
+ const slanted=(await save(name)).data.objects
+ assert.equal(slanted[0].rotation,38.75)
+ assert(slanted.slice(1).every(o=>o.binding.parentId===root.id&&o.rotation===0))
+ await action('undo')
  await page.keyboard.press('t')
  const turned=(await save(name)).data.objects
  assert(turned.every(o=>o.rotation===90))

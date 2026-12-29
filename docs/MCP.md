@@ -485,6 +485,20 @@
 - **边界与重叠**　选区须完整包含对象修改前后的边界。保护区和对象锁限制修改。重叠警告需结合路口等预期交叉位置复核。
 - **撤销历史**　最多保留 12 步，大型资源导入会缩短历史。关联世界的施工记录变更会清空撤销历史。
 
+### 沿斜街旋转建筑
+
+`building.add.rotation` 和建筑的 `edit.set.rotation` 接受任意有限数值，单位为度。从上方看，正值顺时针，0° 时正门朝南，90° 时朝西。负角度和超过一圈的角度都按 360° 归一化。例如以下商铺的 `-38.8` 保存为 `321.2`。
+
+```json
+{"revision":"<revision>","operations":[{"type":"building.add","style":"shop","x":-32,"y":64,"z":-16,"width":17,"depth":13,"floors":3,"rotation":-38.8}]}
+```
+
+`width` 和 `depth` 是旋转前的面宽和进深，`x,z` 始终定位旋转后包围盒的最小角。角落可能没有方块。若要保持门口对准同一段人行道，改角度后可在同一个 `edit.set` 中调整 `x,z`。先用 `validate_design` 检查新范围和入口，再用 `read_object` 查看应用后的角度和边界。
+
+`inspect_building` 的楼层平面和家具坐标沿用建筑局部方向。斜向墙面在方块网格上呈阶梯状，门、楼梯等方块朝向受游戏支持的方向限制。指定 `level: 0` 时，斜向建筑的 `plan.frontVector` 给出正面朝向，`plan.worldEntrances` 列出首层门格的世界坐标 `x,z` 和向外一步的偏移 `dx,dz`。可用 `read_blocks` 核实门口净空。
+
+`prefab.add`、`structure.add` 和独立投影的 `edit` 仍只接受 0、90、180、270 度。建筑角度不改变工程格式编号，但仅支持四个朝向的旧客户端会拒绝打开含斜向建筑的工程。需要兼容旧版时请另存副本。
+
 ### 建筑与附属构件联动
 
 启用 `--skills china-millennium` 后，使用默认模板新建家属楼。省略 `variant` 即可得到原来的六层外观。
@@ -493,7 +507,7 @@
 {"revision":"<revision>","template":"china-millennium","origin":{"x":0,"y":64,"z":0}}
 ```
 
-在 `groups[0]` 中取 `rootId`，把它作为建筑的 `id` 修改。以下操作同时更新正面和东侧构件，保留每个槽位的 `childIds`。可一次撤销。
+在 `groups[0]` 中取 `rootId`，把它作为建筑的 `id` 修改。主体支持任意角度，正面和东侧构件随主体一起旋转，保留每个槽位的 `childIds`。可一次撤销。
 
 ```json
 {"revision":"<revision>","operations":[{"type":"edit","id":"<rootId>","set":{"floors":3,"rotation":90}}]}

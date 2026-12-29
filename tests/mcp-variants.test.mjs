@@ -31,6 +31,82 @@ async function client(t,template=name){
  }
 }
 
+test('both MCP transports describe numeric building angles on creation and edit',()=>{
+ for(const [transport,commit] of [[tools,'apply_design'],[editor,'submit_design']]){
+  for(const method of ['validate_design',commit]){
+   const spec=transport.find(t=>t.name===method).inputSchema
+   const fields=spec.properties.operations.items.properties
+   for(const angle of [fields.rotation,fields.set.properties.rotation]){
+    assert.equal(angle.type,'number')
+    assert.match(angle.description,/建筑/)
+   }
+   const run=operation=>validate(transport,method,{revision:'current',operations:[operation],
+    ...(method==='submit_design'?{title:'斜街商铺'}:{})})
+   for(const op of [rotation=>({type:'building.add',x:0,y:64,z:0,rotation}),
+    rotation=>({type:'edit',id:'house',set:{rotation}})]){
+    for(const angle of [-38.8,0,45,382.5])run(op(angle))
+    for(const angle of [null,'38.8',NaN,Infinity,{}])assert.throws(()=>run(op(angle)),/rotation/)
+   }
+  }
+ }
+})
+
+test('MCP retains oblique buildings in checked plans, exact blocks, edits and reopened projects',async t=>{
+ const call=await client(t)
+ for(const topic of ['building','edit'])assert.match((await call('design_schema',{topic})).rules.join(),/rotation.*任意/)
+ for(const topic of ['prefab','structure'])assert.match((await call('design_schema',{topic})).rules.join(),/rotation.*270/)
+ const building={type:'building.add',style:'shop',x:-32,y:64,z:-16,width:17,depth:13,floors:3,rotation:-38.8}
+ const plan=await call('validate_design',{operations:[building]})
+ assert.ok(plan.valid,plan.issues.join())
+ const {ids:[id]}=await call('apply_design',{planId:plan.planId})
+ const read=()=>call('read_object',{id})
+ const obj=await read()
+ assert.equal(obj.rotation,321.2)
+ assert.deepEqual(obj.bounds,plan.changed[0].bounds)
+ const {minX,minZ,maxX,maxZ}=obj.bounds
+ assert.deepEqual([minX,minZ],[building.x,building.z])
+ assert.ok(maxX-minX+1>building.width && maxZ-minZ+1>building.depth)
+ const {blocks}=await call('read_blocks',{layer:'design',points:[[minX,64,minZ],[maxX,64,maxZ],
+  [Math.floor((minX+maxX)/2),64,Math.floor((minZ+maxZ)/2)]]})
+ assert.deepEqual(blocks.map(b=>b.source),['none','none','design'])
+ const info=await call('inspect_building',{id,level:0})
+ assert.equal(info.rotation,obj.rotation)
+ assert.deepEqual([info.plan.width,info.plan.depth],[17,13])
+ assert.ok(info.plan.frontVector.x>0 && info.plan.frontVector.z>0)
+ const edit=set=>call('apply_design',{operations:[{type:'edit',id,set}]})
+ await edit({rotation:382.5})
+ await edit({floors:2})
+ assert.equal((await read()).rotation,22.5)
+ await call('save_project',{path:'rotated.mcs'})
+ await call('open_project',{mode:'open',path:'rotated.mcs'})
+ assert.equal((await read()).rotation,22.5)
+})
+
+test('assembly follows its oblique root, while standalone structures and projections stay cardinal',async t=>{
+ const call=await client(t)
+ const shape={type:'structure.add',x:0,y:64,z:40,boxes:[[0,0,0,2,1,2,'minecraft:stone']]}
+ const apply=op=>call('apply_design',{operations:[op]})
+ await assert.rejects(apply({...shape,rotation:15}),/rotation|旋转/)
+ await assert.rejects(apply({type:'prefab.add',index:0,x:0,y:64,z:40,rotation:15}),/rotation|旋转/)
+ const {ids:[projection]}=await apply({...shape,rotation:90})
+ await assert.rejects(apply({type:'edit',id:projection,set:{rotation:12.5}}),/rotation|旋转/)
+ assert.equal((await call('read_object',{id:projection})).rotation,90)
+ const {ids,groups}=await apply({type:'building.add',style:'residential',width:25,depth:13,x:-18,y:64,z:-26,
+  rotation:32.5,assembly:{recipe:'cn-residence',version:1}})
+ assert.equal(ids.length,3)
+ const edited=await apply({type:'edit',id:ids[0],set:{rotation:45}})
+ assert.deepEqual(edited.groups,groups)
+ await call('save_project',{path:'group.mcs'})
+ await call('open_project',{mode:'open',path:'group.mcs'})
+ const root=await call('read_object',{id:ids[0]})
+ assert.equal(root.rotation,45)
+ for(const id of ids.slice(1)){
+  const part=await call('read_object',{id})
+  assert.equal(part.binding.parentId,root.id)
+  assert.deepEqual(part.groupBounds,root.groupBounds)
+ }
+})
+
 test('a validated assembly keeps IDs through atomic edits, save, detach, remove and undo',async t=>{
  const call=await client(t)
  const plan=await call('validate_design',{template:name,origin:{x:0,y:64,z:0}})

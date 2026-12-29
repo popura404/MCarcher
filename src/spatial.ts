@@ -1,4 +1,5 @@
 import {BUILD_LIMIT,limitInt,quarter,roadRadius} from '../engine/model.ts'
+import {buildingGeometry} from '../engine/building-geometry.ts'
 import type {Item,Point} from './model'
 
 type Box={minX:number,maxX:number,minZ:number,maxZ:number}
@@ -163,12 +164,17 @@ export class SceneIndex {
  private insert(e:Entry){
   const o=e.item
   if(o.kind!=='road'){
-   const source=o.kind==='prefab'?o.template:o
-   const w=o.kind==='building'?limitInt(o.width,11,BUILD_LIMIT,31):source.width
-   const d=o.kind==='building'?limitInt(o.depth,11,BUILD_LIMIT,21):source.depth
-   const swap=o.kind!=='terrain'&&quarter(o.rotation)%2===1
+   // The index also serves overview coordinates outside the playable range.
    const x=Math.round(o.x),z=Math.round(o.z)
-   this.add(e,x,x+(swap?d:w)-1,z,z+(swap?w:d)-1)
+   if(o.kind==='building'){
+    const {width,depth}=buildingGeometry({width:limitInt(o.width,11,BUILD_LIMIT,31),
+      depth:limitInt(o.depth,11,BUILD_LIMIT,21),rotation:o.rotation})
+    this.add(e,x,x+width-1,z,z+depth-1)
+   }else{
+    const {width:w,depth:d}=o.kind==='prefab'?o.template:o
+    const swap=o.kind==='prefab'&&quarter(o.rotation)%2===1
+    this.add(e,x,x+(swap?d:w)-1,z,z+(swap?w:d)-1)
+   }
    return
   }
   const path=o.points

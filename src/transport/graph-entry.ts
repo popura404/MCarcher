@@ -1,4 +1,5 @@
 import {quarter,type Point,type Road} from '../../engine/model.ts'
+import {buildingGeometry} from '../../engine/building-geometry.ts'
 import {gradedCells} from '../../engine/roads.ts'
 import {projectOn} from '../../engine/graded-geometry.ts'
 import {districtEntries} from '../district-audit'
@@ -143,13 +144,15 @@ export function buildingAccess(site:RouteSite,b:Building,mode:RouteMode,id?:stri
   // confined to the walk network. Plain terrain is never a detour around
   // a blocked crossing, median or a bridge on another level.
   const queue=open.map(e=>({p:floor(e.outside),path:[floor(e.door)]})),seen=new Set<string>()
-  const buildings=site.project.objects.flatMap(o=>o.kind==='building'&&!o.hidden?[bounds(o)]:[])
+  const buildings=site.project.objects.flatMap(o=>o.kind==='building'&&!o.hidden?
+   [{box:bounds(o),shape:buildingGeometry(o)}]:[])
   let nearest=16
   for(let i=0;i<queue.length;i++){
    const {p,path}=queue[i],k=position(p)
    if(path.length>nearest||seen.has(k))continue
    seen.add(k)
-   if(buildings.some(b=>p.y>=b.minY&&p.y<=b.maxY&&hit(b,p.x,p.z)))continue
+   if(buildings.some(({box,shape})=>p.y>=box.minY&&p.y<=box.maxY&&hit(box,p.x,p.z)&&
+     shape.contains(p.x-box.minX,p.z-box.minZ)))continue
    const c=site.at.get(k)
    if(c){
     if(c.road.network?.grade==='L1'){record(fault('EXPRESS_ENTRY','快速路禁止沿街建筑直接开门',p,c.roadId));continue}

@@ -141,6 +141,10 @@ npm run desktop
 
 [异形建筑](packs/architecture/irregular-building.md)、[外墙凹凸](packs/architecture/facade-depth.md)、[中国大陆千禧年建筑](packs/china-city/china-millennium.md)和[大陆街区](packs/china-city/china-districts.md)默认不向独立服务分享。独立服务通过 `--skills` 配置，桌面端分别控制 MCP 分享和内置助手引用。[技能与材料](docs/MCP.md#技能与材料)列出启用选项与模板参数。
 
+### 斜向建筑
+
+打开[斜街示例](docs/examples/v0.10-angled.mcs)，选中住宅或商铺，在 **建筑布局 → 朝向 °** 输入角度。正门朝南是 0°，顺时针为正，支持小数和负数。沿街排布时勾选 **沿道路方向旋转建筑**，前后墙沿街，两侧墙与街面垂直。[旋转、落格与兼容性](docs/桌面编辑器.md#斜向建筑)
+
 ### 异形建筑 · 从平面到屋顶
 
 打开[五馆巡览工程](docs/examples/v0.9-irregular.mcs)，通过书签走进椭圆穹顶、楔形展厅、波浪顶市集、退台阅览馆和扭转塔。要单独使用其中一栋，在 **扩展包 → 建筑与室内 → 异形建筑** 选择模板，按南侧入口步道定位。展开 **设计知识** 可查看斜墙补角、曲面取整、梯洞和悬挑的做法。

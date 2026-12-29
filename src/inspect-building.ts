@@ -1,6 +1,6 @@
-import {buildingPlan,generate,FLOOR_HEIGHT,makeBuilding,quarter,transformState,type Building,type DetailBox} from '../engine/index.ts'
+import {buildingEntrances,buildingGeometry,buildingPlan,generate,FLOOR_HEIGHT,makeBuilding,quarter,transformState,type Building,type DetailBox} from '../engine/index.ts'
 import {floorLayout} from '../engine/buildings.ts'
-import {inverseXZ,isAir,transformXZ} from '../engine/states.ts'
+import {inverseXZ,isAir} from '../engine/states.ts'
 import {auditBuilding,isInteriorLamp} from './building-audit'
 
 const H=FLOOR_HEIGHT,MAX_AREA=8192,MAX_AXIS=128
@@ -119,9 +119,10 @@ function floorMap(b:Building,index:number,y:number,g:ReturnType<typeof geometry>
 
 function levelPlan(b:Building,index:number,complete:boolean){
   const {width,depth}=b,turn=quarter(b.rotation),y=b.y+index*H
-  const [dx,dz]=transformXZ(0,0,width,depth,turn,false)
+  const geo=buildingGeometry(b)
+  const [dx,dz]=geo.project(0,0)
   const step=(x:number,z:number)=>{
-    const [ax,az]=transformXZ(x,z,width,depth,turn,false)
+    const [ax,az]=geo.project(x,z)
     return {x:ax-dx,z:az-dz}
   }
   const g=geometry(b,index)
@@ -135,10 +136,15 @@ function levelPlan(b:Building,index:number,complete:boolean){
   }
   const omitted=!complete?'整栋超过巡检上限，不展开平面图。':
     width*depth>MAX_AREA||Math.max(width,depth)>MAX_AXIS?'平面图上限为 '+MAX_AREA+' 格，单边最多 '+MAX_AXIS+' 格。':undefined
-  const map:{ascii?:string[],legend?:Record<string,string>,omitted?:string}=omitted?{omitted}:floorMap(b,index,y,g)
+  // The authoring grid has one cell per local coordinate. A rotated raster
+  // can omit or duplicate a local cell, so never backfill it by last write.
+  const local=geo.oblique?{...b,rotation:0}:b
+  const map:{ascii?:string[],legend?:Record<string,string>,omitted?:string}=omitted?{omitted}:floorMap(local,index,y,g)
   return {index,y,width,depth,height:H,origin:{x:b.x+dx,y,z:b.z+dz},xStep:step(1,0),zStep:step(0,1),
     worldFront:['south','west','north','east'][turn],
-    orientation:'旋转前本层坐标，左上为 (0,0)，列向右 +X，行向下 +Z 朝主入口。世界 XZ = origin.xz + x × xStep + z × zStep，世界 Y = origin.y + 局部 Y。段和矩形为 [x1,z1,x2,z2]，含两端。',
+    ...(geo.oblique?{frontVector:{x:geo.forward[0],z:geo.forward[1]},worldEntrances:buildingEntrances(b)}:{}),
+    orientation:'旋转前本层坐标，左上为 (0,0)，列向右 +X，行向下 +Z 朝主入口。世界 XZ = origin.xz + x × xStep + z × zStep，世界 Y = origin.y + 局部 Y。段和矩形为 [x1,z1,x2,z2]，含两端。'+
+      (geo.oblique?'平面图为旋转前的设计图，世界 XZ 为连续坐标。实际方块按格心取样，门和楼梯会就近对齐。worldFront 为门扇朝向，worldEntrances 为首层实际门格。':''),
     ...g,details,
     editing:'details 为本层 [x1,y1,z1,x2,y2,z2,方块状态]，Y 为地板上 1–4，含两端。方块朝向按旋转前填写。数组完整替换，后写优先，须避开隔墙、门口、楼梯和平台。',
     ...map}
@@ -153,7 +159,7 @@ export function inspectBuilding(input:Building,level?:number){
   const {issues,levels,...audit}=auditBuilding(b)
   const ordered=level===undefined?issues:[...issues.filter(i=>i.index===level),...issues.filter(i=>i.index!==level)]
   const locations=ordered.slice(0,8).map(i=>{
-    const [x,z]=inverseXZ(i.at.x-b.x,i.at.z-b.z,b.width,b.depth,quarter(b.rotation),false)
+    const [x,z]=buildingGeometry(b).toLocal(i.at.x-b.x,i.at.z-b.z)
     return {...i,local:{x,y:i.at.y-b.y-i.index*H,z}}
   })
   return {width:b.width,depth:b.depth,style:b.style,rotation:b.rotation,...audit,
