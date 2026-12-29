@@ -139,7 +139,8 @@ export function suggestBoundary(a:Bounds,side:string,road?:Bounds){
  return b
 }
 export function savedEstates(p:Project){
- return p.estates?.slice(-16).map(r=>({revisit:estateId(r),area:r.spec.area,estate:r.spec.estate,counts:r.spec.counts}))
+ return p.estates?.slice(-16).map(r=>({revisit:estateId(r),area:r.spec.area,estate:r.spec.estate,counts:r.spec.counts,
+  ...(r.pendingClosure?{pendingClosure:true}:{})}))
 }
 export function findEstate(p:Project,id:string){
  const record=p.estates?.find(r=>estateId(r)===id)

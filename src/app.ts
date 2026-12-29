@@ -6,7 +6,9 @@ import {buildingOutline,attachmentColumns,drawAttachment} from './building-outli
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
 import {sample} from './sample'
 import {mapAgent} from './agent'
-import {assertEstateRoads,needsEstateRoadReview} from './estate/road-review'
+import {roadReviewError} from './estate/road-review'
+import {historyWarning,needsDraftReview,reviewDraft,reviewedDraft} from './estate/draft'
+import {districtCandidate} from './district-candidate'
 import {visibleRuns} from './path-overlay'
 import {Viewport} from './viewport'
 import {$,escapeHtml as esc,invoke,readChunks,errorText} from './api'
@@ -130,16 +132,32 @@ function commit(next:Project,label:string,id=selected){
  undos.push({p,selected,label});if(undos.length>80)undos.shift()
  redos.length=0;p=next;selected=id;version++;mark();vp.update(p);render()
 }
-// Hand edits use the same courtyard check as proposals. Keep unrelated
-// edits synchronous and never put a rejected road in the undo history.
+// Keep unrelated edits synchronous. Only publish a complete, current review.
 function editObjects(objects:Item[],label:string,id=selected){
- if(!needsEstateRoadReview(p,objects))return commit({...p,objects},label,id)
+ editProject({...p,objects},label,id)
+}
+function editProject(next:Project,label:string,id=selected){
  if(busy)throw Error('正在处理工程，请稍后再编辑')
+ if(!needsDraftReview(p,next))return commit(next,label,id)
  const revision=version,project=p
+ const fresh=()=>{
+  if(revision!==version||p!==project)throw Error('审查期间工程已变化，请重新编辑')
+ }
  busy=true
- void assertEstateRoads(project,objects).finally(()=>{busy=false}).then(()=>{
-  if(revision!==version||p!==project)throw Error('审查期间工程已变化，请重新编辑道路')
-  commit({...project,objects},label,id)
+ void reviewDraft(project,next,()=>districtCandidate(vp,next.objects,next)).finally(()=>{busy=false}).then(review=>{
+  fresh()
+  if(review?.mayConfirmClosure){
+   render();vp.invalidate(false,false)
+   dialog('封闭院门会中断通行','<p class="warn">'+esc(roadReviewError(review)!)+'</p>'+
+    '<p>受影响住宅 '+review.affectedIds.length+' 栋。确认后小区将标为待修复，移除阻挡并通过复核后解除。</p>'+
+    '<label>'+check('confirmClosure',false)+'我确认有意封门</label>','确认封门并应用',()=>{
+     fresh()
+     if(!get('confirmClosure').checked)throw Error('如需保留出院通路，请取消本次操作')
+     commit(reviewedDraft(next,review,true),label,id)
+    })
+   return
+  }
+  commit(reviewedDraft(next,review),label,id)
  }).catch(e=>{
   if(revision===version){
    const o=current()
@@ -149,11 +167,21 @@ function editObjects(objects:Item[],label:string,id=selected){
   fail(e)
  })
 }
-function step(back:boolean){
- const a=back?undos:redos,c=back?redos:undos,s=a.pop()
+async function step(back:boolean){
+ const a=back?undos:redos,c=back?redos:undos,s=a.at(-1)
  if(!s)return
+ const revision=version
+ let warning:string|undefined
+ if(s.p.estates?.length){
+  busy=true
+  try{warning=await historyWarning(p,s.p)}finally{busy=false}
+  if(revision!==version||a.at(-1)!==s)throw Error('工程已变化，请重新选择历史记录')
+ }
+ if(s.p.catalog!==p.catalog)useCatalog(s.p.catalog)
+ a.pop()
  c.push({p,selected,label:s.label});p=s.p;selected=tool==='area'?'':s.selected
- mark();version++;vp.update(p);render();toast((back?'已撤销 · ':'已重做 · ')+s.label)
+ mark();version++;vp.update(p);render()
+ toast((back?'已撤销 · ':'已重做 · ')+s.label+(warning?' · '+warning:''),!!warning,warning?6500:3400)
 }
 function useCatalog(source:Project['catalog']){
  for(const k of Object.keys(materials))delete materials[k]
@@ -187,7 +215,7 @@ function reset(next:Project,w?:World,view?:View,file?:string,models=false){
 }
 function add(o:Item){
  valid(o);tab='objects';node=0;tool='select';area=undefined;draft=[];anchor=undefined
- commit({...p,objects:[...p.objects,o]},'新增 '+o.name,o.id)
+ editObjects([...p.objects,o],'新增 '+o.name,o.id)
 }
 function update(o:Item,label='调整对象'){
  const prev=p.objects.find(t=>t.id===o.id)
@@ -634,7 +662,7 @@ layer.onpointerup=e=>{
   if(d.type==='brush'&&d.stroke){
    d.stroke.sample(inkPoint(e.offsetX,e.offsetY,d.stroke.material===AIR))
    const next=d.stroke.finish()
-   commit({...p,objects:[...p.objects,next]},'笔刷修改',next.id)
+   editObjects([...p.objects,next],'笔刷修改',next.id)
    if(d.stroke.skippedCount)toast('已跳过保护区内的 '+d.stroke.skippedCount+' 格')
   }
  }catch(err){fail(err)}
@@ -851,7 +879,8 @@ async function save(as=false){
  const preserveOriginal=requiresNewFile(originalFormat,format,savedFeatures,features)
  if(preserveOriginal){
   as=true
-  const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+  const reason=features.pendingClosure&&!savedFeatures.pendingClosure?'首次保存待修复的封门小区':
+   features.estate&&!savedFeatures.estate?'首次保存住宅小区':
    features.estateStyle&&!savedFeatures.estateStyle?'首次保存小区年代或建筑包':
    features.advancedEstate&&!savedFeatures.advancedEstate?'首次保存多侧门、开放院界或单楼台基':
    features.customDoors&&!savedFeatures.customDoors?'首次保存独立入口配置':
@@ -1034,7 +1063,7 @@ async function exportPatch(which:string,confirmed:Confirmed={}):Promise<void>{
    toast('已定位至冲突层。按 Q 查看原存档。')
   },async(zones,ok)=>{
    if(base!==version)throw Error('当前设计有变化，请重新导出')
-   if(zones.length)commit({...p,zones:[...p.zones,...zones]},'保护游戏内修改')
+   if(zones.length)editProject({...p,zones:[...p.zones,...zones]},'保护游戏内修改')
    await exportPatch(which,{...confirmed,...ok})
   })
   return
@@ -1129,13 +1158,33 @@ async function importData(kind:string){
  const biomes=kind==='catalog'?loadBiomeCatalog(data):p.catalog?.biomes
  const config={blocks:[...nextCatalog.values()],names,hints,sources,terms,aliases:[...aliases],...(biomes?{biomes}:{})}
  validateCatalogData(config)
- Object.assign(materials,nextMaterials)
- catalog=nextCatalog
- p={...p,catalog:config}
- vp.project=p
+ if(kind==='catalog'){
+  // A Forge catalog can change support and collision at existing cells.
+  // History retains the material properties approved with each snapshot.
+  const project=p,revision=version,next={...p,catalog:config}
+  let checked:Project=next
+  if(needsDraftReview(project,next)){
+   busy=true
+   try{
+    const report=await reviewDraft(project,next,()=>districtCandidate(vp,next.objects,next))
+    checked=reviewedDraft(next,report)
+   }finally{busy=false}
+   if(p!==project||version!==revision)throw Error('复核期间工程已变化，请重新导入目录')
+  }
+  useCatalog(config)
+  tab='library'
+  commit(checked,'导入方块目录')
+ }else{
+  Object.assign(materials,nextMaterials)
+  // Static scans only add names and hints. Never substitute the current
+  // catalog for an older snapshot's registered block definitions.
+  const prior=p.catalog
+  p={...p,catalog:config}
+  vp.project=p
+  for(const s of [...undos,...redos])if(s.p.catalog===prior)s.p={...s.p,catalog:config}
+  version++;mark();tab='library';render()
+ }
  if(vp.decorations.enabled||kind==='jar'&&data.blocks.some((b:{id:string})=>b.id==='minecraft:grass_block'))vp.setDecorations(true)
- for(const s of [...undos,...redos])s.p={...s.p,catalog:config}
- version++;mark();tab='library';render()
  dialog('方块目录','<p>已加载 '+data.blocks.length+' 种'+(kind==='catalog'?'已注册方块。':'候选方块。静态扫描不会执行模组代码，写入前仍需目标整合包核验。')+'</p><p>选择道路或建筑，点击材质即可搜索。三维和漫游视图可加载原版与模组的模型和贴图。</p>'+(Array.isArray(data.warnings)?data.warnings:[]).slice(0,6).map((s:string)=>'<p>'+esc(s)+'</p>').join(''),'完成')
 }
 function place(t:Template){
@@ -1143,10 +1192,10 @@ function place(t:Template){
  add(makePrefab(uid(),q.x-(t.width>>1),q.y,q.z-(t.depth>>1),t))
 }
 function review(text:string,template?:SkillDoc){
- reviewProposal(vp,text,p,area,(options,selectedText)=>{
+ reviewProposal(vp,text,p,area,(options,selectedText,next)=>{
   const changed=changedItems(p.objects,options.objects)
   tool='select';area=undefined;tab='objects'
-  commit({...p,objects:options.objects},template?'模板 · '+template.title:'AI 提案',template?changed[0].id:options.id)
+  commit(next,template?'模板 · '+template.title:'AI 提案',template?changed[0].id:options.id)
   const o=current()
   if(o){
    vp.focus(template?itemsBounds(changed):selectionBox(o))
@@ -1240,11 +1289,15 @@ function editArea(command:string){
   current:()=>version===rev&&vp.world===world&&box===area,
   busy:value=>{busy=value},
   save:clip=>{clipboard=clip;inspector()},
-  apply:(items,label,target)=>{
+  apply:async(items,label,target)=>{
    items.forEach(valid)
+   const project=p,next={...p,objects:[...p.objects,...items]},panel=$('selectionReview')
+   const review=await reviewDraft(project,next,()=>districtCandidate(vp,next.objects,next))
+   if(!panel.isConnected||!modal.open||rev!==version||vp.world!==world||p!==project||box!==area)throw Error('工程或选区已改变，请重新预览')
+   const checked=reviewedDraft(next,review)
    if(v().mode==='walk')mode('3d')
    tab='objects';node=0;tool='area';area=target
-   commit({...p,objects:[...p.objects,...items]},label,'')
+   commit(checked,label,'')
    if(action==='move'||action==='copy'||action==='paste')vp.focus(target)
   }
  })
@@ -1305,7 +1358,7 @@ async function act(command:string){
     mark:(b,protect)=>{
      if(protect){
       const zone={...b,id:uid(),name:'区块保护 '+(p.zones.length+1)}
-      tool='select';area=undefined;commit({...p,zones:[...p.zones,zone]},'保护区块')
+      tool='select';area=undefined;editProject({...p,zones:[...p.zones,zone]},'保护区块')
      }else{
       if(v().mode!=='map')mode('map')
       selected='';area=b;vp.focus(b);switchTool('area')
@@ -1383,7 +1436,7 @@ async function act(command:string){
    if(w!==vp.world||sid!==projectSession)return
    vp.setProject(p,{...w,regions,regionCount:regions.length});render();toast('已重新读取世界索引，工程草稿已保留');return
   }
-  case 'base':dialog('平地高度',fx('base','地面 Y',p.ground,-64,319)+'<p>仅修改参考平面，已有设计的世界坐标保持不变。</p>','确定',()=>{v().y=num('base');commit({...p,ground:num('base')},'调整平地高度')});return
+  case 'base':dialog('平地高度',fx('base','地面 Y',p.ground,-64,319)+'<p>仅修改参考平面，已有设计的世界坐标保持不变。</p>','确定',()=>{const ground=num('base');editProject({...p,ground},'调整平地高度');if(p.ground===ground)v().y=ground});return
   case 'rename':dialog('工程名称',field('名称',input('name',p.name)),'保存',()=>commit({...p,name:val('name')||'未命名工程'},'重命名'));return
   case 'grid':showGrid=!showGrid;if(v().mode!=='map')mode('map');render();vp.invalidate(false,false);return
   case 'north':v().angle=0;vp.invalidate();return
@@ -1416,7 +1469,7 @@ async function act(command:string){
    if(o?.kind!=='prefab'||o.locked)return
    paletteDialog(p,o,(slot,linked)=>{
     chooseBlock(o.template.palette[slot],catalog,p.catalog?.hints||{},new Set(p.catalog?.aliases||[]),state=>{
-     commit(replaceSlot(p,o,slot,state,linked),'替换投影材质')
+     editProject(replaceSlot(p,o,slot,state,linked),'替换投影材质')
     },false,p.catalog?.terms)
    })
    return
@@ -1425,10 +1478,10 @@ async function act(command:string){
   case 'capture':return capture()
   case 'captureItem':return capture(o)
   case 'zone':vp.focus(p.zones[n]);render();return
-  case 'unzone':commit({...p,zones:p.zones.filter((_,i)=>i!==n)},'解除区域保护');return
+  case 'unzone':editProject({...p,zones:p.zones.filter((_,i)=>i!==n)},'解除区域保护');return
   case 'protect':if(area){
    const zone={...area,id:uid(),name:'保护区 '+(p.zones.length+1)}
-   tool='select';area=undefined;commit({...p,zones:[...p.zones,zone]},'新增保护区')
+   tool='select';area=undefined;editProject({...p,zones:[...p.zones,zone]},'新增保护区')
   }return
   case 'place':return place(p.library[n])
   case 'forget':commit({...p,library:p.library.filter((_,i)=>i!==n)},'移除投影素材');return
@@ -1498,13 +1551,13 @@ async function act(command:string){
  if(o.locked)throw Error('请先解锁对象')
  if(cmd==='delete'){editObjects(removeGroup(p,o),'删除 '+o.name,'');return}
  if(cmd==='detachGroup'){
-  dialog('解除整组关联','<p>将 '+esc(o.name)+' 的联动构件保留为独立投影。当前位置和材质不变，以后调整楼层或位置只改变主体。可用 Ctrl+Z 撤销。</p>','解除关联',()=>commit({...p,objects:detachGroup(p,o)},'解除整组关联'))
+  dialog('解除整组关联','<p>将 '+esc(o.name)+' 的联动构件保留为独立投影。当前位置和材质不变，以后调整楼层或位置只改变主体。可用 Ctrl+Z 撤销。</p>','解除关联',()=>editObjects(detachGroup(p,o),'解除整组关联'))
   return
  }
  if(cmd==='rotate'&&(o.kind==='building'||o.kind==='prefab')){update({...o,rotation:o.kind==='building'?normalizeBuildingRotation(o.rotation+90):(o.rotation+90)%360});return}
  if(o.kind!=='road')return
  if(o.network&&cmd!=='frontage')return
- if(cmd==='frontage')return showFrontage(o,p,items=>{tab='objects';node=0;commit({...p,objects:[...p.objects,...items]},'沿街排布',items[0].id)})
+ if(cmd==='frontage')return showFrontage(o,p,items=>{tab='objects';node=0;editObjects([...p.objects,...items],'沿街排布',items[0].id)})
  if(cmd==='detour')return showDetour(o,node,p,(r,i)=>{node=i;update(r,'路段绕行')})
  if(cmd==='grade')return showGrade(vp,o,r=>{node=0;update(r,'调整纵断面')})
  const ps=o.points.slice()

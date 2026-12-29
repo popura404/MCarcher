@@ -57,6 +57,7 @@ export interface EstateLayout {
 // Logical names survive a revision. Only the host can issue scene IDs.
 export interface EstateRecord extends Omit<EstateLayout,'items'|'metrics'> {
  algorithm:'estate-1'
+ pendingClosure?:true
  spec:EstateDistrict
  gateBindings?:{key:string,roadId:string,required:boolean,use?:EstateGate['use']}[]
  ids:Record<string,string>

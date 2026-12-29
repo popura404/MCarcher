@@ -418,7 +418,9 @@ export function proposal(text:string,p:Project,area?:Bounds,materials:Record<str
         kind=type.split('.')[0]
       }
       const item=candidate(fields,kind,draft,materials,budget,old)
-      const members=checkedEdit(draft,item,old,area,budget)
+      // A later operation may backfill an earlier cut. Review bearing
+      // layers only after merging the entire proposal.
+      const members=checkedEdit(draft,item,old,area,budget,true)
       if((expanded+=members.length)>MAX_OPS)throw Error('联动展开后超过 '+MAX_OPS+' 项操作，请分批提交')
       if(!old)objects.push(...members)
       else for(const member of members){

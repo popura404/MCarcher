@@ -26,7 +26,9 @@ export const uncertain=({code}:Obstruction)=>code==='UNKNOWN_CHUNK'||code==='UNK
 type Standing={axis:number,stairs:number}
 type Node={at:Point,stand:Standing,distance:number,parent?:Node}
 
-export function walkers(g:DistrictGrid){
+// Only closure proofs use the optional probe. It records every unverified
+// assumption on a potential crossing. Ordinary routes never assume clearance.
+export function walkers(g:DistrictGrid,probe?:(issue:Obstruction)=>void){
  const shapes=new Map<string,Shape>()
  const resolve=materialResolver(g.blocks)
  function classify(cell:DistrictCell){
@@ -50,8 +52,14 @@ export function walkers(g:DistrictGrid){
   if(obstructs(feet))return {code:'ENTRY_BLOCKED',at}
   if(obstructs(head))return {code:'ENTRY_BLOCKED',at:above}
   if(floor==='air'||floor==='obstacle'||floor==='door')return {code:'ENTRY_UNSUPPORTED',at:below}
-  if(feet==='unknown')return unknown(at,low)
-  if(head==='unknown')return unknown(above,high)
+  if(feet==='unknown'){
+   if(!probe)return unknown(at,low)
+   probe(unknown(at,low))
+  }
+  if(head==='unknown'){
+   if(!probe)return unknown(above,high)
+   probe(unknown(above,high))
+  }
   let allowed=3
   if(feet==='door'||head==='door'||requireDoor){
    const lower=low.state!,upper=high.state!,dir=facing(lower)
@@ -60,11 +68,19 @@ export function walkers(g:DistrictGrid){
    if(lower.replace('half=lower','half=upper')!==upper)return {code:'ENTRY_BLOCKED',at:above}
    allowed=axis(dir)
   }
-  if(floor==='unknown')return unknown(below,base)
+  if(floor==='unknown'){
+   if(!probe)return unknown(below,base)
+   if(base.state&&resolve(base.state).support===false)return {code:'ENTRY_UNSUPPORTED',at:below}
+   probe(unknown(below,base))
+  }
   const stairs=floor==='stairs'?facing(base.state!):-1
   if(stairs>=0)allowed&=axis(stairs)
   if(normal!==undefined&&!(allowed&axis(normal)))return {code:'ENTRY_BLOCKED',at:below}
-  if(rule?.code==='UNKNOWN_ROAD'&&rule.owner===base.objectId)return {code:'UNKNOWN_ROAD',at:below,roadId:rule.id}
+  if(rule?.code==='UNKNOWN_ROAD'&&rule.owner===base.objectId){
+   const issue:Obstruction={code:'UNKNOWN_ROAD',at:below,roadId:rule.id}
+   if(!probe)return issue
+   probe(issue)
+  }
   return {axis:allowed,stairs}
  }
  // Both route search and the fixed porch/gate runs must follow the same
@@ -79,7 +95,10 @@ export function walkers(g:DistrictGrid){
    const at=up?{x,y:y+2,z}:{x:nx,y:y+1,z:nz}
    if(!inBounds(g.box,at.x,at.y,at.z))return {code:'SEARCH_LIMIT',at}
    const sweep=g.get(at.x,at.y,at.z),s=classify(sweep)
-   if(s!=='air')return s==='unknown'?unknown(at,sweep):{code:'ENTRY_BLOCKED',at}
+   if(s==='unknown'){
+    if(!probe)return unknown(at,sweep)
+    probe(unknown(at,sweep))
+   }else if(s!=='air')return {code:'ENTRY_BLOCKED',at}
   }
   return {x:nx,y:y+(up?1:down?-1:0),z:nz}
  }

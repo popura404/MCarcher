@@ -36,12 +36,13 @@ const estate=obj({
  generator:{...obj({ref:text(131),version:text(64),digest:text(64)},['ref']),
   description:'Use {ref} from studio_status.generators. Preserve both version and digest when replaying a reviewed spec. Explicit parameters override package defaults.'},
  version:int(1,1),key:id,boundary:obj({minX:x,maxX:x,minZ:z,maxZ:z},['minX','maxX','minZ','maxZ']),
+ anchor:{...obj({x,z},['x','z']),description:'New site only. Supply either a fixed boundary or an anchor inside area to search courtyard sizes. Review the resolved boundary before approval.'},
  layout:one('rows','staggered'),grouping:one('balanced'),crowding:int(0,100),minGap:gap,
  building:obj({width:int(11,31),depth:int(11,31),floors:int(1,48),plinthHeight:int(0,4)}),
  wall:obj({plaques:bool,height:int(2,12),postEvery:int(3,12),style:wallStyle,thickness:int(1,3)}),
  walk:obj({surface,mainWidth:{...int(3,7),enum:[3,5,7]},branchWidth:int(2,5)}),
  gates:array(gate,4,1),greenReservePercent:int(0,100)
-},['boundary','gates'])
+},['gates'])
 const canopy={crownRadius:int(1,5),heightRange:array(int(5,14),2,2),avoidWindows:bool,allowCanopyOverWalk:bool,coveragePercent:int(0,100)}
 const greenery={...canopy,streetscape:one('none','auto','arcade','shelter','railing'),
  seed,spacing:int(7,14),setback:int(5,16),density:int(0,100),minimumTrees:int(0,512),clearWidth:int(1,64),

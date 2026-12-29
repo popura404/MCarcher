@@ -3,6 +3,8 @@ import {bounds,limit,type Project,type Point,type Bounds,type Terrain} from '../
 import {modal,dialog,close,icon,btn,input,select,get,val,num,badge,field,toast} from '../ui'
 import {natureInWorker,inspectInWorker,verifyInWorker} from '../planning/client'
 import {previewProposal} from '../proposal-preview'
+import {districtCandidate} from '../district-candidate'
+import {needsDraftReview,reviewDraft,reviewedDraft} from '../estate/draft'
 import {encodeFile} from '../files'
 import {toolForm,actions} from './tools'
 import {riverForm} from './river'
@@ -244,7 +246,10 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
   if(!c?.ready||!c.item)throw Error('请重新试算')
   const next=await task(async o=>{
    await verifyInWorker(vp,c,o)
-   return natureProject(project,c)
+   const draft=natureProject(project,c)
+   if(c.independent||!needsDraftReview(project,draft))return draft
+   const audit=await reviewDraft(project,draft,()=>districtCandidate(vp,draft.objects),o.signal)
+   return reviewedDraft(draft,audit)
   })
   check()
   if(c.independent){

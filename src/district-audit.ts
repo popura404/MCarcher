@@ -3,7 +3,8 @@ import {bounds,dims,touches,type Bounds,type Building,type Item,type Point} from
 import type {SamplingContext} from './agent-sample'
 import {districtSampler,SearchLimit,type DistrictCell,type DistrictGrid} from './district-sample'
 import {turns,uncertain,walkers,type Obstruction} from './district-walk'
-import {checkLane,entryGroups,measureLanes,type EntryGroup} from './district-entry'
+import {checkLane,checkSupport,entryGroups,measureLanes,type EntryGroup} from './district-entry'
+import {supportBox,supportLimit,supportMessage} from './entrance-support'
 export {districtEntries,entryGroups} from './district-entry'
 
 const hints={
@@ -53,6 +54,7 @@ interface EntryResult {
 }
 export interface DistrictBuilding extends EntryResult {
  id:string
+ supportIssue?:string
  entries?:(EntryResult&{key:string,role:string,required:boolean,minWidth:number})[]
 }
 export interface DistrictReport {
@@ -214,16 +216,24 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
  const report:DistrictReport={entryOnly,complete:true,truncated:false,summary,buildings:[],issues:[],issueCount:0,stats:sampler.stats}
  const groups=items.map(o=>o.kind==='building'?entryGroups(o):[])
  const lanes=groups.map(entries=>entries.flatMap(e=>e.lanes))
- const grids=await sampler.sample(lanes.map((l,i)=>sampleWindow(l,radius,entryOnly,items[i])))
+ const windows=lanes.map((l,i)=>sampleWindow(l,radius,entryOnly,items[i]))
+ // Reuse the walk sample where possible. Otherwise add a thin slab in
+ // the same chunk batch, without enlarging the walk search or its bounds.
+ const slabs=items.map((o,i)=>{
+  if(o.kind!=='building'||!o.entranceDesign)return null
+  const w=windows[i],b=supportBox(o)
+  return w&&inBounds(w,b.minX,b.minY,b.minZ)&&inBounds(w,b.maxX,b.maxY,b.maxZ)?null:b
+ })
+ const grids=await sampler.sample([...windows,...slabs])
  for(const [i,o] of items.entries()){
   await sampler.pause()
-  const g=grids[i],doors=lanes[i]
-  grids[i]=undefined
+  const g=grids[i],slab=slabs[i]?grids[i+items.length]:g,doors=lanes[i]
+  grids[i]=grids[i+items.length]=undefined
   const result:DistrictBuilding={id:o.id,status:'unknown',entry:doors[0]?.door??null,entryWidth:doors.length,
    openWidth:0,start:null,target:null,roadId:null,distance:null,bounds:g?.box??null}
-  let current:EntryGroup|undefined
+  let current:EntryGroup|undefined,source=g
   const add:AddIssue=(code,at,severity='warning',roadId)=>{
-   const cell=code==='SEARCH_LIMIT'||code==='NO_SIDEWALK_TARGET'?null:at&&g?.get(at.x,at.y,at.z)
+   const cell=code==='SEARCH_LIMIT'||code==='NO_SIDEWALK_TARGET'?null:at&&source?.get(at.x,at.y,at.z)
    const hint=roadId&&(code==='ENTRY_BLOCKED'||code==='ENTRY_PARTIAL')?
     roadId===cell?.objectId?'入口脚下路面禁止步行，请检查道路等级与过街设置。':'同层交汇的道路等级不允许直接步行接入，请检查道路分层或改道。':hints[code]
    report.issues.push({code,severity:current&&!current.required&&severity==='error'?'warning':severity,
@@ -241,11 +251,21 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
     key,role,required,minWidth,status:'unknown',entry:lanes[0]?.door??null,entryWidth:lanes.length,
     openWidth:0,start:null,target:null,roadId:null,distance:null,bounds:g?windowFor(lanes,radius,entryOnly,o):null
    }))
-   let checked=0
+   let checked=0,supportPending=!!o.entranceDesign
    try{
-    if(!g)throw new SearchLimit()
+    if(!g||!slab)throw new SearchLimit()
+    if(slab!==g)await sampler.overlay(slab)
     await sampler.overlay(g)
-    for(const [index,group] of groups[i].entries()){
+    const defect=checkSupport(slab,o)
+    supportPending=false
+    if(defect){
+     result.supportIssue=supportMessage(defect)
+     source=slab
+     current=groups[i].find(e=>e.key==='main'&&e.required)
+     add(defect.code,defect.at,uncertain(defect)?'warning':'error')
+     source=g
+     for(const entry of entries)entry.status=uncertain(defect)?'unknown':'fail'
+    }else for(const [index,group] of groups[i].entries()){
      current=group
      entries[index].status=await inspect(g,o,group,entries[index],report,includePath,add,sampler.pause)
      checked++
@@ -264,6 +284,7 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
     }
    }catch(e){
     if(!(e instanceof SearchLimit))throw e
+    if(supportPending)result.supportIssue=supportLimit
     for(const group of groups[i].slice(checked)){
      current=group
      add('SEARCH_LIMIT',group.lanes[0]?.door??result.entry)

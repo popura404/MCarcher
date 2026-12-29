@@ -45,7 +45,7 @@ type Controls={
  current:()=>boolean
  busy:(working:boolean)=>void
  save:(clip:SelectionClipboard)=>void
- apply:(items:Item[],label:string,area:Bounds)=>void
+ apply:(items:Item[],label:string,area:Bounds)=>void|Promise<void>
 }
 
 function summary(s:SelectionResult['summary'],inspect:boolean){
@@ -165,10 +165,10 @@ export function selectionDialog(vp:SamplingContext,action:Action,active:Bounds|u
     }
    }
   }else{
-   dialog(title+' · 预览',body,action==='clear'?'确认清空选区':'应用到草稿',()=>{
+   dialog(title+' · 预览',body,action==='clear'?'确认清空选区':'应用到草稿',async()=>{
     checkCurrent()
     if(!items.length||!s.changed)throw Error('没有需要修改的方块。')
-    controls.apply(items,title,s.destination??area)
+    await controls.apply(items,title,s.destination??area)
     toast(title+' · 已更新 '+count(s.changed)+' 格，可按 Ctrl+Z 撤销')
    },configure?'<button type="button" id="selectionBack">修改参数</button>':'')
    if(configure)$('selectionBack').onclick=setup

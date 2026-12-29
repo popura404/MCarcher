@@ -26,9 +26,12 @@ export function estateFields(){
   '<div class="planRow"><span id="estateTotals" aria-live="polite"></span></div>'+
   pair(n('width','面宽',17,11,31),n('depth','进深',17,11,31),n('crowding','拥挤度',45,0,100))+
   pair(n('minGap','最小净距',1,1,32),n('greenReservePercent','预留空地 %',15,0,100))+
-  '<div class="planRow"><b>院界坐标</b><button type="button" id="drawEstate">框选院界</button><button type="button" id="estateFit">按范围重填</button></div>'+
+  '<label class="planRow">'+check('estate.search',false)+'按锚点试选院界</label>'+
+  '<div id="estateAnchor" hidden>'+pair(n('anchorX','锚点 X',0),n('anchorZ','锚点 Z',0))+
+  '<small>仅用于新建。在施工范围内尝试多种包含锚点的院界。试算后请核对实际院界和门位。</small></div>'+
+  '<div id="estateBounds"><div class="planRow"><b>院界坐标</b><button type="button" id="drawEstate">框选院界</button><button type="button" id="estateFit">按范围重填</button></div>'+
   '<small id="estateDrawing">可在俯视图点选普通道路，或框选矩形院界。</small>'+
-  pair(n('minX','最小 X',0),n('maxX','最大 X',0))+pair(n('minZ','最小 Z',0),n('maxZ','最大 Z',0))+
+  pair(n('minX','最小 X',0),n('maxX','最大 X',0))+pair(n('minZ','最小 Z',0),n('maxZ','最大 Z',0))+'</div>'+
   pair(field('主门用途',select('estate.use0','pedestrian',gateUses),true),
    '<label class="planRow">'+check('estate.autoGate',false)+'自动选位</label>')+
   pair(n('offset','主门偏移',48,0,1023),n('gateWidth','门净宽',7,3,15),n('height','墙高',3,2,12))+
@@ -124,7 +127,20 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
  enabled.onchange=()=>{display();if(enabled.checked&&!base)fit()}
  v('side').onchange=()=>{
   if(v('side').value==='auto'){v('autoGate').checked=true;auto();invalidate()}
-  else fit()
+  else if(!v('search').checked)fit()
+  else invalidate()
+ }
+ function searchMode(){
+  $('estateAnchor').hidden=!v('search').checked
+  $('estateBounds').hidden=v('search').checked
+ }
+ v('search').onchange=()=>{
+  if(v('search').checked){
+   put({anchorX:Math.floor((read('minX')+read('maxX'))/2),anchorZ:Math.floor((read('minZ')+read('maxZ'))/2),autoGate:true})
+   auto()
+  }
+  searchMode()
+  invalidate()
  }
  function auto(){
   v('offset').disabled=v('autoGate').checked
@@ -166,7 +182,8 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
     ...(era?{era}:{}),...(base?.facades?{facades:base.facades}:{}),
     ...(base?.plinths?{plinths:base.plinths}:{}),
     ...(era||pack||base?.walk||mainWidth!==3||branchWidth!==3||surface!=='plain'?{walk:{mainWidth,branchWidth,surface}}:{}),
-    version:1,key:base?.key,boundary:{minX:read('minX'),maxX:read('maxX'),minZ:read('minZ'),maxZ:read('maxZ')},
+    version:1,key:base?.key,...(v('search').checked?{anchor:{x:read('anchorX'),z:read('anchorZ')}}:
+     {boundary:{minX:read('minX'),maxX:read('maxX'),minZ:read('minZ'),maxZ:read('maxZ')}}),
     layout:v('layout').value,crowding:read('crowding'),minGap:read('minGap'),greenReservePercent:read('greenReservePercent'),
     wall:{...(v('plaques').checked?{plaques:true}:{}),height:read('height'),postEvery:read('postEvery'),thickness:read('thickness'),
      ...(era||pack||base?.wall.style||style!=='brick'?{style}:{})},
@@ -178,6 +195,9 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
   },
   write(spec:DistrictSpec){
    base=spec.estate
+   v('search').checked=false
+   v('search').disabled=!!spec.revisit
+   searchMode()
    v('autoGate').checked=false
    auto()
    enabled.checked=!!base

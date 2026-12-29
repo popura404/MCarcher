@@ -269,6 +269,7 @@
 ```
 
 - 一院可设 1–4 扇门，第一扇是主门。每门指定一条目标道路。净宽为 3–15 的奇数且不窄于院内主路。`use` 可选 `pedestrian` 步行门（默认）、`mixed` 混合门或 `vehicle` 车行门。车行门也检查门洞和接驳，但不计为楼栋步行出口。`required` 默认为 `true`，全院至少有一扇必达的步行门或混合门。
+- 新建时，`estate.boundary` 和 `estate.anchor` 二选一。例如，删除固定院界后传 `"anchor":{"x":0,"z":0}`，在 `area` 内试选包含该点的院界。最多尝试 32 个布局。核对返回的 `spec.estate.boundary` 和各门位置再确认。重访只能使用已保存的院界。
 - 仅新建时自动选位。省略 `offset` 时在指定侧靠近中线搜索，省略 `side` 时默认南侧。若要一并搜索四个方向，将 `side` 设为 `auto`，优先选院外接驳较短的可用门位。显式填写的偏移保持固定，南北侧从院界最小 X 起算，东西侧从最小 Z 起算。
 - 搜索会避开保护区、禁建区、已有障碍和其他门柱，核对连接带能否直达指定道路的同高人行道。`area` 要包含院外新铺的接驳段。
 - 在 `spec.estate.gates` 读取实际偏移，再查 `estate.exit.gates` 中各门的 `status`、`targetRoadId`、`targetFoot` 和 `buildingIds`。自动选位仍需通过逐楼通行复核。未找到可行位置时，检查禁建区、门距、选区和指定路缘。
@@ -524,7 +525,15 @@
 
 ## 街区通行巡检
 
-`validate_design` 对有效候选的受影响入口做快检，核对门内通道、门槛和门外支撑与净空。已配置门廊时还会沿平台、直梯检查到梯脚。即使只新增一面墙，也会检查附近既有住宅。`districtAudit.entryOnly=true` 时，`errors` 是必达入口确定受阻的建筑数，`affectedIds` 最多列出 32 栋。状态 `not_run` 表示没有受影响入口，`partial` 需要分区或补读，`complete` 仅表示快检完成。允许有意封门，入口问题不会使合法设计的 `valid` 变为假。
+`validate_design` 对有效候选的受影响入口做快检，核对门内通道、门槛和门外支撑与净空。已配置门廊时还会沿平台、直梯检查到梯脚。即使只新增一面墙，也会检查附近既有住宅。`districtAudit.entryOnly=true` 时，`errors` 是必达入口确定受阻的建筑数，`affectedIds` 最多列出 32 栋。状态 `not_run` 表示没有受影响入口，`partial` 需要分区或补读，`complete` 仅表示快检完成。独立建筑的普通封门仍可作为入口提示处理。带台基的楼体、平台和梯段下两层支撑按最终叠层核验，若缺失、积水或无法核实，试算与提交都会受阻。
+
+**已确认小区** 额外检查受影响院落的几何归属、每扇必达门和住宅通路。查看 `districtAudit.estateRoads.issues` 中的院落、门或楼、原因及坐标。普通改台基会得到 `ESTATE_GEOMETRY`。请先按 `studio_status.estates` 返回的 `area`、`revisit` 调用 `plan_district`，再调用 `replan_district`，传 `"edit":{"estate":{"home":1,"plinthHeight":1}}`。核对结果后用 `apply_district` 确认。移除、选区写入、改路和更换方块物性也要经过复核。
+
+**有意封门** 仅限原本正常的小区单独新增已知实心构件，构件须在门洞内且无其他错误。
+
+1. 独立服务的 `validate_design` 返回 `valid:false`、`requiresEstateClosureConfirmation:true` 和 `planId` 时，先用 `inspect_district` 指定该 `planId`、`mode:"estateExit"` 和 `estateKey`，查看受影响住宅。直接提交操作或只传编号都会被拒绝。
+2. 确认失去通行是预期效果后，才可用 `apply_design` 传 `{"revision":"<revision>","planId":"<planId>","confirmEstateClosure":true}`。确认只对这份未过期候选有效。桌面服务则通过 `submit_design` 的 `requestEstateClosure:true` 请求用户在界面勾选并确认，服务不能代为批准。
+3. 在 `studio_status.estates` 中查看 `pendingClosure:true`。首次保存带此标记的工程须另存。独立服务可用 `manage_design` 的 `action:"remove"` 和封挡编号数组 `ids` 移除封挡。复核通过后标记自动消失。撤销修复时可从 `historyWarning` 查看恢复的问题。
 
 要查通路，调用只读工具 `inspect_district`。例如，先用 `validate_design` 试算住宅门外的墙体，再用墙体计划编号和原住宅 ID 检查候选。
 

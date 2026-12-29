@@ -35,7 +35,8 @@ export function validateEstates(records:EstateRecord[]){
  const claimed=new Set<string>(),names=new Set<string>()
  for(const r of records){
   exact(r,['algorithm','spec','ids','groundY','target','targets','groups','wallIds','pathIds','digests',
-   ...(r?.gateBindings===undefined?[]:['gateBindings'])])
+   ...(r?.gateBindings===undefined?[]:['gateBindings']),...(r?.pendingClosure===undefined?[]:['pendingClosure'])])
+  valid(r.pendingClosure===undefined||r.pendingClosure===true)
   valid(r.algorithm==='estate-1')
   const s=r.spec
   exact(s,['estate','area','counts','connections','noBuild','keepIds','excludedLotIds',...Object.keys(DISTRICT_DEFAULTS)])

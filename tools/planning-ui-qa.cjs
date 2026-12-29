@@ -62,6 +62,12 @@ async function run(app,dir,output,project,verify){
   }
   throw Error('测试工程未保存 '+name)
  }
+ const importCatalog=async blocks=>{
+  const file=path.join(dir,'fixture-catalog.json')
+  await fs.writeFile(file,JSON.stringify({format:'mc-map-catalog-1',dataVersion:3465,blocks}))
+  await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]})},file)
+  await menu('catalog')
+ }
  const open=async(name,project)=>{
   const file=path.join(dir,name+'.mcs')
   await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]})},file)
@@ -86,7 +92,7 @@ async function run(app,dir,output,project,verify){
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,920))
   await page.waitForFunction(name=>document.querySelector('#name')?.textContent===name,project.name)
   await settle()
-  await verify({page,loc,control,action,click,menu,fill,settle,shot,save,open,calculate,publish,content})
+  await verify({page,loc,control,action,click,menu,fill,settle,shot,save,open,calculate,publish,content,importCatalog})
   assert.deepEqual(errors,[])
   assert.equal(await app.evaluate(()=>global.remoteRequests),0,'不应触发网络请求')
  }catch(e){

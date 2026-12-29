@@ -14,15 +14,11 @@ import type {DistrictCandidate,PlanIssue,PlanOptions,Survey} from '../urban/type
 import {auditEstate} from './audit'
 import {clearGate,GateConflict,type GatePlants} from '../streets/gates'
 import {estateLayout} from './layout'
+import {changedEstateLayer,contentDigest,interiorLayers,sameHomePlacement} from './ownership'
 import {preservedExit} from './perimeter'
 import {designRecord,validateEstates} from './records'
 import {findEstate} from './spec'
 import type {EstateDistrict,EstateEdit,EstateLayout,EstateRecord} from './types'
-
-function contentDigest(o:Item){
- const {locked,hidden,...data}=o
- return objectDigest(data)
-}
 
 // Returning to the initial era in a chain of previews can still reset a
 // custom footprint. Only material, facade and gate changes are local.
@@ -81,19 +77,6 @@ function siteCheck(ctx:SamplingContext,spec:EstateDistrict,layout:EstateLayout,s
  generate(roads,check,area)
 }
 
-// Newly added homes are appended after the original shared layer. A
-// reduction may remove a suffix of either run. Unrelated layers may sit
-// anywhere, but the surviving homes and shared objects keep their order.
-function checkLayerOrder(project:Project,r:EstateRecord){
- const homes=r.groups.flat(),shared=[...r.wallIds,...r.pathIds]
- const owned=new Set([...homes,...shared])
- const order=project.objects.filter(o=>owned.has(o.id)).map(o=>o.id)
- const cut=order.indexOf(shared[0])
- const expected=[...homes.slice(0,cut),...shared,...homes.slice(cut)]
- const changed=order.find((id,i)=>id!==expected[i])
- if(cut<1||changed)throw Error('小区图层顺序已变化，请先核对住宅、围墙和步道 '+(changed??shared[0]))
-}
-
 // Compare the two generated layouts before considering live overrides.
 // Unchanged slots keep the original object, including hand-edited interiors.
 function retainedItems(project:Project,before:EstateLayout,layout:EstateLayout,r:EstateRecord,restyle:boolean,requested:Set<string>,issues:PlanIssue[]){
@@ -123,9 +106,7 @@ function retainedItems(project:Project,before:EstateLayout,layout:EstateLayout,r
   const local=layout.items[i]
   let changed=objectDigest({...local,id})!==expected
   if(old.kind==='building'&&local.kind==='building'&&original.kind==='building'){
-   if(old.style!=='residential'||old.assembly||old.x!==original.x||old.z!==original.z||old.y!==original.y||
-     old.rotation!==original.rotation||old.width!==original.width||old.depth!==original.depth||old.doorOffset!==original.doorOffset||
-     JSON.stringify(old.entranceDesign)!==JSON.stringify(original.entranceDesign))
+   if(!sameHomePlacement(old,original))
     throw Error('住宅或门廊位置已变，未移动楼栋 '+id)
    // An explicit reset can match the saved design yet differ from the live facade.
    if(!restyle&&requested.has(id)&&old.facade!==local.facade)changed=true
@@ -145,7 +126,8 @@ function retainedItems(project:Project,before:EstateLayout,layout:EstateLayout,r
   if(!changed)keep.set(local.id,old)
   else if(old.locked||r.spec.keepIds.includes(id))throw Error('需调整的住宅、院墙或步道已锁定 '+id)
  }
- checkLayerOrder(project,r)
+ const changed=changedEstateLayer(project.objects,r)
+ if(changed)throw Error('小区图层顺序已变化，请先核对住宅、围墙和步道 '+changed)
  return keep
 }
 
@@ -212,7 +194,11 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  const links=new Set(spec.estate.gates.map(g=>g.targetRoadIds[0]))
  const streets=original?project.streets?.filter(s=>links.has(s.spec.roadId))??[]:[]
  const planted=new Set(streets.flatMap(s=>s.links.map(l=>l.id)))
- const ctx=original?districtCandidate(source,baseItems(project,spec).filter(o=>o.kind!=='prefab'||!planted.has(o.id))):source
+ // Exclude furnishings only from the ground survey. Keep them in the
+ // final access audit and only if their home survives unchanged.
+ const interiors=original?interiorLayers(project,original):new Map<string,string>()
+ const ctx=original?districtCandidate(source,baseItems(project,spec).filter(o=>
+  o.kind!=='prefab'||!planted.has(o.id)&&!interiors.has(o.id))):source
  const stamp=sourceStamp(project)
  const roads=ctx.project.objects.filter(o=>o.kind==='road').filter(o=>!o.hidden)
  const road=roads.find(o=>o.id===gate.targetRoadIds[0])
@@ -255,6 +241,9 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
   // replaying every saved facade override on a fresh inspection.
   if(original&&edit&&'facade' in edit&&original.ids['home-'+edit.home])requested.add(original.ids['home-'+edit.home])
   keep=original?retainedItems(project,before,layout,original,restyle,requested,c.issues):new Map()
+  const retained=new Set([...keep.values()].map(o=>o.id))
+  for(const [id,home] of interiors)if(!retained.has(home))
+   throw Error('住宅 '+home+' 有独立室内构件 '+id+'，请先移开构件再调整该楼。')
   onProgress?.('核对院界、楼位与公共道路',1,1)
  }catch(e){
   c.issues.push({level:'error',code:'ESTATE_SITE',message:e instanceof Error?e.message:'小区排布失败',

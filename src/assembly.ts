@@ -51,7 +51,7 @@ const emptyBudget=():Budget=>({cells:0,writes:0,volume:0})
 
 // Used by proposals and direct edits. Return only the affected objects.
 // The caller publishes a new scene only after the entire batch succeeds.
-export function checkedEdit(p:Project,next:Item,old?:Item,area?:Bounds,budget=emptyBudget()){
+export function checkedEdit(p:Project,next:Item,old?:Item,area?:Bounds,budget=emptyBudget(),deferSupport=false){
  const before=old?groupItems(p.objects,old):[]
  if(old)assertRoot(old)
  unlocked(before)
@@ -69,7 +69,7 @@ export function checkedEdit(p:Project,next:Item,old?:Item,area?:Bounds,budget=em
   if(prev)checkRange(prev,p,area)
   checkRange(o,p,area)
  }
- if(next.kind==='building'&&next.entranceDesign)checkEntranceSite(p,next)
+ if(next.kind==='building'&&next.entranceDesign)checkEntranceSite(p,next,deferSupport)
  return after
 }
 function replace(objects:Item[],changes:Item[]){

@@ -1,11 +1,12 @@
 import {buildingGroundY} from '../../engine/index.ts'
-import {checkLane,entryGroups} from '../district-entry'
+import {checkLane,checkSupport,entryGroups} from '../district-entry'
 import {districtSampler,SearchLimit,type DistrictGrid} from '../district-sample'
 import {normals,uncertain,walkers,type Obstruction} from '../district-walk'
 import type {DistrictBuilding} from '../district-audit'
 import {bounds,type Point,type Project} from '../model'
 import {stateResolver} from '../registry'
 import {SceneIndex} from '../spatial'
+import {supportLayers} from '../urban/roads-site'
 import type {DistrictAccess,PlanIssue} from '../urban/types'
 import {estateAxes} from './perimeter'
 import {estatePlinth} from './spec'
@@ -97,7 +98,7 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
  const byId=new Map(project.objects.map(o=>[o.id,o]))
  const xs=targets.map(t=>t.x),zs=targets.map(t=>t.z)
  const box={minX:Math.min(b.minX,...xs),maxX:Math.max(b.maxX,...xs),
-  minZ:Math.min(b.minZ,...zs),maxZ:Math.max(b.maxZ,...zs),minY:groundY-1,
+  minZ:Math.min(b.minZ,...zs),maxZ:Math.max(b.maxZ,...zs),minY:groundY-supportLayers,
   maxY:groundY+Math.max(3,estate.wall.height,Math.max(...heights)+2)}
  let grid:DistrictGrid|undefined
  function failure(code:keyof typeof labels,point:Point,why?:Obstruction,id=report.gateKey,required=true,entryDistance?:number){
@@ -194,6 +195,14 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
    const crossing=await overWall(project,sampler,b,thickness,groundY+estate.wall.height,
     (x,z)=>openings.has(g.index(x,y,z)))
    if(crossing){
+    if('doubt' in crossing){
+     const {code:cause,at:point,roadId}=crossing.doubt
+     report.complete=false
+     report.issues.push({level:'error',code:'ESTATE_AUDIT_INCOMPLETE',cause,point,
+      ...(roadId?{roadId}:{}),...(crossing.blockerId?{blockerId:crossing.blockerId}:{}),
+      message:'院墙内外可能存在越墙通路，须核实该处碰撞和支撑。 ('+cause+')'})
+     return stop('unknown')
+    }
     report.issues.push({level:'error',code:'BOUNDARY_LEAK',cause:'WALL_CROSSING',...crossing,
      message:'院墙内外有可步行的越墙通路，请检查贴墙台阶或搭桥。'})
     return stop('fail')
@@ -220,6 +229,18 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
    return footprint.has(index(below(p)))?false:undefined
   }
   const interior={minX:b.minX+thickness,maxX:b.maxX-thickness,minZ:b.minZ+thickness,maxZ:b.maxZ-thickness}
+  // Validate the fixed runs once. A reverse search must reach one of
+  // these actual landings, not just any remaining fragment of paving.
+  const homes=ids.map((id,i)=>{
+   const o=byId.get(id),building=o?.kind==='building'?o:undefined
+   const entries=building&&entryGroups(building),lane=entries?.[0]?.lanes[0]
+   if(!building||building.hidden||building.style!=='residential'||buildingGroundY(building)!==groundY||
+     !building.entranceDesign||building.y!==groundY+heights[i]||!lane||entries.length!==1||entries[0].lanes.length!==1)
+    return {id,entry:lane?.door}
+   const blocked=checkSupport(g,building)??checkLane(g,walk,building,lane)
+   return {id,entry:lane.door,lane,blocked,start:index(lane.run.at(-1)!)}
+  })
+  const usable=homes.some(h=>h.lane&&!h.blocked)
   const trees:{gate:GateResult,exit:Point[],tree:Awaited<ReturnType<typeof routes>>}[]=[]
   let unresolved:Obstruction|undefined
   gateLoop:for(const [i,gate] of report.gates.entries()){
@@ -261,32 +282,32 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
     if(v>inside)exit.push(foot(offset,v))
    }
    const tree=await routes(g,sampler,gate.gateInsideFoot,relay,clear,interior,record.pathIds[0])
-   if(!tree.connected){
-    reject('NO_ESTATE_EXIT',gate.gateInsideFoot,tree.doubt??tree.obstacle)
+   // Vehicles still require an internal paved connection, but never
+   // count as evidence of a residential pedestrian route.
+   if(gate.use==='vehicle'){
+    if(tree.coreReached)gate.status='pass'
+    else reject('NO_ESTATE_EXIT',gate.gateInsideFoot,tree.doubt??tree.obstacle)
+    continue
+   }
+   const reached=homes.filter(h=>h.start!==undefined&&tree.parent.has(h.start))
+   if(!reached.some(h=>!h.blocked)){
+    const doubt=reached.find(h=>h.blocked&&uncertain(h.blocked))?.blocked??tree.doubt
+    // If every entrance is already invalid, report the exact per-home
+    // reasons below instead of duplicating them once per connected gate.
+    if(!usable)gate.status=homes.some(h=>h.blocked&&uncertain(h.blocked))?'unknown':'fail'
+    else reject('NO_ESTATE_EXIT',gate.gateInsideFoot,doubt??tree.obstacle??reached[0]?.blocked)
     continue
    }
    gate.status='pass'
-   // Check the pavement and gate even when reserved for vehicles, but
-   // never use this exit as evidence for a pedestrian route.
-   if(gate.use!=='vehicle')trees.push({tree,exit,gate})
+   trees.push({tree,exit,gate})
   }
-  if(!trees.length)return stop(unresolved?'unknown':'fail')
-  for(const [i,id] of ids.entries()){
+  for(const {id,lane,entry,blocked} of homes){
    await sampler.pause()
-   const o=byId.get(id),r=row(id)
-   // This branch generates one required residential door per site. Never
-   // silently accept a replacement with more or fewer required entrances.
-   if(!o||o.hidden||o.kind!=='building'||o.style!=='residential'||buildingGroundY(o)!==groundY||
-     !o.entranceDesign||o.y!==groundY+heights[i]){
-    if(o?.kind==='building')r.entry=entryGroups(o)[0]?.lanes[0]?.door??null
+   const r=row(id)
+   r.entry=entry??null
+   if(!lane){
     verdict(r,failure('ENTRY_RUN_BLOCKED',r.entry??report.gateInsideFoot,undefined,id));continue
    }
-   const entries=entryGroups(o),lane=entries[0]?.lanes[0]
-   if(!lane||entries.length!==1||entries[0].lanes.length!==1){
-    verdict(r,failure('ENTRY_RUN_BLOCKED',o,undefined,id));continue
-   }
-   r.entry=lane.door
-   const blocked=checkLane(g,walk,o,lane)
    if(blocked){
     const {door,outside}=lane
     const d=(blocked.at.x-door.x)*(outside.x-door.x)+(blocked.at.z-door.z)*(outside.z-door.z)
@@ -294,6 +315,7 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
    }
    r.openWidth=1
    r.start=lane.outside
+   if(!trees.length){verdict(r,unresolved?'unknown':'fail');continue}
    const landing=lane.run.at(-1)!
    const start=index(landing)
    const choices=trees.filter(t=>t.tree.parent.has(start))
@@ -353,28 +375,40 @@ async function overWall(project:Project,sampler:Sampler,b:RectXZ,t:number,top:nu
  const strips=await sampler.sample([{...box,maxZ:minZ+t},{...box,minX:maxX-t},
   {...box,minZ:maxZ-t},{...box,maxX:minX+t}])
  const sides:{g:DistrictGrid,walk:ReturnType<typeof walkers>}[]=[]
+ type Doubt={doubt:Obstruction,blockerId?:string}
+ let assumption:Doubt|undefined,possible:Doubt|undefined
  for(const g of strips){
   if(!g)throw new SearchLimit()
   await sampler.overlay(g)
-  sides.push({g,walk:walkers(g)})
+  sides.push({g,walk:walkers(g,doubt=>{
+   const {x,y,z}=doubt.at
+   assumption??={doubt,blockerId:g.get(x,y,z).objectId}
+  })})
  }
- const queue:Point[]=[],seen=new Set<string>()
+ // Only a complete path to an outside landing can cast doubt on closure.
+ // A known path to the same point always supersedes a speculative one.
+ const queue:{point:Point,via?:Doubt}[]=[],certain=new Set<string>(),tentative=new Set<string>()
  const interior=(x:number,z:number)=>x>=minX+t&&x<=maxX-t&&z>=minZ+t&&z<=maxZ-t
- function step(side:typeof sides[number],from:Point,dir:number){
+ function step(side:typeof sides[number],from:Point,dir:number,via?:Doubt){
   const {g,walk}=side
   const [dx,dz]=normals[dir],x=from.x+dx,z=from.z+dz
   const beyond=x<minX||x>maxX||z<minZ||z>maxZ
   if(interior(x,z)||!beyond&&opening(x,z))return
+  assumption=via
   const standing=walk.stand(from)
   if('code' in standing||g.interior[g.index(from.x,from.y,from.z)])return
   const next=walk.step(from,standing,dir)
   if('code' in next||'code' in walk.arrival(next,dir,from)||g.interior[g.index(x,next.y,z)])return
   if(beyond){
+   if(assumption){possible??=assumption;return}
    const point=below(next)
    return {point,blockerId:g.get(x,point.y,z).objectId}
   }
   const key=x+','+next.y+','+z
-  if(!seen.has(key)){seen.add(key);queue.push(next)}
+  if(certain.has(key)||assumption&&tentative.has(key))return
+  const seen=assumption?tentative:certain
+  seen.add(key)
+  queue.push({point:next,via:assumption})
  }
  for(const [dir,side] of sides.entries()){
   const alongX=dir%2===0
@@ -384,15 +418,16 @@ async function overWall(project:Project,sampler:Sampler,b:RectXZ,t:number,top:nu
    for(let y=top+1;y<=highest+2;y++)step(side,{x,y,z},dir)
   }
  }
- for(const point of queue){
+ for(const {point,via} of queue){
   await visit(sampler)
   const {x,z}=point
   const side=sides[z<minZ+t?0:x>maxX-t?1:z>maxZ-t?2:3]
   for(let dir=0;dir<4;dir++){
-   const crossing=step(side,point,dir)
+   const crossing=step(side,point,dir,via)
    if(crossing)return crossing
   }
  }
+ return possible
 }
 
 /** Reverse the flat paved network. All accepted cells have a solid floor,
@@ -401,12 +436,12 @@ async function routes(g:DistrictGrid,sampler:Sampler,inside:Point,owner:(p:Point
  clear:(p:Point)=>Obstruction|undefined,b:RectXZ,core:string){
  const parent=new Map<number,{next:Point|null,distance:number}>([[g.index(inside.x,inside.y,inside.z),{next:null,distance:0}]])
  const queue=[inside]
- let connected=false
+ let coreReached=false
  let doubt:Obstruction|undefined,obstacle:Obstruction|undefined
  for(let i=0;i<queue.length;i++){
   await visit(sampler)
   const p=queue[i]
-  if(g.get(p.x,p.y-1,p.z).objectId===core)connected=true
+  if(g.get(p.x,p.y-1,p.z).objectId===core)coreReached=true
   const distance=parent.get(g.index(p.x,p.y,p.z))!.distance+1
   for(const [dx,dz] of normals){
    const x=p.x+dx,z=p.z+dz,y=p.y
@@ -425,7 +460,7 @@ async function routes(g:DistrictGrid,sampler:Sampler,inside:Point,owner:(p:Point
    queue.push(q)
   }
  }
- return {parent,doubt,obstacle,connected}
+ return {parent,doubt,obstacle,coreReached}
 }
 
 async function replay(steps:Point[],walk:ReturnType<typeof walkers>,sampler:Sampler):Promise<Obstruction|undefined>{

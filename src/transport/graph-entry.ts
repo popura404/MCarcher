@@ -4,6 +4,8 @@ import {gradedCells} from '../../engine/roads.ts'
 import {projectOn} from '../../engine/graded-geometry.ts'
 import {districtEntries} from '../district-audit'
 import {checkLane,entryGroups,measureLanes} from '../district-entry'
+import {foundationIssue,supportMessage} from '../entrance-support'
+import {materialResolver} from '../terrain/properties'
 import {buildingGroundY} from '../../engine/entrance.ts'
 import {DistrictGrid} from '../district-sample'
 import {normals,walkers} from '../district-walk'
@@ -70,12 +72,18 @@ export function waypoint(site:RouteSite,p:Point,mode:RouteMode,id?:string):Acces
 // The road request is anchored to the main door. Prove its physical
 // descent before handing off to the ordinary same-level curb search.
 function channels(site:RouteSite,b:Building){
+ const blocks=site.grid.catalog?.blocks??site.project.catalog?.blocks
+ if(b.entranceDesign){
+  const problem=foundationIssue(b,materialResolver(blocks),
+   (x,y,z)=>({state:site.final(x,y,z),blockEntity:!!site.grid.entity(x,y,z)}))
+  if(problem)return {open:[],issue:fault(problem.code,supportMessage(problem),problem.at)}
+ }
  const main=entryGroups(b).find(e=>e.key==='main')!
  const entries=main.lanes,points=entries.flatMap(e=>[e.door,...e.aisle,...e.run])
  const xs=points.map(p=>p.x),zs=points.map(p=>p.z)
  const box={minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs),
   minY:b.entranceDesign?buildingGroundY(b)-1:b.y,maxY:b.y+2}
- const g=new DistrictGrid(box,site.grid.catalog?.blocks??site.project.catalog?.blocks)
+ const g=new DistrictGrid(box,blocks)
  for(let z=box.minZ;z<=box.maxZ;z++)for(let x=box.minX;x<=box.maxX;x++)for(let y=box.minY;y<=box.maxY;y++){
   const state=site.final(x,y,z)
   if(state)g.cells[g.index(x,y,z)]={state,source:'design',objectId:site.ownerAt(x,y,z),

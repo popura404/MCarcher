@@ -2,6 +2,13 @@ import {buildingEntries,buildingEntrances,buildingGroundY,inBounds,type Building
 import type {Building,Point} from './model'
 import type {DistrictGrid} from './district-sample'
 import {normals,uncertain,type walkers,type Obstruction} from './district-walk'
+import {foundationIssue} from './entrance-support'
+import {materialResolver} from './terrain/properties'
+
+export function checkSupport(g:DistrictGrid,b:Building){
+ if(!b.entranceDesign)return
+ return foundationIssue(b,materialResolver(g.blocks),(x,y,z)=>g.get(x,y,z))
+}
 
 function channel(b:Building,{x,z,dx,dz}:BuildingEntrance){
  const at=(d:number)=>({x:x+d*dx,y:b.y+1,z:z+d*dz})

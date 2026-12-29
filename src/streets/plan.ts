@@ -242,7 +242,8 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   const audit=await auditEstate(proposal,r,signal)
   for(const k of ['passed','checked','unknown','failed','incomplete'] as const)c.access[k]+=audit.access[k]
   c.issues.push(...audit.issues)
-  if(!audit.complete||audit.access.passed!==r.spec.counts.residential)c.network.connected=false
+  if(!audit.complete||audit.access.passed!==r.spec.counts.residential||
+    audit.gates.some(g=>g.required&&g.status!=='pass'))c.network.connected=false
  }
  const originalItems=project.objects.filter(o=>o.id===roadId||published?.links.some(l=>l.id===o.id))
  c.diff=compareDistricts(previous??{...c,items:originalItems},c,[])

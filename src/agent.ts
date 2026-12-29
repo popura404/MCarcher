@@ -264,8 +264,13 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     const changes=candidate&&changedItems(p.objects,candidate.objects)
     const districtAudit=candidate?await entryReview(districtCandidate(vp,candidate.objects),p.objects,signal):undefined
     const report={...checked,districtAudit,changed:checked.changed.map((o,i)=>({...o,id:changes?.[i]?.id}))}
-    const blocked=roadReviewError(districtAudit?.estateRoads)
-    if(blocked){report.valid=false;report.issues=[...report.issues,blocked]}
+    const blocked=districtAudit?.supportIssue??roadReviewError(districtAudit?.estateRoads)
+    const closable=!!districtAudit?.estateRoads?.mayConfirmClosure&&!districtAudit.supportIssue
+    if(blocked){
+     report.valid=false
+     report.issues=[...report.issues,blocked]
+     if(closable)report.warnings=[...report.warnings,'有意封门须请求桌面确认，应用后小区将标为待修复。']
+    }
     checkCurrent()
     if(vp.project!==p||vp.original||isPreviewing())throw Error(stale)
     // A user may revoke or replace a shared template during a long trial.
@@ -276,7 +281,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
      if(!stillShared)throw Error('这份文档已更改或未分享。请在「扩展包」核对 MCP 设置后重试。')
     }
     if(name==='validate_design')return report
-    if(!report.valid)throw Error(report.issues.join('，'))
+    if(!report.valid&&!(closable&&a.requestEstateClosure===true))throw Error(report.issues.join('，'))
     const ticket:Ticket={type:'design',proposalId:crypto.randomUUID(),title,revision:rev,status:'pending',text,report,candidate}
     queueTicket(ticket)
     return {...receipt(ticket),report}
@@ -341,7 +346,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    },ticket)
    return
   }
-  reviewProposal(vp,ticket.text,p,area,async(chosen,input)=>{
+  reviewProposal(vp,ticket.text,p,area,async(chosen,input,next)=>{
    if(!current().includes(ticket)||state().p!==p)throw Error(stale)
    if(input!==ticket.text){
     const panel=$('aiReview')
@@ -351,7 +356,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     if(!report.valid)throw Error(report.issues.join('，'))
    }
    const changes=changedItems(p.objects,chosen.objects)
-   submit({...p,objects:chosen.objects},chosen.id,'MCP · '+ticket.title)
+   submit(next,chosen.id,'MCP · '+ticket.title)
    ticket.status=chosen.notes.length===ticket.report.operations.length?'accepted':'partial'
    ticket.candidate=undefined
    ticket.acceptedIds=changes.map(o=>o.id)

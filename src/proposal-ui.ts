@@ -8,7 +8,9 @@ import {dialog,check,get,materials,modal,icon,fail} from './ui'
 import type {Viewport} from './viewport'
 import {previewProposal} from './proposal-preview'
 import {districtPanel} from './district-ui'
-import {assertEstateRoads,needsEstateRoadReview} from './estate/road-review'
+import {needsDraftReview,reviewDraft,reviewedDraft} from './estate/draft'
+import {roadReviewError} from './estate/road-review'
+import {districtCandidate} from './district-candidate'
 import {$,escapeHtml as esc} from './api'
 
 type Model=ReturnType<typeof proposal>
@@ -44,7 +46,7 @@ function planMap(project:Project,model:Model){
  '<small>改动范围 '+(x1-x0)+' × '+(z1-z0)+' 格　灰色为当前设计，彩色为提案</small>'+
  (overlap?'<p class="warn">部分范围与现有设计相交。应用后请检查交接位置。</p>':'')
 }
-export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|undefined,accept:(chosen:Model,selectedText:string)=>void|Promise<void>,title='复核 AI 提案',prepared?:Model,templateOps?:readonly unknown[]){
+export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|undefined,accept:(chosen:Model,selectedText:string,next:Project)=>void|Promise<void>,title='复核 AI 提案',prepared?:Model,templateOps?:readonly unknown[]){
  const world=vp.world
  function prepare(input:string){
   const model=proposal(input,p,area,materials)
@@ -72,7 +74,8 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
    model.objects.some(linked)&&!p.objects.some(linked)?'联动建筑将使用新版工程格式，旧版客户端无法打开。首次保存时请另存新文件。':''
   return (scope?'<p>'+esc(scope)+'</p>':'')+(saveAs?'<p class="warn">'+saveAs+'</p>':'')
  }
- const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section><div id="proposalNotice">'+notice(first)+'</div><section id="districtPanel"></section><p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
+ const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section><div id="proposalNotice">'+notice(first)+'</div><section id="districtPanel"></section><div id="estateClosure" class="warn" hidden></div><p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
+ let requested:Model|undefined
  dialog(title,content,'应用 '+first.notes.length+' 项设计',async()=>{
   const input=selectedText()
   district.stop()
@@ -81,13 +84,26 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
   for(const el of options)el.disabled=true
   try{
    const candidate=chosen(input)
-   if(needsEstateRoadReview(p,candidate.objects)){
+   let next={...p,objects:candidate.objects}
+   if(needsDraftReview(p,next)){
     const panel=$('aiReview')
-    await assertEstateRoads(p,candidate.objects)
+    const review=await reviewDraft(p,next,()=>districtCandidate(vp,next.objects))
     if(!panel.isConnected||!modal.open)return
     if(chosen()!==candidate)throw Error('提案已变化，请重新复核')
+    if(review?.mayConfirmClosure&&requested!==candidate){
+     const warning=$('estateClosure')
+     warning.hidden=false
+     warning.innerHTML='<p>'+esc(roadReviewError(review)!)+'</p><label>'+check('confirmClosure',false)+
+      '<span>我确认有意封门。小区将标为待修复，移除阻挡后再复核。</span></label>'
+     requested=candidate
+     ok.textContent='确认封门并应用'
+     warning.scrollIntoView({block:'nearest'})
+     return false
+    }
+    if(review?.mayConfirmClosure&&!get('confirmClosure').checked)throw Error('如需保留出院通路，请取消或修改设计')
+    next=reviewedDraft(next,review,requested===candidate)
    }
-   await accept(candidate,input)
+   await accept(candidate,input,next)
   }
   finally{view.disabled=false;for(const el of options)el.disabled=false}
  },'<button type="button" class="bordered" id="viewProposal">'+icon('Box')+'在地图预览</button>')
@@ -97,6 +113,9 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
  view.onclick=()=>{try{district.stop();previewProposal(vp,p,chosen().objects)}catch(e){fail(e)}}
  const ok=modal.querySelector<HTMLButtonElement>('[data-do=accept]')!
  $('aiReview').onchange=()=>{
+  requested=undefined
+  $('estateClosure').replaceChildren()
+  $('estateClosure').hidden=true
   try{
    ok.disabled=true;view.disabled=true
    ok.textContent='应用 '+pick().length+' 项设计'

@@ -111,7 +111,7 @@ const tools=[
  },['name']),
  tool('design_schema','Fetch examples and constraints for one operation. Buildings support arbitrary clockwise rotation in degrees. Coordinates are absolute except structure boxes and furniture.',{topic:one('road','building','structure','prefab','edit','all')}),
  tool('validate_design','Dry run a batch. Returns object ids, groups, overlaps, a bounded entrance check and reusable planId. Pass planId to inspect_district for routes. Use export_design dryRun for world conflicts.',design,['revision']),
- tool('apply_design','Immediately apply a valid planId or validate and apply a batch in one call. Returns IDs and new revision. Save explicitly.',{...design,planId:str(64)},['revision'],true),
+ tool('apply_design','Immediately apply a valid planId or validate and apply a batch in one call. Returns IDs and new revision. Save explicitly. Only for an intentionally blocked gate, validate first, inspect the returned planId, then use confirmEstateClosure=true with that planId to accept the loss of access.',{...design,planId:str(64),confirmEstateClosure:bool},['revision'],true),
  tool('manage_design','Undo or redo a draft change, remove unlocked objects by ids (supply assembly roots), detach_group by member id to keep independent snapshots, protect an area or unprotect a zone by id.',{
   revision,action:one('undo','redo','remove','detach_group','protect','unprotect'),ids:array(id,32),area,id,name:str(128)
  },['revision','action'],true,true),

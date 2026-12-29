@@ -345,7 +345,8 @@ test('T05 只读巡检按小区键引用已复核数据，独立候选、确认�
  desktop=await districtClient(desktopTools,editor.dispatch)
  const wall={type:'structure.add',x:0,y:65,z:35,boxes:[[-3,0,0,3,2,0,'minecraft:bricks']]}
  const blocked=await call('validate_design',{revision:saved.revision,operations:[wall]})
- assert.ok(blocked.valid,JSON.stringify(blocked.issues))
+ assert.equal(blocked.valid,false)
+ assert.ok(blocked.requiresEstateClosureConfirmation&&blocked.planId,JSON.stringify(blocked.issues))
  const sealed=await call('inspect_district',{...query,revision:saved.revision,planId:blocked.planId})
  assert.equal(sealed.scope,'candidate')
  assert.equal(sealed.access.failed,6)

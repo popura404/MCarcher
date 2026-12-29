@@ -19,7 +19,9 @@ import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
 import {inspectRoad} from './road'
 import {inspectDistrict} from '../src/district-inspect'
 import {entryReview} from '../src/district-plan'
-import {assertEstateRoads,needsEstateRoadReview,roadReviewError} from '../src/estate/road-review'
+import {needsSupportReview} from '../src/entrance-site'
+import {historyWarning,needsDraftReview,reviewDraft,reviewedDraft} from '../src/estate/draft'
+import {needsEstateRoadReview,roadReviewError} from '../src/estate/road-review'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
 import {TerrainReviews} from './terrain'
@@ -60,7 +62,7 @@ function describeSchema(topic='all'){
   rules:schema.rules.filter((_v,i)=>all||i===0||fields[topic].includes(i)),limits:schema.limits}
 }
 type Prepared={objects:Project['objects'],report:ReturnType<typeof reviewPlan>,ids:string[],planId:string,
- groups:{rootId:string,childIds:string[]}[]}
+ groups:{rootId:string,childIds:string[]}[],closure?:true}
 
 export async function createSession(opts:Options){
  const disk=workspace(opts.root),skills=createSkills(opts.root,opts.enabled,documentNames)
@@ -210,31 +212,60 @@ export async function createSession(opts:Options){
   if(a.planId&&(a.template||a.variant!==undefined||a.origin||a.operations||a.area))throw Error('planId must be used alone with revision')
   const batch=a.planId?plans.get(a.planId):prepare(a)
   if(!batch)throw Error('Plan expired. Validate again or supply operations directly.')
+  const confirmed=apply&&a.confirmEstateClosure===true
+  if(confirmed&&(!a.planId||!batch.closure))throw Error('有意封门须先试算，核对风险后提交该方案的 planId')
   const {report,ids,groups,planId,objects}=batch
   if(!report.valid)return {applied:false,...report}
-  if(!apply||!a.planId&&needsEstateRoadReview(project,objects)){
-   const candidate={...project,objects}
+  const candidate={...project,objects}
+  let next=candidate
+  if(!apply||needsEstateRoadReview(project,objects)||world&&needsSupportReview(project,objects)){
    const districtAudit=await entryReview(sampling({project:candidate,world,signal}),project.objects,signal)
    signal.throwIfAborted()
-   if(a.revision!==revision())throw Error('Stale revision. Validate again.')
-   const blocked=roadReviewError(districtAudit.estateRoads)
-   if(blocked)return {...report,applied:false,valid:false,issues:[...report.issues,blocked],districtAudit}
-   if(!apply){
+   if(a.revision!==revision()||a.planId&&plans.get(a.planId)!==batch)throw Error('Stale revision. Validate again.')
+   const audit=districtAudit.estateRoads
+   const blocked=districtAudit.supportIssue??roadReviewError(audit)
+   const closable=!districtAudit.supportIssue&&!!audit?.mayConfirmClosure
+   if(confirmed&&!closable)throw Error('封门复核结果已变化，请重新试算')
+   if(!apply&&(!blocked||closable)){
     if(plans.size>=3)plans.delete(plans.keys().next().value!)
-    plans.set(planId,batch)
-    return {planId,ids,groups,...report,changed:report.changed.map((o,i)=>({...o,id:ids[i]})),districtAudit}
+    plans.set(planId,closable?{...batch,closure:true}:batch)
    }
+   if(blocked&&!confirmed)return {...report,applied:false,valid:false,issues:[...report.issues,blocked],districtAudit,
+    ...(closable?{...(!apply?{planId}:{}),requiresEstateClosureConfirmation:true,
+     warnings:[...report.warnings,'将使小区失去通行。仅在确需封门时，先核对试算的 planId，再显式确认。']}:{})}
+   if(!apply)return {planId,ids,groups,...report,changed:report.changed.map((o,i)=>({...o,id:ids[i]})),districtAudit}
+   next=reviewedDraft(candidate,audit,confirmed)
   }
-  commit({...project,objects})
-  return {applied:true,ids,groups,writes:report.generatedWrites,warnings:report.warnings,...(!a.planId?{changed:report.changed}:{})}
+  commit(next)
+  return {applied:true,ids,groups,writes:report.generatedWrites,warnings:confirmed?
+   [...report.warnings,'已按确认封门，小区待修复。移除阻挡并复核后才能恢复通行。']:report.warnings,...(!a.planId?{changed:report.changed}:{})}
+ }
+ // Ordinary tools do not inherit an exception from a different proposal.
+ async function guarded(next:Project,signal:AbortSignal){
+  const base=project
+  if(!needsDraftReview(base,next))return next
+  const review=await reviewDraft(base,next,()=>sampling({project:next,world,signal}),signal)
+  return reviewedDraft(next,review)
+ }
+ async function ordinary(next:Project,expected:string,signal:AbortSignal){
+  const checked=await guarded(next,signal)
+  signal.throwIfAborted()
+  if(expected!==revision())throw Error('Stale revision. Validate again.')
+  commit(checked)
  }
  async function manage(a:Args,signal:AbortSignal){
   if(a.action==='undo'||a.action==='redo'){
    const [stack,dest]=a.action==='undo'?[undo,redo]:[redo,undo]
-   const next=stack.pop()
+   const next=stack.at(-1)
    if(!next)throw Error('Nothing to '+a.action)
+   // Restore only the original approved snapshot, including any recorded
+   // closure. A prior damaged file must also remain recoverable by undo.
+   const warning=await historyWarning(project,next,signal)
+   signal.throwIfAborted()
+   if(a.revision!==revision()||stack.at(-1)!==next)throw Error('Stale revision. Retry history operation.')
    advanceIndex(project,next)
-   dest.push(project);project=next;advance()
+   stack.pop();dest.push(project);project=next;advance()
+   if(warning)return {...status(),historyWarning:warning}
   }else if(a.action==='remove'){
    if(!a.ids?.length)throw Error('Expected ids')
    let objects=project.objects
@@ -243,26 +274,21 @@ export async function createSession(opts:Options){
     if(!o||o.locked||o.hidden)throw Error('Object missing, hidden or locked')
     objects=removeGroup({...project,objects},o)
    }
-   if(needsEstateRoadReview(project,objects)){
-    await assertEstateRoads(project,objects,signal)
-    signal.throwIfAborted()
-    if(a.revision!==revision())throw Error('Stale revision. Validate again.')
-   }
-   commit({...project,objects})
+   await ordinary({...project,objects},a.revision,signal)
   }else if(a.action==='detach_group'){
    const o=project.objects.find(o=>o.id===a.id&&!o.hidden)
    if(!o)throw Error('Expected visible group member id')
-   commit({...project,objects:detachGroup(project,o)})
+   await ordinary({...project,objects:detachGroup(project,o)},a.revision,signal)
   }else if(a.action==='protect'){
    if(!a.area)throw Error('Expected area')
    checkBox(a.area)
    const zone={...a.area,id:uid(),name:a.name||'Protected'}
-   commit({...project,zones:[...project.zones,zone]})
+   await ordinary({...project,zones:[...project.zones,zone]},a.revision,signal)
    return {id:zone.id,protected:true}
   }else if(a.action==='unprotect'){
    const zones=project.zones.filter(z=>z.id!==a.id)
    if(!a.id||zones.length===project.zones.length)throw Error('Unknown zone id')
-   commit({...project,zones})
+   await ordinary({...project,zones},a.revision,signal)
   }else throw Error('Unknown draft action')
   return status()
  }
@@ -311,7 +337,12 @@ export async function createSession(opts:Options){
     signal.throwIfAborted()
     if(start!==revision())throw Error('Stale revision. Preview the selection again.')
     const applied=!dryRun&&items.length>0
-    if(applied)commit({...project,objects:[...project.objects,...items]})
+    if(items.length){
+     const next=await guarded({...project,objects:[...project.objects,...items]},signal)
+     signal.throwIfAborted()
+     if(start!==revision())throw Error('Stale revision. Preview the selection again.')
+     if(applied)commit(next)
+    }
     return {...summary,action,dryRun,applied,ids:applied?items.map(o=>o.id):[]}
    }
    case 'inspect_chunks':return chunks(a,false,signal)
@@ -361,7 +392,8 @@ export async function createSession(opts:Options){
     const format=projectFormat(project.objects,project.patches)
     const features=fileFeatures(project)
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
-     const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+     const reason=features.pendingClosure&&!savedFeatures.pendingClosure?'首次保存待修复的封门小区':
+      features.estate&&!savedFeatures.estate?'首次保存住宅小区':
       features.estateStyle&&!savedFeatures.estateStyle?'首次保存小区年代或建筑包':
       features.advancedEstate&&!savedFeatures.advancedEstate?'首次保存多侧门、开放院界或单楼台基':
       features.customDoors&&!savedFeatures.customDoors?'首次保存独立入口配置':
@@ -393,7 +425,7 @@ export async function createSession(opts:Options){
     const {next,result}=await styleReviews.accept(ctx,a.previewId,a.confirm)
     checkRevision()
     styleReviews.get(a.previewId)
-    commit(next)
+    await ordinary(next,a.revision,signal)
     return result
    }
    case 'delete_chunks':return chunks(a,true,signal)
@@ -414,7 +446,7 @@ export async function createSession(opts:Options){
     const {next,result}=await terrain.accept(ctx,a,checkRevision)
     checkRevision()
     terrain.get(a.terrainId)
-    commit(next)
+    await ordinary(next,a.revision,signal)
     return result
    }
    case 'interpret_district':return districts.interpret(ctx,a.prompt,a.base,a.districtId,a.reply)
@@ -453,8 +485,10 @@ export async function createSession(opts:Options){
      throw Error('Terrain overlaps a protected area')
     // An imported catalog or heightmap may itself be tens of MiB. Keep
     // only one pre-import snapshot across consecutive large asset loads.
+    const checked=await guarded(next,signal)
+    checkRevision()
     if(a.kind!=='template')undo.length=0
-    commit(next)
+    commit(checked)
     return result
    }
    case 'export_design':{

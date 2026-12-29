@@ -2,6 +2,7 @@ import {entranceDesign} from '../../engine/index.ts'
 import {estateSpec,estateId,estateRevision,type EstateEdit} from '../estate/spec'
 import {preservedExit} from '../estate/perimeter'
 import {chooseGates} from '../estate/auto-gates'
+import {anchorEstate} from '../estate/anchor'
 import {applyGenerator} from '../estate/generators'
 import {fillSpec} from '../infill/spec'
 import {landscapeSpec,landscapeEdits,streetSpec,streetKeys} from '../streets/spec'
@@ -172,12 +173,14 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  if(new Set(connections.map(p=>[p.x,p.y,p.z].join())).size!==connections.length)throw Error('道路接点重复，请选不同位置')
  const keepIds=ids(a.keepIds,'保留对象')
  const noBuild=array(a.noBuild,64,'禁建范围').map((v,i)=>box(v,'禁建范围 '+(i+1)))
- const estate=a.estate===undefined?undefined:estateSpec(a.estate,area,counts.residential,
-  revisit?undefined:(e,indices,autoSides)=>chooseGates(project,area,noBuild,e,indices,autoSides))
- if(estate){
+ if(a.estate!==undefined){
   if(counts.warehouse||counts.shop||counts.residential<1||counts.residential>32)
    throw Error('每个小区仅支持 1–32 栋住宅，超过 32 栋请分院规划，例如 33 栋可拆成 17 + 16 栋')
   if(connections.length||ids(a.excludedLotIds,'排除地块').length)throw Error('请在院门指定公共道路，无需提供沿街接点或地块')
+ }
+ function parseEstate(raw:unknown){
+  const estate=estateSpec(raw,area,counts.residential,
+   revisit?undefined:(e,indices,autoSides)=>chooseGates(project,area,noBuild,e,indices,autoSides))
   const prior=revisit?project.estates?.find(r=>estateId(r)===revisit):undefined
   for(const [i,gate] of estate.gates.entries()){
    const road=objects.get(gate.targetRoadIds[0])
@@ -185,6 +188,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
    if(road?.kind!=='road'||road.hidden||road.network||!road.sidewalk)throw Error('请指定一条可见、有公共人行道的普通道路 · '+gate.key)
   }
   if(project.estates?.some(r=>r.spec.estate.key===estate.key&&estateId(r)!==revisit))throw Error('小区编号重复，请重新勘测原小区或更换编号')
+  return estate
  }
  for(const id of keepIds)if(!objects.has(id))throw Error('找不到保留对象 '+id)
  const n=(key:keyof typeof DISTRICT_DEFAULTS,lo:number,hi:number,label:string)=>integer(a[key],lo,hi,label,DISTRICT_DEFAULTS[key])
@@ -198,11 +202,11 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
   n('sidewalk',2,6,'单侧人行道宽度')
   n('setback',5,12,'林荫商住楼退距')
  }
- return {
+ const finish=(estate?:DistrictSpec['estate']):DistrictSpec=>({
   ...(a.shaded?{shaded:true}:{}),
   ...(entrance?{entranceDesign:entrance}:{}),
   ...(estate?{estate}:{}),
-  ...(a.appearance?{appearance:a.appearance}:{}),
+  ...(a.appearance==='frontage-v1'?{appearance:a.appearance}:{}),
   ...(revisit?{revisit}:{}),
   ...(a.city===undefined?{}:{city:citySpec(project,area,a.city)}),
   area,connections,counts,seed:n('seed',0,2147483647,'随机种子'),mainWidth,branchWidth,spacing,
@@ -212,7 +216,16 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
   excludedLotIds:ids(a.excludedLotIds,'排除地块'),
   ...(a.zoning===undefined?{}:{zoning:zoning(a.zoning)}),
   ...(a.styles===undefined?{}:{styles:styles(project,a.styles)})
+ })
+ if(a.estate&&typeof a.estate==='object'&&Object.hasOwn(a.estate,'anchor')){
+  const {anchor,...rest}=a.estate as Record<string,unknown>
+  if(revisit)throw Error('重新勘测须保持原院界，不能改用锚点')
+  if(Object.hasOwn(rest,'boundary'))throw Error('院界与锚点只能指定一项')
+  const point=fields(anchor,['x','z'],'小区锚点')
+  const x=integer(point.x,area.minX,area.maxX,'小区锚点 X'),z=integer(point.z,area.minZ,area.maxZ,'小区锚点 Z')
+  return finish(anchorEstate(project,finish(),{x,z},boundary=>parseEstate({...rest,boundary})))
  }
+ return finish(a.estate===undefined?undefined:parseEstate(a.estate))
 }
 
 /** A revision cannot expand the agreed site or change road alignments,

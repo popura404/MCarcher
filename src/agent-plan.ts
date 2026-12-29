@@ -10,6 +10,7 @@ import {listSkills,readSkill} from './skill-access'
 import {inspectBuilding} from './inspect-building'
 import {auditBuilding} from './building-audit'
 import {changedItems,groupBounds} from './assembly'
+import {checkChangedSupport} from './entrance-site'
 export type Args=Record<string,any>
 
 const cliHint='请核对 MCP 启动选项 --skills。'
@@ -132,8 +133,8 @@ export function findMaterials(p:Project,labels:Record<string,string>,a:Args){
  return {total:hits.length,offset,matches:result,hasMore:offset+result.length<hits.length}
 }
 
-export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>){
- return reviewPlan(proposal(text,p,area,materials),p)
+export function trial(text:string,p:Project,area:Bounds|undefined,materials:Record<string,string>,fullScene=true){
+ return reviewPlan(proposal(text,p,area,materials),p,undefined,fullScene)
 }
 export const MAX_TRIAL_WRITES=1_250_000
 export class TrialWriteLimit extends Error{}
@@ -154,10 +155,11 @@ export function reviewMaterials(changed:Item[],p:Project,visit?:(x:number,y:numb
  })
  return {writes,states,problems}
 }
-export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,nearby?:(box:Bounds)=>Item[]){
+export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,nearby?:(box:Bounds)=>Item[],fullScene=true){
  const changed=changedItems(p.objects,plan.objects)
  const b=changed.map(bounds)
  const {writes,states,problems}=reviewMaterials(changed,p)
+ if(fullScene)try{checkChangedSupport(p,plan.objects)}catch(error){problems.add((error as Error).message)}
  const warnings=new Set<string>()
  const initial=new Set(changed.map(o=>o.id))
  const candidates=nearby?new Set(b.flatMap(nearby)):plan.objects
@@ -172,5 +174,5 @@ export function reviewPlan(plan:ReturnType<typeof proposal>,p:Project,nearby?:(b
  return {valid:problems.size===0,generatedWrites:writes,uniqueStates:states.size,operations:plan.notes.map(conciseNote),
  changed:changed.map(o=>({kind:o.kind,name:cleanName(o.name),bounds:bounds(o),...(o.kind==='building'?{audit:buildingSummary(o)}:{})})),
  warnings:[...warnings],issues:[...problems].slice(0,24),
- scope:'仅试算设计和当前材料目录。生成写入次数可能包含重叠或空气。原存档冲突、实际净改动与方块支撑条件需要另外核对。'}
+ scope:'试算设计和当前材料目录，受影响的台基按最终叠层核验。写入次数可能包含重叠或空气，原存档冲突和实际净改动需在施工前另行核对。'}
 }

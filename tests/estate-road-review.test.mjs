@@ -132,15 +132,66 @@ test('市政道路 · 路网移除和改为 L7 都不能使既有院门断路，
  }
 })
 
-async function client(t,p){
+async function client(t,p,catalogs={}){
  const {dir,cleanup}=await temporary()
  t.after(cleanup)
  await writeFile(join(dir,'homes.mcs'),save(p))
+ for(const [file,{blocks}] of Object.entries(catalogs))
+  await writeFile(join(dir,file),JSON.stringify({format:'mc-map-catalog-1',dataVersion:3465,blocks}))
  const session=await api.createSession({root:dir,project:'homes.mcs'})
  const cli=await districtClient(tools,session.call)
  t.after(async()=>{cli.close();await session.close()})
  return cli
 }
+
+const portal='fixture:portal'
+function catalog(solid){
+ const state={support:solid,walkThrough:!solid,replaceable:false,gravity:false,fluid:false,
+  attached:false,blockEntity:false,paintable:true}
+ return {blocks:[{id:portal,defaultState:portal,blockEntity:false,properties:{},physics:{[portal]:state}}],names:{}}
+}
+async function portalSite(solid){
+ const p=await settled()
+ const item=api.compileBoxes('panel',{x:0,y:65,z:35},'门帘',[[0,0,0,0,0,0,portal]],{cells:0,writes:0,volume:0})
+ return restore({...p,catalog:catalog(solid),objects:[...p.objects,item]})
+}
+
+test('R2 · 改目录物性须复核，重命名无影响，未知碰撞和封门均不能确认',async()=>{
+ const p=await portalSite(false)
+ const rename={...p,catalog:catalog(false)}
+ rename.catalog.blocks[0].name='新名称'
+ assert.equal(api.needsEstateRoadReview(p,p.objects,rename),false)
+ for(const [replacement,code] of [[catalog(true),'ENTRY_BLOCKED'],[undefined,'UNKNOWN_COLLISION']]){
+  const q={...p,catalog:replacement}
+  assert.ok(api.needsEstateRoadReview(p,p.objects,q))
+  const check=await api.reviewEstateRoads(p,p.objects,undefined,q)
+  assert.equal(check.errors,6)
+  assert.equal(check.mayConfirmClosure,undefined)
+  assert.equal(check.issues[0].cause,code)
+  assert.deepEqual(check.issues[0].point,{x:0,y:65,z:35})
+  assert.equal((await api.reviewEstateRoads(q,q.objects,undefined,p)).passed,1)
+ }
+})
+
+test('R2 · 独立 MCP 拒绝会堵门的目录并保留历史，可通过导入正确物性修复旧档',async t=>{
+ const files={'blocked.json':catalog(true),'open.json':catalog(false)}
+ const cli=await client(t,await portalSite(false),files)
+ const first=await cli.call('studio_status')
+ await assert.rejects(cli.call('import_asset',{revision:first.revision,kind:'catalog',path:'blocked.json'}),
+  /south-main.*0, 65, 35.*ENTRY_BLOCKED/)
+ assert.deepEqual(await cli.call('studio_status'),first)
+ const p=await portalSite(true),old=await client(t,p,files)
+ const inspect=async revision=>(await old.call('inspect_district',{revision,mode:'estateExit',estateKey:p.estates[0].spec.estate.key})).access.passed
+ const {revision}=await old.call('studio_status')
+ assert.equal(await inspect(revision),0)
+ const fixed=await old.call('import_asset',{revision,kind:'catalog',path:'open.json'})
+ assert.equal(await inspect(fixed.revision),6)
+ const undo=await old.call('manage_design',{revision:fixed.revision,action:'undo'})
+ assert.match(undo.historyWarning,/south-main.*ENTRY_BLOCKED/)
+ assert.equal(await inspect(undo.revision),0)
+ const redo=await old.call('manage_design',{revision:undo.revision,action:'redo'})
+ assert.equal(await inspect(redo.revision),6)
+})
 
 test('市政道路 · 两端提案都拒绝断路，直接应用、移除及批量编辑不能跳过，合法铺砖仍可撤销',async t=>{
  const project=await settled(),area={...project.estates[0].spec.area,maxZ:78}

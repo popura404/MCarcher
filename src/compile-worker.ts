@@ -1,7 +1,7 @@
 import {design,bounds,dims,hit,lengthOf,readBlock,key,type Item,type Zone,type World,type Chunk,type HistoryPatch} from './model'
 import {AIR,buildingGroundY,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
 import {materialResolver} from './terrain/properties'
-import {supportLayers} from './urban/roads-site'
+import {columnIssue,supportMessage} from './entrance-support'
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
 import {biomePatch} from './terrain/biome-patch'
 import {estimatedNature} from './terrain/store'
@@ -168,13 +168,13 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
     // bearing layers under each new plinth, accounting for authored fill
     // and old-footprint restorations in the very same patch.
     if(foundation&&bottom.has(pos)&&(c||flat!==undefined)){
-     for(let h=y-1;h>=y-supportLayers;h--){
+     const problem=columnIssue(x,y,z,foundation,(x,h,z)=>{
+      if(c&&h<world!.minY)return {state:undefined}
       const at=[x,h,z].join(),row=coords.get(at)
-      const raw=row?table[row[3]]:c?readBlock(c,x,h,z):groundBlock(flat!,h)
-      const support=raw&&foundation(raw)
-      if(!support||!support.support||support.fluid||support.blockEntity||protect.has(at))
-       throw Error('台基下方支撑不足，发现空洞、液体或未知方块 '+at)
-     }
+      const state=row?table[row[3]]:c?readBlock(c,x,h,z):groundBlock(flat!,h)
+      return {state,blockEntity:protect.has(at)}
+     })
+     if(problem)throw Error(supportMessage(problem))
     }
     if(world&&!now)throw Error('原存档缺少方块状态，无法核对 '+pos)
     const target=id(palette,state)

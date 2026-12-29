@@ -9,6 +9,8 @@ import {styleProject} from '../styles/preview'
 import type {StyleDraft,StyleEdit,StylePreset,StylePreview} from '../styles/types'
 import {btn,close,dialog,icon,modal,toast} from '../ui'
 import type {Viewport} from '../viewport'
+import {districtCandidate} from '../district-candidate'
+import {needsDraftReview,reviewDraft,reviewedDraft} from '../estate/draft'
 import {bindEditor,editedName,editorFields,focusName,materialBrowser,nameField,readEditor} from './editor'
 import {paletteStrip,paletteView,reference} from './palette'
 import {styleScope} from './scope'
@@ -227,7 +229,12 @@ export function showStyles(vp:Viewport,snapshot:()=>Session,publish:(project:Pro
    await verifyInWorker(vp,review,task)
    if(!task.active()||review!==result)return
    guard()
-   publish(styleProject(base.project,review),'套用风格 · '+preset.name)
+   const next=styleProject(base.project,review)
+   const audit=needsDraftReview(base.project,next)?
+    await reviewDraft(base.project,next,()=>districtCandidate(vp,next.objects),task.signal):undefined
+   if(!task.active()||review!==result)return
+   guard()
+   publish(reviewedDraft(next,audit),'套用风格 · '+preset.name)
    close()
    toast('已套用到 '+review.affected.length+' 个对象，跳过 '+review.skipped.length+' 个。按 Ctrl+Z 整体撤销。')
   }catch(e){

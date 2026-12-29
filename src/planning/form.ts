@@ -105,6 +105,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  const estate=estateForm(vp.project,readBox,active=>map.pins(active?[]:points),invalidate)
  $('drawEstate').onclick=()=>preserve.drawBoundary(estate.boundary)
  get('estate.enabled').addEventListener('change',preserve.cancelBoundary)
+ get('estate.search').addEventListener('change',preserve.cancelBoundary)
  const fill=get('fill.enabled'),road=get('fill.roadId') as unknown as HTMLSelectElement
  for(const o of vp.project.objects)if(o.kind==='road'&&!o.hidden&&!o.network&&o.sidewalk&&o.points.every(p=>p.y===vp.project.ground))
   road.add(new Option(o.name+' · '+o.id,o.id))

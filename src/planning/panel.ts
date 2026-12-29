@@ -87,7 +87,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   ...project.estates?.map(r=>{
    const match=!!selected&&Object.values(r.ids).includes(selected.id)
    const group=r.groups.findIndex(g=>g.includes(selected?.id??''))
-   const label='小区 · '+r.spec.counts.residential+' 栋'+(match&&group>=0?' · 第 '+(group+1)+' 组':'')
+   const label=(r.pendingClosure?'待修复 · ':'')+'小区 · '+r.spec.counts.residential+' 栋'+(match&&group>=0?' · 第 '+(group+1)+' 组':'')
    return {spec:r.spec,id:estateId(r),label,match}
   })??[]]
  const resume=$<HTMLButtonElement>('revisitPlan'),savedArea=$<HTMLSelectElement>('savedPlanArea')

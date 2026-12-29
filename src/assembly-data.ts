@@ -132,6 +132,7 @@ export function fileFeatures(p?:Project){
  return {
   advancedGreen:!![...p?.streets??[],...p?.landscapes??[]].some(({spec})=>
    ['crownRadius','heightRange','avoidWindows','allowCanopyOverWalk','coveragePercent','streetscape','railing'].some(k=>Object.hasOwn(spec,k))),
+  pendingClosure:!!p?.estates?.some(r=>r.pendingClosure),
   gateUse:!!p?.estates?.some(r=>r.spec.estate.gates.some(g=>g.use)),
   gatePlaques:!!p?.estates?.some(r=>r.spec.estate.wall.plaques),
   advancedEstate:!!p?.estates?.some(({gateBindings,spec:{estate:e}})=>gateBindings||e.plinths||e.wall.style==='openHedge'||
@@ -151,7 +152,7 @@ export function requiresNewFile(before:Project['format']|undefined,after:Project
  return !!before&&(after>before&&after>='mc-map-studio-3'||!prior.shop&&next.shop||!prior.frontage&&next.frontage||
   !prior.entrance&&next.entrance||!prior.estate&&next.estate||!prior.sidewalkProfile&&next.sidewalkProfile||
   !prior.street&&next.street||!prior.landscape&&next.landscape||!prior.estateStyle&&next.estateStyle||
-  !prior.gateUse&&next.gateUse||
+  !prior.pendingClosure&&next.pendingClosure||!prior.gateUse&&next.gateUse||
   !prior.gatePlaques&&next.gatePlaques||!prior.advancedGreen&&next.advancedGreen||!prior.advancedEstate&&next.advancedEstate||!prior.customDoors&&next.customDoors)
 }
 // Check both directions *after* unpacking and validating the assets. Never

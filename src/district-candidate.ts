@@ -1,13 +1,13 @@
 import {SceneIndex} from './spatial'
 import {restorePreview,indexHistory} from './baseline'
-import {key,type Item} from './model'
+import {key,type Item,type Project} from './model'
 import type {SamplingContext} from './agent-sample'
 
 /** An uncommitted plan needs its own index and hidden-owner policy.
  * Keep the live project's identity checks, including during async reads. */
-export function districtCandidate(vp:SamplingContext&{original?:boolean},objects:Item[]):SamplingContext{
+export function districtCandidate(vp:SamplingContext&{original?:boolean},objects:Item[],next?:Project):SamplingContext{
  const base=vp.project,world=vp.world
- const project={...base,objects}
+ const project={...(next??base),objects}
  let index:SceneIndex|undefined,history:ReturnType<typeof indexHistory>|undefined,hidden:Set<string>|undefined
  function check(){
   if(vp.original||vp.project!==base||vp.world!==world)throw Error('视图或工程已改变，请返回设计并重新巡检')
