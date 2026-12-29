@@ -33,7 +33,7 @@ export type RoadNetwork={
  style?:{id:string,revision:number},works?:RoadWork[]
 }
 export type RoadOptions=Partial<Omit<RoadNetwork,'version'|'grade'|'controls'|'works'>> &
- Partial<Omit<Road,'kind'|'id'|'points'|'network'>>
+ Partial<Omit<Road,'kind'|'id'|'points'|'network'|'sidewalkProfile'>>
 export type GradedCell=Point&{
  roadId:string,kind:BandKind,along:number,lateral:number,layer:number,structure:StructureKind,
  state:string,clearance:number,edge:boolean,crossing:boolean,junction:boolean,lamp:boolean

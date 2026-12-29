@@ -1,5 +1,6 @@
 import {version as appVersion} from '../package.json'
 import {buildingGroundY,entranceDesign,porchParts} from '../engine/index.ts'
+import {sidewalkProfiles,withSidewalkProfile} from '../engine/index.ts'
 import {makeBuilding,makePrefab,makeRoad,buildingPlan,buildingGeometry,normalizeBuildingRotation,AIR} from '../engine/index.ts'
 import {buildingOutline,attachmentColumns,drawAttachment} from './building-outline'
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
@@ -323,7 +324,12 @@ function inspector(){
   s+=section('未分级',b('network','Route','预览指定道路等级'))
   node=limit(node,0,o.points.length-1)
   const q=o.points[node],start=Math.max(0,node-60),end=Math.min(o.points.length,node+61)
-  s+=propertyGroup('横截面',pair(fx('width','路宽',o.width,1,255),fx('sidewalk','路缘',o.sidewalk,0,64))+field('中心标线',check('markings',o.markings))+field('沿路布灯',check('lamps',o.lamps))+(o.lamps?fx('lampSpacing','间距',o.lampSpacing??12,4,1024):'')+pair(fx('clearance','净空',o.clearance??0,0,64),fx('foundation','路基',o.foundation??0,0,64))+b('grade','Mountain','纵断面与坡度')+b('detour','Route','路段绕行')+b('frontage','Building2','沿街排布建筑'))
+  const profile=o.sidewalkProfile&&sidewalkProfiles[o.sidewalkProfile]
+  const choices=Object.fromEntries(Object.values(sidewalkProfiles).map(p=>[p.id,p.name+' · '+p.width+' 格']))
+  s+=propertyGroup('横截面',field('人行道铺装',select('sidewalkProfile',o.sidewalkProfile??'',{'':'自定义单色',...choices}))+
+   pair(fx('width','路宽',o.width,1,255),fx('sidewalk','单侧宽',o.sidewalk,profile?.min??0,profile?.max??64))+
+   (profile?'<p>单侧 '+profile.min+'–'+profile.max+' 格 · 建议净走宽至少 '+profile.clear+' 格</p>':'')+
+   field('中心标线',check('markings',o.markings))+field('沿路布灯',check('lamps',o.lamps))+(o.lamps?fx('lampSpacing','间距',o.lampSpacing??12,4,1024):'')+pair(fx('clearance','净空',o.clearance??0,0,64),fx('foundation','路基',o.foundation??0,0,64))+b('grade','Mountain','纵断面与坡度')+b('detour','Route','路段绕行')+b('frontage','Building2','沿街排布建筑'))
   s+=propertyGroup('道路节点',(o.points.length>121?fx('jump','跳至第几节点',node+1,1,o.points.length):'')+field('节点',select('node',node,Object.fromEntries(o.points.slice(start,end).map((q,i)=>[i+start,'P'+(i+start+1)+' · '+q.x+', '+q.z]))))+pair(fx('px','X',q.x),fx('pz','Z',q.z))+fx('py','标高 Y',q.y,-2048,2047)+pair(b('insert','Plus','插入'),b('removeNode','Minus','移除'))+b('round','Route','转弯圆角')+b('extend','MoveRight','从末端延伸')+b('splitRoad','Scissors','在此拆分道路')+field('同步移动相连路点',check('syncRoads',syncRoads)))
   s+=propertyGroup('路面材料',mat('material','车道',o.material)+mat('sidewalkMaterial','人行道',o.sidewalkMaterial)+mat('markingMaterial','标线',o.markingMaterial))
   if(o.lamps)s+=propertyGroup('路灯材料',mat('lampMaterial','灯头',o.lampMaterial||roadLights.lampMaterial)+mat('poleMaterial','灯杆',o.poleMaterial||roadLights.poleMaterial)+mat('plinthMaterial','底座',o.plinthMaterial||roadLights.plinthMaterial))
@@ -374,6 +380,10 @@ $('inspector').addEventListener('change',e=>{
   if(tool==='brush'&&k==='brushY'){brushY=Number(data);return}
   if(area&&tool==='area'){const next={...area,[k]:data};if(dims(next).some(n=>n<1))throw Error('最小值不能超过最大值');area=next;vp.invalidate(false,false);render();return}
   const o=current();if(!o)return
+  if(o.kind==='road'&&k==='sidewalkProfile'){
+   update(withSidewalkProfile(o,data===''?null:data),'更换人行道铺装')
+   return
+  }
   if(o.kind==='building'&&k.startsWith('entry.')){
    const ground=buildingGroundY(o),d=o.entranceDesign??entranceDesign({plinthHeight:0})
    const next={...o,y:ground}
@@ -813,6 +823,7 @@ async function save(as=false){
  if(preserveOriginal){
   as=true
   const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+   features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
    features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
    features.shop&&!savedFeatures.shop?'首次保存联动商住楼':
    features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'工程将升级到 v'+format.at(-1)

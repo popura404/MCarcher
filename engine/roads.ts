@@ -1,6 +1,7 @@
 import { AIR, limitInt, roadPath } from './model.ts'
 import type { Clip, Emit, Road, Point } from './model.ts'
 import { canonicalState } from './states.ts'
+import {sidewalkBlock,validateSidewalk} from './sidewalk.ts'
 import { gatherCells, generateNetworks } from './graded-cells.ts'
 
 /** Uniform bins only along each swept segment, never the rectangular extent
@@ -8,6 +9,7 @@ import { gatherCells, generateNetworks } from './graded-cells.ts'
 const SIZE=64
 interface Paint {
   id:string
+  profile:ReturnType<typeof validateSidewalk>
   lane:number; side:number; lamps:boolean; marking:boolean; spacing:number
   ground:string; edge:string; stripe:string; lamp:string; pole:string; plinth:string
   clearance:number; foundation:number
@@ -36,7 +38,7 @@ function prepare(r:Road):Paint {
   return {
     id:r.id,
     lane:limitInt(r.width,1,255,7)/2,
-    side:limitInt(r.sidewalk,0,64,2),
+    side:r.sidewalk,profile:validateSidewalk(r.sidewalkProfile,r.sidewalk),
     lamps:!!r.lamps,marking:!!r.markings,spacing:limitInt(r.lampSpacing,4,1024,12),
     ground:canonicalState(r.material),edge:canonicalState(r.sidewalkMaterial),
     stripe:canonicalState(r.markingMaterial),
@@ -235,7 +237,9 @@ function legacyRoads(roads:readonly Road[],emit:Emit,bounds:Clip):void{
         const base=Math.max(y-r.foundation,c.below?c.below.y+1:-Infinity)
         for(let i=Math.max(base,minY);i<y&&i<=maxY;i++)emit(x,i,z,'minecraft:stone')
         if(y>=minY&&y<=maxY){
-          emit(x,y,z,c.side?r.edge:c.mark&&!c.junction?r.stripe:r.ground)
+          const edge=c.side&&r.profile&&!c.junction?
+            sidewalkBlock(r.profile,r.edge,r.side,Math.sqrt(c.distSq)-r.lane,seg.arc+c.along):r.edge
+          emit(x,y,z,c.side?edge:c.mark&&!c.junction?r.stripe:r.ground)
           emit.roadSurface?.({x,y,z,roadId:r.id,kind:!c.side?'lane':r.side?'sidewalk':'lamp_base'})
         }
         const lamp=c.lamp&&ceiling>y+5

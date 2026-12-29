@@ -32,6 +32,7 @@ const material=(kind:BandKind,road:Road,span?:RoadSpan)=>{
 }
 function paint(road:Road):Paint{
  const network=road.network
+ if(network&&road.sidewalkProfile!==undefined)throw Error('分级道路请用横断面设置人行道')
  const legacy:Band[]=[{kind:'lane',width:road.width}]
  if(road.sidewalk){
   legacy.unshift({kind:'sidewalk',width:road.sidewalk})

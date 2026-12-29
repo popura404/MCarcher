@@ -1,5 +1,5 @@
 import {
-  makeRoad, makeBuilding, makePrefab, canonicalState, entranceDesign, buildingGroundY,
+  makeRoad, makeBuilding, makePrefab, canonicalState, entranceDesign, buildingGroundY, sidewalkProfiles, withSidewalkProfile,
   BUILD_LIMIT, MAX_FLOORS, type Template, type FloorPlan, type DetailBox
 } from '../engine/index.ts'
 import {validatePlans, bounds, touches, uid, type Point, type Bounds, type Item, type Project, type Building, type Road, type Terrain} from './model'
@@ -37,7 +37,8 @@ export const schema={
   ],
   rules:[
     '上面是各操作的格式示例。根据实际位置、对象、用户要求选择操作，所有新增项可指定 name。area 若存在，修改前后的完整包围盒均须在内，避开 zones。中心点为 center，ground 为默认地面标高。若有 surface 请按采样高度选线。摘要不包含存档方块和精确地形，请给出明确的 Y。materialNames 是材料名称提示，materialDefaults 是部分默认状态，使用确认过的属性。',
-    'road.add 的 points 是路面中心线 [x,y,z] 数组。width 为车道宽 1–255，sidewalk 为单侧路缘 0–64。可选 lampSpacing 4–1024、clearance 和 foundation 0–64、material、sidewalkMaterial、markingMaterial、lampMaterial、poleMaterial、plinthMaterial。接路可给 connectTo 目标道路 id，起点落在其车道上。',
+    'road.add 的 points 是路面中心线 [x,y,z] 数组。width 为车道宽 1–255，sidewalk 为单侧路缘 0–64。可选 lampSpacing 4–1024、clearance 和 foundation 0–64、material、sidewalkMaterial、markingMaterial、lampMaterial、poleMaterial、plinthMaterial。接路可给 connectTo 目标道路 id，起点落在其车道上。'+
+    '普通路可选 sidewalkProfile，预设单侧宽度范围为 '+Object.values(sidewalkProfiles).map(p=>p.id+' '+p.min+'–'+p.max).join('、')+' 格。选择时自动采用建议宽度和铺面，可用 sidewalk、sidewalkMaterial 覆盖。edit 传 null 改回单色并保留当前宽度及主材。',
     '建筑和投影 x,y,z 为旋转后包围盒最小角，建筑 y 为地板。建筑 rotation 接受任意有限角度（度，顺时针，可为负数或小数），归一到 [0,360)。0/90/180/270 度正门依次朝南/西/北/东。门和楼梯等方块按最近的四向放置。style 为 warehouse/residential/shop。宽深 11–512，floors 1–48，高度为层数 × 5 + 3。可选 doorOffset、furnished、split、wall、roof、floor、glass。floorPlans 按从 0 开始的楼层号覆盖室内参数，如 {"1":{"partitionOffset":1,"doorOffset":-1,"split":true,"furnished":false}} 调整二楼。building.add 可传 assembly={"recipe":"cn-residence","version":1} 联动封阳台、落水管和檐线。cn-residence 限 25×13，courtyard-residence v1 限 17×17，均须 residential、doorOffset=0，每组占 3 项操作额度。shop-house v1 为四铺商住楼，限 residential、25×13、doorOffset=10、2–17 层及 90° 的整数倍，每组占 2 项。首层保留零售与通道，新增住宅层自动补齐布局。先重置再按范围、单层覆盖，details:[] 清空摆件。四向平地建筑可设 entranceDesign:{"plinthHeight":2,"porch":{"width":5,"depth":2,"stairWidth":3}}。台基高 0–4，平台宽 3–9、深 1–4，直梯宽 1–7，不宽于平台，两宽均为奇数。x,z 仍为楼体最小角，y 仍为首层地板，省略 y 时以原地面加台基高度。编辑时整体替换入口配置，传 null 恢复无门廊。需预留平台深度加台基高度及一格落脚地。',
     '建筑可选 facade=classic/frame/ribbon/masonry/loggia（原样、明框、带窗、拱窗、花台外廊），bay 开间 3–9，trim 框材；crown=classic/parapet/plant/garden（原样、天窗、机组、花园）。use=auto/lobby/retail/office/meeting/apartment/cafe/library，finish=auto/warm/cool/industrial，partition 隔墙材质。floorPlans 单层可覆盖 facade/use/finish/floor/partition/split/furnished/partitionOffset/doorOffset。使用 floorRanges:[{"from":1,"to":4,"set":{"use":"office"}}] 批量改第 2 至 5 层。先合并范围，后合并单层，均从 0 起，含末端。传 resetFloors:[2] 可先清除第三层的覆盖。仓库主厅保持挑空，上层只改办公翼。',
     'floorPlans 或 floorRanges.set 可用 details:[[x1,y1,z1,x2,y2,z2,"方块状态"]] 定制可随层复制的家具。坐标为建筑旋转前的局部坐标，X 从左到右，Z 从后墙到正门，Y 相对本层地板 1–4，避开外墙、隔断与楼梯。后写覆盖前写，最多每层 128、每楼 1024 项。furnished:false 只关闭自动家具。指定数组会完整替换本层摆件，传 [] 清空。',
@@ -64,6 +65,7 @@ export function describe(o:Item,includeLevels=true){
       return [x,y,z]
     })
     return {...base,width,sidewalk,clearance,foundation,markings,lamps,lampSpacing,material,markingMaterial,sidewalkMaterial,
+      ...(o.sidewalkProfile?{sidewalkProfile:o.sidewalkProfile}:{}),
       ...(o.network?{grade:o.network.grade,layer:o.network.layer,direction:o.network.direction,shape:o.network.shape,
         controlCount:o.network.controls.length,segmentCount:o.network.spans.length,style:o.network.style}:{}),
       lampMaterial:o.lampMaterial,poleMaterial:o.poleMaterial,plinthMaterial:o.plinthMaterial,
@@ -281,13 +283,15 @@ function candidate(o:Data,kind:string,p:Project,materials:Record<string,string>,
   const flag=(k:string,d:boolean)=>o[k]===undefined?d:bool(o[k],k)
   const mat=(k:string,d:string)=>o[k]===undefined?d:block(o[k],materials)
   if(kind==='road'){
-    keys(o,fields+'points pointEdits centerlineXZ y connectTo style width carriagewayWidth carraigewayWidth sidewalk markings lamps lampSpacing clearance foundation material sidewalkMaterial markingMaterial lampMaterial poleMaterial plinthMaterial')
+    keys(o,fields+'points pointEdits centerlineXZ y connectTo style width carriagewayWidth carraigewayWidth sidewalk sidewalkProfile markings lamps lampSpacing clearance foundation material sidewalkMaterial markingMaterial lampMaterial poleMaterial plinthMaterial')
     if(o.style!==undefined&&o.style!=='yard-service')throw Error('不支持的道路样式')
     const widths=['width','carriagewayWidth','carraigewayWidth'].filter(k=>o[k]!==undefined)
     if(widths.length>1)throw Error('请只提供一种道路宽度')
     const before=old?.kind==='road'?old:undefined
     const points=path(o,p,before)
-    const d=before??makeRoad(id,points)
+    if(!before&&o.sidewalkProfile===null)throw Error('新增道路请填写人行道铺装预设或省略 sidewalkProfile')
+    const current=before??makeRoad(id,points)
+    const d=o.sidewalkProfile===undefined?current:withSidewalkProfile(current,o.sidewalkProfile)
     return makeRoad(id,points,{...d,...label,width:n(widths[0]??'width',1,255,o.style==='yard-service'?5:d.width),
       sidewalk:n('sidewalk',0,64,d.sidewalk),markings:flag('markings',d.markings),lamps:flag('lamps',d.lamps),
       lampSpacing:n('lampSpacing',4,1024,d.lampSpacing??12),clearance:n('clearance',0,64,d.clearance??0),

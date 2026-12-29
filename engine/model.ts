@@ -1,4 +1,5 @@
 import type {GradedCell,RoadNetwork} from './road-types.ts'
+import {readSidewalkProfile,validateSidewalk,type SidewalkProfile} from './sidewalk.ts'
 import {buildingGeometry,normalizeBuildingRotation} from './building-geometry.ts'
 import {buildingGroundY,entranceDesign,porchParts,validateEntrance,type EntranceDesign} from './entrance.ts'
 /** Integer world block coordinates. All range endpoints are inclusive. */
@@ -24,6 +25,8 @@ export interface Road extends Common {
   width:number
   /** Width of each sidewalk. */
   sidewalk:number
+  /** Ordinary roads only. Omitted for the original single-material edge. */
+  sidewalkProfile?:SidewalkProfile
   markings:boolean
   lamps:boolean
   material:string
@@ -136,11 +139,14 @@ export function point(p:Point):Point {
   return { x:Math.round(p.x), y:Math.round(p.y), z:Math.round(p.z) }
 }
 export function makeRoad(id:string, points:readonly Point[], options:Partial<Road>={}):Road {
+  const profile=options.sidewalkProfile===undefined?undefined:readSidewalkProfile(options.sidewalkProfile)
+  const sidewalk=options.sidewalk===undefined?profile?.width??2:options.sidewalk
+  validateSidewalk(options.sidewalkProfile,sidewalk,options.network)
   return {
     name:'道路',markings:true, lamps:false, material:'minecraft:black_concrete',
-    sidewalkMaterial:'minecraft:smooth_stone', markingMaterial:'minecraft:yellow_concrete',
+    sidewalkMaterial:profile?.material??'minecraft:smooth_stone', markingMaterial:'minecraft:yellow_concrete',
     ...options, kind:'road', id, points:points.map(point),
-    width:limitInt(options.width,1,255,7), sidewalk:limitInt(options.sidewalk,0,64,2)
+    width:limitInt(options.width,1,255,7), sidewalk
   }
 }
 const MATERIALS:Record<BuildingStyle,Pick<Building,'wall'|'floor'|'roof'|'glass'>> = {

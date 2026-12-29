@@ -1,4 +1,4 @@
-import {objectBounds,generate,canonicalState,AIR} from '../engine/index.ts'
+import {objectBounds,generate,canonicalState,validateSidewalk,AIR} from '../engine/index.ts'
 import {validateNetworkRoad} from '../engine/graded.ts'
 import {validateHeightfield,sampleHeight,type Heightfield} from './heightfield'
 import {validateArchitecture,validatePlans,validateFitout} from './architecture'
@@ -69,7 +69,8 @@ export function valid(o:Item):Item{
   o.points.forEach(coord)
   if(o.network!==undefined)validateNetworkRoad(o)
   if(o.points.some((p,i)=>i&&p.x===o.points[i-1].x&&p.z===o.points[i-1].z))throw Error('相邻路点重合')
-  if(!Number.isInteger(o.width)||o.width<1||o.width>255||!Number.isInteger(o.sidewalk)||o.sidewalk<0||o.sidewalk>64)throw Error('道路宽度无效')
+  if(!Number.isInteger(o.width)||o.width<1||o.width>255)throw Error('道路宽度无效')
+  validateSidewalk(o.sidewalkProfile,o.sidewalk,o.network)
   ;[o.material,o.markingMaterial,o.sidewalkMaterial].forEach(canonicalState)
   for(const material of [o.lampMaterial,o.poleMaterial,o.plinthMaterial])if(material!==undefined)canonicalState(material)
  }else{
@@ -144,7 +145,7 @@ export function serialize(p:Project,view:View){
  if(p.estates!==undefined)validateEstates(p.estates)
  if(p.cityPlans!==undefined)validateCityPlans(p.cityPlans)
  const format=projectFormat(p.objects,p.patches)
- if(format==='mc-map-studio-4')for(const o of p.objects)if(o.kind==='road'&&o.network)valid(o)
+ for(const o of p.objects)if(o.kind==='road'&&(o.network||o.sidewalkProfile!==undefined))valid(o)
  if(format!=='mc-map-studio-1')validateAssemblies(p.objects,format)
  const styles=p.stylePresets===undefined?{}:{stylePresets:readStylePresets(p.stylePresets)}
  const assets=new Map<Template,number>(),heights=new Map<Uint16Array,number>()

@@ -193,6 +193,8 @@ export async function createSession(opts:Options){
    const scope=templateScope(JSON.parse(text).operations)
    if(scope)report.warnings.push(scope)
   }
+  if(file&&!savedFeatures.sidewalkProfile&&changed.some(o=>o.kind==='road'&&o.sidewalkProfile))
+   report.warnings.push('旧工程首次加入人行道铺装预设时须另存为新文件。')
   if(!savedFeatures.shop&&changed.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house'))
    report.warnings.push('商住楼联动需要 MCarcher v0.11.0 或更新版本。旧工程首次加入时须另存为新文件。')
   else if(groups.length&&projectFormat(project.objects)==='mc-map-studio-1')
@@ -336,6 +338,7 @@ export async function createSession(opts:Options){
     const features=fileFeatures(project)
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
      const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+      features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
       features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
       features.shop&&!savedFeatures.shop?'首次使用商住楼联动':
       features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'首次升级 '+format
