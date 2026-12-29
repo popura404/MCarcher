@@ -1,0 +1,39 @@
+{
+  "format": "mcarcher-pack-2",
+  "id": "qingyin-residential",
+  "title": "青荫里住宅与街景",
+  "version": "1.0.0",
+  "documents": [],
+  "generators": [
+    {
+      "type": "estate",
+      "version": 1,
+      "id": "work-unit-1990s",
+      "defaults": {
+        "era": "factory",
+        "counts": { "warehouse": 0, "residential": 6, "shop": 0 },
+        "estate": {
+          "layout": "rows",
+          "crowding": 62,
+          "building": { "width": 17, "depth": 17, "floors": 6, "plinthHeight": 1 },
+          "wall": { "style": "brick", "height": 3, "thickness": 1, "postEvery": 6 },
+          "walk": { "mainWidth": 3, "branchWidth": 2, "surface": "plain" }
+        }
+      }
+    },
+    {
+      "type": "estate",
+      "version": 1,
+      "id": "garden-court",
+      "defaults": {
+        "era": "garden",
+        "counts": { "residential": 4 },
+        "estate": {
+          "building": { "floors": 8 },
+          "wall": { "style": "rail" },
+          "walk": { "surface": "brick" }
+        }
+      }
+    }
+  ]
+}

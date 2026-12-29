@@ -1,6 +1,7 @@
 import type {SamplingContext} from '../agent-sample'
 import {computeCity} from '../city/plan'
 import {computeEstate} from '../estate/plan'
+import {computeFill} from '../infill/plan'
 import {computeGreenery} from '../streets/plan'
 import {checkAccess} from './access'
 import {chooseAlignment} from './alternatives'
@@ -18,6 +19,7 @@ import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions,RoadNet
 
 export async function planDistrict(source:SamplingContext,raw:unknown,options:PlanOptions={}):Promise<DistrictCandidate>{
  const spec=districtSpec(source.project,raw)
+ if(spec.fill)return computeFill(source,spec,options)
  if(spec.revisit){
   const original=districtSpec(source.project,{area:spec.area,revisit:spec.revisit})
   if(JSON.stringify(spec)!==JSON.stringify(original))throw Error('先重新勘测已确认街区，再局部重算参数')
@@ -33,7 +35,7 @@ export async function replanDistrict(source:SamplingContext,previous:DistrictCan
  assertPrevious(source.project,previous)
  const {edit,spec}=districtRevision(source.project,previous,raw)
  if(spec.street||spec.landscape)return computeGreenery(source,spec,options,previous)
- if(spec.estate)return computeEstate(source,{...spec,estate:spec.estate},options,previous)
+ if(spec.estate)return computeEstate(source,{...spec,estate:spec.estate},options,previous,edit.estate)
  if(spec.city)return computeCity(source,{...spec,city:spec.city},options,{previous,edit})
  return compute(source,spec,options,{previous,edit})
 }

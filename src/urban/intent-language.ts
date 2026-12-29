@@ -1,5 +1,6 @@
 import {resolveStyle} from '../styles/presets'
 import {estateIntent,wantsEstate} from '../estate/intent'
+import {eraNames,type EstateEra} from '../estate/spec'
 import {streetIntent,wantsStreet} from '../streets/intent'
 import {cityIntent,type CityIntent} from '../city/intent'
 import {contacts,half,labels,type Site} from './intent-site'
@@ -95,7 +96,44 @@ function targets(site:Site,w:Words,m?:Suggestion){
  return counts
 }
 
+export const wantsFill=(site:Site)=>!!site.spec.fill||/自动填充|填充街区|沿街补建/.test(site.prompt)
+function fillIntent({spec:base,project,prompt,objects,previous}:Site){
+ if(previous?.spec.revisit||base.revisit||base.city||base.street||base.landscape||base.estate||base.shaded)
+  throw Error('请选择整片规划中的街区自动填充，不能与其他规划模式合用')
+ const original=normalize(prompt)
+ const text=original.replace(/(?:不要|关闭|不做|不带|不加|不设|不布置|取消)院[落内]绿化/g,'')
+ const off=text!==original,green=/院[落内]绿化/.test(text)
+ if(off&&green)throw Error('请明确是否为新院落布置绿化')
+ if(/拆|移除|删除|覆盖|不要|禁止|不建|别建|取消|[.\-]\d+|\d+(?:到|至|~)\d+/.test(text))
+  throw Error('填充仅使用空地。请在表单中核对保留范围和具体数量上限')
+ const names:Record<EstateEra,RegExp>={factory:/老厂|单位院|家属院/,nineties:/1990|90年代|商住街/,
+  garden:/商品房/,tower:/新区|高层/,renewal:/旧城|老城/}
+ const eras=(Object.keys(names) as EstateEra[]).filter(k=>names[k].test(text))
+ if(eras.length>1)throw Error('请为本次填充选择一个年代')
+ const roads=objects.filter(o=>o.kind==='road'&&o.sidewalk&&!o.network)
+ const named=roads.filter(o=>prompt.includes(o.id)||o.name&&o.name!=='道路'&&prompt.includes(o.name))
+ const roadId=named.length===1?named[0].id:base.fill?.roadId??(roads.length===1?roads[0].id:undefined)
+ if(named.length>1||!roadId)throw Error('请先选一条有公共人行道的普通道路')
+ const era=eras[0]??base.fill?.era
+ if(!era)throw Error('请选择要填充的年代，例如「按九十年代商住街自动填充」')
+ const count=(pattern:RegExp,current?:number)=>{
+  const values=[...text.matchAll(pattern)].map(m=>Number(m[1]))
+  if(new Set(values).size>1)throw Error('同一项出现多个数量，请明确上限')
+  return values[0]??current
+ }
+ const spec=districtSpec(project,{area:base.area,keepIds:base.keepIds,noBuild:base.noBuild,seed:base.seed,
+  fill:{roadId,era,planting:off?false:green||base.fill?.planting,maxEstates:count(/(\d+)个?小区/g,base.fill?.maxEstates),
+   homesPerEstate:count(/每(?:院|个?小区)(\d+)栋/g,base.fill?.homesPerEstate),
+   maxFrontages:count(/沿街(?:楼|商住楼)?(?:最多)?(\d+)栋/g,base.fill?.maxFrontages)}})
+ const f=spec.fill!
+ return {spec,summary:eraNames[era]+' · 最多 '+f.maxEstates+' 个小区、'+f.maxFrontages+' 栋沿街楼，保留已有对象'}
+}
+
 export function understand(site:Site,m?:Suggestion){
+ if(wantsFill(site)){
+  if(m)throw Error('街区自动填充请使用本地理解或手动填写参数')
+  return fillIntent(site)
+ }
  if(wantsStreet(site)){
   if(m)throw Error('街道绿化请使用本地理解或手动填写参数')
   return streetIntent(site)

@@ -8,6 +8,7 @@ export type DistrictStyles=Partial<Record<Use|'road',StyleRef>>
 export type Zoning=Partial<Record<Use,'any'|'west'|'east'|'north'|'south'|'main'>>
 export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
+ fill?:import('../infill/types').FillSpec
  landscape?:import('../streets/types').LandscapeSpec
  street?:import('../streets/types').StreetInput
  estate?:import('../estate/types').EstateSpec
@@ -42,7 +43,7 @@ export interface DistrictSpec {
 export interface DistrictRevision {
  landscape?:Partial<Omit<import('../streets/types').LandscapeSpec,'targetId'|'kind'|'key'>>
  street?:Partial<Omit<import('../streets/types').StreetInput,'roadId'>>
- estate?:{gateOffset:number,gateKey?:string}
+ estate?:import('../estate/spec').EstateEdit
  city?:import('../city/types').CityEdit
  area?:Bounds
  uses?:Use[]
@@ -181,6 +182,7 @@ export interface AlignmentReview {
 }
 /** Temporary IDs stay in the review graph. Only items and marks enter a project. */
 export interface DistrictCandidate {
+ fill?:import('../infill/types').FillReview
  landscape?:import('../streets/types').LandscapeReview
  street?:import('../streets/types').StreetReview
  estate?:import('../estate/types').EstateReview

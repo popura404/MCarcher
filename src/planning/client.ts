@@ -3,6 +3,7 @@ import type {Inspection} from '../terrain/inspect'
 import type {Bounds} from '../model'
 import type {NetworkSpec} from '../transport/request'
 import {invoke} from '../api'
+import {generatorSnapshot} from '../estate/generators'
 import type {Viewport} from '../viewport'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions} from '../urban/types'
 import type {StyleRequest} from '../styles/types'
@@ -68,7 +69,9 @@ async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:O
    }
    // Verification reads original chunks and needs no models or patch history.
    const snapshot=op.kind==='verify'?{...project,objects:[],patches:[],catalog:undefined}:project
+   const recipe=op.kind==='plan'?op.spec.estate:op.kind==='revise'?op.previous.spec.estate:undefined
    send({kind:'start',op,project:{...snapshot,library:[]},
+    ...(recipe?.generator?{packs:generatorSnapshot(recipe.generator.ref)}:{}),
     world:world&&{minY:world.minY,maxY:world.maxY,serial:world.serial}})
   })
   success=true

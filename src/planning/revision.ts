@@ -4,6 +4,9 @@ import {check,field,get,icon,number,pair,select} from '../ui'
 import type {DistrictCandidate,DistrictRevision,Use} from '../urban/types'
 import {half} from '../urban/intent-site'
 import {range} from './assistant'
+import {eraNames,type EstateEdit,type EstateEra,type WallStyle,type WalkSurface} from '../estate/spec'
+import {wallNames,surfaceNames} from './estate-form'
+import type {Facade} from '../../engine/model.ts'
 import {purposes,styleKey,type planChoices} from './choices'
 import {lotLabel,uses} from './diagram'
 import type {planningMap} from './map'
@@ -15,11 +18,23 @@ const directions=(a:Bounds)=>({all:a,west:half(a,'west'),east:half(a,'east'),nor
 const controls=(label:string,id:string,symbol:string)=>'<button type="button" id="'+id+'">'+icon(symbol)+label+'</button>'
 export function revisionFields(choices:ReturnType<typeof planChoices>){
  return `<div class="planGroup" id="estateEdit" hidden>
-  <div class="planRow"><b>移动院门</b></div>
+  ${field('本次调整',select('estateChange','gate',{gate:'移动院门',era:'整院更换年代',finish:'围墙与铺装',facade:'单栋立面'}))}
+  <div id="editEstateGate">
   ${field('选择院门',select('editGateKey','',{}))}
   <p id="estateGateHint"></p>
   ${field('新偏移',number('newGateOffset',0,0,1023))}
   <p>保留楼位与院内主路，复核每栋住宅到公共道路的通路。</p>
+  </div><div id="editEstateEra" hidden>
+  ${field('年代与风格',select('newEra','garden',eraNames))}
+  <p>按年代重新布置楼栋和院路。试算后请核对变化清单与各楼出口。</p>
+  </div><div id="editEstateFinish" hidden>
+  ${field('围墙',select('newWall','',{'':'保留原围墙',...wallNames}))}
+  ${field('铺装',select('newSurface','',{'':'保留原铺装',...surfaceNames}))}
+  </div><div id="editEstateFacade" hidden>
+  ${field('楼号',number('editHome',1,1,32))}
+  ${field('立面',select('newFacade','frame',{classic:'经典',frame:'明框柱网',ribbon:'横向带窗',masonry:'砖砌',loggia:'内廊阳台'}))}
+  <p>仅改变所选住宅的立面，沿用小区年代和楼位。</p>
+  </div>
  </div><div id="ordinaryEdit"><div class="planGroup">
   <div class="planRow"><b>重算范围</b>${controls('框选调整范围','drawEdit','SquareDashed')}</div>
   ${select('editRegion','all',regions)}<p id="editBounds"></p>
@@ -106,7 +121,20 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
   if(spec.estate){
    const gates=spec.estate.gates,picker=get('editGateKey') as unknown as HTMLSelectElement
    picker.replaceChildren(...gates.map((g,i)=>new Option((i?'侧门 '+i:'主门')+' · '+g.offset+' 格',g.key)))
-   if(revision.estate?.gateKey)picker.value=revision.estate.gateKey
+   const change=revision.estate,mode=get('estateChange')
+   mode.value=!change||'gateOffset' in change?'gate':'era' in change?'era':'facade' in change?'facade':'finish'
+   const chooseEdit=()=>{
+    for(const part of ['Gate','Era','Finish','Facade'])$('editEstate'+part).hidden=mode.value!==part.toLowerCase()
+   }
+   mode.onchange=chooseEdit
+   chooseEdit()
+   get('newEra').value=change&&'era' in change?change.era:spec.estate.era??'garden'
+   get('newWall').value=change&&'wall' in change?change.wall?.style??'':''
+   get('newSurface').value=change&&'walk' in change?change.walk?.surface??'':''
+   get('editHome').max=String(spec.counts.residential)
+   get('editHome').value=String(change&&'home' in change?change.home:1)
+   get('newFacade').value=change&&'facade' in change?change.facade:'frame'
+   if(change&&'gateKey' in change&&change.gateKey)picker.value=change.gateKey
    const choose=()=>{
     const gate=gates[picker.selectedIndex],axis=gate.side==='north'||gate.side==='south'?'X，正向为东':'Z，正向为南'
     $('estateGateHint').textContent='当前偏移 '+gate.offset+' 格。从最小 '+axis+'。'
@@ -114,7 +142,7 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    }
    choose()
    picker.onchange=choose
-   if(revision.estate)get('newGateOffset').value=String(revision.estate.gateOffset)
+   if(change&&'gateOffset' in change)get('newGateOffset').value=String(change.gateOffset)
    map.adjust()
    return
   }
@@ -201,7 +229,17 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    changed()
   },
   read(excludedLotIds:string[]):DistrictRevision{
-   if(site?.spec.estate)return {estate:{gateKey:get('editGateKey').value,gateOffset:get('newGateOffset').valueAsNumber}}
+   if(site?.spec.estate){
+    const mode=get('estateChange').value
+    if(mode==='era')return {estate:{era:get('newEra').value as EstateEra}}
+    if(mode==='facade')return {estate:{home:get('editHome').valueAsNumber,facade:get('newFacade').value as Facade}}
+    if(mode==='finish'){
+     const style=get('newWall').value as WallStyle,surface=get('newSurface').value as WalkSurface
+     const estate:EstateEdit={...(style?{wall:{style}}:{}),...(surface?{walk:{surface}}:{})}
+     return {estate}
+    }
+    return {estate:{gateKey:get('editGateKey').value,gateOffset:get('newGateOffset').valueAsNumber}}
+   }
    if(drawing)throw Error('请在图上框选或取消框选')
    const uses=purposes.filter(selected)
    if(!uses.length)throw Error('请勾选本次要调整的用途')

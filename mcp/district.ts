@@ -33,6 +33,9 @@ function report(c:DistrictCandidate,districtId:string){
  const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
  const {buildings,...counts}=access
  return structuredClone({
+  ...(c.fill?{fill:{estimate:c.fill.estimate,parcels:c.fill.parcels,yardObjects:c.fill.street?.links.length??0,
+   estates:c.fill.estates.map(r=>({key:r.spec.estate.key,revisit:r.groups[0][0],area:r.spec.area})),
+   parks:c.fill.landscapes.map(r=>({key:r.spec.key,area:r.area}))}}:{}),
   ...(c.landscape?{landscape:{kind:c.landscape.record.spec.kind,key:c.landscape.record.spec.key,trees:c.landscape.trees,
    shrubs:c.landscape.shrubs,paths:c.landscape.paths,furniture:c.landscape.furniture,target:c.landscape.target,
    skippedCount:c.landscape.skippedCount,skipped:c.landscape.skipped,truncated:c.landscape.skippedCount>c.landscape.skipped.length,
@@ -60,7 +63,7 @@ function report(c:DistrictCandidate,districtId:string){
    material:road.material,sidewalkMaterial:road.sidewalkMaterial,lamps:road.lamps,foundation:road.foundation
   })),
   lots:lots.map(l=>({...l,objectId:l.buildingId?ids[l.buildingId]:undefined})),
-  buildings:items.filter(o=>o.kind==='building').map(o=>c.city||c.estate?
+  buildings:items.filter(o=>o.kind==='building').map(o=>c.city||c.estate||c.fill?
    {id:o.id,name:cleanName(o.name),style:o.style,x:o.x,y:o.y,z:o.z,width:o.width,depth:o.depth,floors:o.floors,
     rotation:o.rotation,assembly:o.assembly,wall:o.wall,roof:o.roof,floor:o.floor}:{...o,name:cleanName(o.name)}),
   access:{...counts,buildings:buildings.map(({id,status,entry,openWidth,entryWidth,target,roadId,distance})=>
@@ -73,6 +76,10 @@ function report(c:DistrictCandidate,districtId:string){
 export class DistrictReviews {
  private readonly reviews=new Map<string,DistrictCandidate>()
  clear(){this.reviews.clear()}
+ expirePack(ref:string){
+  const prefix=ref.slice(0,ref.indexOf('/')+1)
+  for(const [id,c] of this.reviews)if(c.spec.estate?.generator?.ref.startsWith(prefix))this.reviews.delete(id)
+ }
  get(id:string){
   const c=this.reviews.get(id)
   if(!c)throw Error('街区候选已过期或已取消，请重新规划')
@@ -84,20 +91,20 @@ export class DistrictReviews {
   if(prev&&base)throw Error('局部重算请沿用原方案的选区与接点，不要另传 base')
   return structuredClone(await interpretDistrictAt(sampling(ctx),prompt,base,prev,reply,{signal:ctx.signal}))
  }
- async revise(ctx:Context,districtId:string,edit:DistrictRevision,check:()=>void){
+ async revise(ctx:Context,districtId:string,edit:DistrictRevision,check:(spec:DistrictSpec)=>void){
   const previous=this.get(districtId)
   await refresh(ctx)
   const candidate=await replanDistrict(sampling(ctx),previous,edit,{signal:ctx.signal})
   ctx.signal.throwIfAborted()
-  check()
+  check(candidate.spec)
   if(this.get(districtId)!==previous)throw Error('原街区方案已变更，请重新试算')
   return this.store(candidate)
  }
- async preview(ctx:Context,params:unknown,check:()=>void){
+ async preview(ctx:Context,params:unknown,check:(spec:DistrictSpec)=>void){
   await refresh(ctx)
   const candidate=await planDistrict(sampling(ctx),params,{signal:ctx.signal})
   ctx.signal.throwIfAborted()
-  check()
+  check(candidate.spec)
   return this.store(candidate)
  }
  private store(candidate:DistrictCandidate){

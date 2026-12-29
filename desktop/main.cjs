@@ -158,6 +158,7 @@ const api={
   return packs.prepare(file)
  },
  async changePack(args){return packs.change(args)},
+ async verifyGenerator(pin){return packs.verifyGenerator(pin)},
  async saveSkills({items}){
   const run=skillWrites.then(()=>saveSkills(app.getPath('userData'),items))
   skillWrites=run.catch(()=>{})

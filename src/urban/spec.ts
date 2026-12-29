@@ -1,5 +1,7 @@
 import {entranceDesign} from '../../engine/index.ts'
-import {estateSpec,estateId,moveGate} from '../estate/spec'
+import {estateSpec,estateId,estateRevision,type EstateEdit} from '../estate/spec'
+import {applyGenerator} from '../estate/generators'
+import {fillSpec} from '../infill/spec'
 import {landscapeSpec,landscapeEdits,streetSpec,streetKeys} from '../streets/spec'
 import {revisitSpec} from '../city/revisit'
 import {citySpec,cityEdit} from '../city/spec'
@@ -79,7 +81,16 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate','street','landscape',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate','street','landscape','fill',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ if(a.fill!==undefined){
+  const {fill,area,seed,noBuild,keepIds,...other}=a
+  const base=districtSpec(project,{area,seed,noBuild,keepIds,counts:{}})
+  for(const [k,v] of Object.entries(other)){
+   if(!Object.hasOwn(base,k)||JSON.stringify(v)!==JSON.stringify(Reflect.get(base,k)))
+    throw Error('街区自动填充只接受范围、种子、禁建区、保留对象与 fill 参数')
+  }
+  return {...base,fill:fillSpec(project,fill)}
+ }
  if(a.street!==undefined||a.landscape!==undefined){
   const mode=a.street!==undefined?'street':'landscape'
   const green=mode==='street'?{street:streetSpec(project,a.street)}:{landscape:landscapeSpec(project,a.landscape)}
@@ -118,6 +129,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
   }
  }
  if(a.estate!==undefined){
+  a=applyGenerator(a)
   if(a.city!==undefined){
    const city=fields(a.city,['water'],'小区的水系选项')
    if(city.water!=='none')throw Error('住宅小区目前只支持无水系平地')
@@ -151,7 +163,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  })
  if(new Set(connections.map(p=>[p.x,p.y,p.z].join())).size!==connections.length)throw Error('道路接点重复，请选不同位置')
  const keepIds=ids(a.keepIds,'保留对象')
- const estate=a.estate===undefined?undefined:estateSpec(a.estate,area)
+ const estate=a.estate===undefined?undefined:estateSpec(a.estate,area,counts.residential)
  if(estate){
   if(counts.warehouse||counts.shop||counts.residential<1||counts.residential>32)
    throw Error('每个小区仅支持 1–32 栋住宅，超过 32 栋请分院规划，例如 33 栋可拆成 17 + 16 栋')
@@ -193,6 +205,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  * water setbacks, existing objects or protections. */
 export function districtRevision(project:Project,previous:DistrictCandidate,raw:unknown){
  const base=districtSpec(project,previous.spec)
+ if(base.fill)throw Error('自动填充请调整上限重新试算。确认后可单独重勘小区或重种公园')
  if(base.street||base.landscape){
   const mode=base.street?'street':'landscape'
   const input=fields(raw,[mode,'area'],'绿化调整参数')
@@ -206,10 +219,11 @@ export function districtRevision(project:Project,previous:DistrictCandidate,raw:
  }
  if(base.estate){
   const input=fields(raw,['estate'],'小区重算参数')
-  const estate=moveGate(base.estate,input.estate)
-  const gate=estate.gates.find((g,i)=>g!==base.estate!.gates[i])!
+  const estate=estateRevision(base.estate,input.estate,base.area,base.counts.residential)
   const spec=districtSpec(project,{...base,estate})
-  return {edit:{estate:{gateKey:gate.key,gateOffset:gate.offset}} as DistrictRevision,spec}
+  const change=structuredClone(input.estate as EstateEdit)
+  if('gateOffset' in change)change.gateKey??=estate.gates[0].key
+  return {edit:{estate:change} as DistrictRevision,spec}
  }
  if(base.shaded)throw Error('林荫商住街的门面与树列需随楼栋一同重排。请排除地块或整片重新规划。')
  const input=fields(raw,['area','uses','lockLotIds','lockAreas','removeRoadIds','rebuildAffected','counts','gap','seed','excludedLotIds','styles','city'],'局部重算参数')

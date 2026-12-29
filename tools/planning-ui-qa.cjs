@@ -95,7 +95,7 @@ async function run(app,dir,output,project,verify){
  }
 }
 
-async function runQA(suite,fixtures,verify){
+async function runQA(suite,fixtures,verify,pack){
  const output=path.join(scratch,suite+'-ui')
  await fs.mkdir(shots?output:scratch,{recursive:true})
  const dir=await fs.mkdtemp(path.join(scratch,suite+'-test-'))
@@ -106,6 +106,7 @@ async function runQA(suite,fixtures,verify){
   const {serialize,initialView}=bundle("export {serialize,initialView} from './src/model'")
   const start=path.join(dir,'site.mcs')
   await fs.mkdir(profile)
+  if(pack)await require('../world/pack-files.cjs').installPack(profile,pack)
   for(const [name,{project,view}] of Object.entries(fixtures))
    await fs.writeFile(path.join(dir,name+'.mcs'),gzipSync(serialize(project,{...initialView(),...view})))
   app=await _electron.launch({

@@ -135,6 +135,7 @@ export function fileFeatures(p?:Project){
   landscape:!!p?.landscapes?.length,
   entrance:!!p?.objects.some(o=>o.kind==='building'&&o.entranceDesign)||!!p?.cityPlans?.some(r=>r.spec.entranceDesign),
   estate:!!p?.estates?.length,
+  estateStyle:!!p?.estates?.some(({spec:{estate:e}})=>e.era||e.generator||e.wall.style||e.walk||e.facades),
   shop:!!p?.objects.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house'),
   frontage:!!p?.cityPlans?.some(record=>record.spec.appearance==='frontage-v1')
  }
@@ -142,7 +143,7 @@ export function fileFeatures(p?:Project){
 export function requiresNewFile(before:Project['format']|undefined,after:Project['format'],prior=fileFeatures(),next=fileFeatures()){
  return !!before&&(after>before&&after>='mc-map-studio-3'||!prior.shop&&next.shop||!prior.frontage&&next.frontage||
   !prior.entrance&&next.entrance||!prior.estate&&next.estate||!prior.sidewalkProfile&&next.sidewalkProfile||
-  !prior.street&&next.street||!prior.landscape&&next.landscape)
+  !prior.street&&next.street||!prior.landscape&&next.landscape||!prior.estateStyle&&next.estateStyle)
 }
 // Check both directions *after* unpacking and validating the assets. Never
 // repair a stale snapshot on load: it could have been deliberately edited.

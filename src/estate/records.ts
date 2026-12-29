@@ -39,6 +39,7 @@ export function validateEstates(records:EstateRecord[]){
   exact(s.counts,['warehouse','residential','shop'])
   const n=s.counts.residential
   valid(Number.isSafeInteger(n)&&n>=1&&n<=32&&s.counts.warehouse===0&&s.counts.shop===0)
+  valid(!e.facades?.some(f=>f.home>n))
   const homes=Array.from({length:n},(_,i)=>'home-'+(i+1))
   const walls=['wall-north','wall-south','wall-west','wall-east'],paths=['path-core','path-gate']
   const keys=[...homes,...walls,...paths]

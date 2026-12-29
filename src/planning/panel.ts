@@ -1,4 +1,4 @@
-import {$,escapeHtml as esc,errorText} from '../api'
+import {$,escapeHtml as esc,errorText,invoke} from '../api'
 import type {Bounds,Point,Project} from '../model'
 import {itemsBounds} from '../assembly'
 import {previewProposal} from '../proposal-preview'
@@ -135,7 +135,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    status.textContent='已填入建议，请核对后试算'
   }
  },session,carryPrompt)
- for(const field of ['estate.enabled','street.enabled','street.kind'])get(field).addEventListener('change',assistant.hint)
+ for(const field of ['estate.enabled','street.enabled','street.kind','fill.enabled'])get(field).addEventListener('change',assistant.hint)
  function write(spec:DistrictSpec){
   form.write(spec)
   assistant.hint()
@@ -143,8 +143,8 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   buttons()
  }
  function buttons(){
-  adjust.disabled=!origin()||!!origin()?.spec.shaded||!!origin()?.spec.street||!!origin()?.spec.landscape
-  adjust.title=origin()?.spec.shaded?'林荫商住街可排除地块或整片重排':adjust.disabled?'请先试算出可用的整片方案':'锁定满意区域，只重算指定范围和用途'
+  adjust.disabled=!origin()||!!origin()?.spec.shaded||!!origin()?.spec.street||!!origin()?.spec.landscape||!!origin()?.spec.fill
+  adjust.title=origin()?.spec.fill?'确认后可单独重勘小区或重种公园':origin()?.spec.shaded?'林荫商住街可排除地块或整片重排':adjust.disabled?'请先试算出可用的整片方案':'锁定满意区域，只重算指定范围和用途'
   back.hidden=!previous&&!dirty
   back.textContent=dirty?'放弃调整':'恢复上个方案'
   all.hidden=!omitted.size
@@ -161,7 +161,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  }
  function mode(edit:boolean){
   const c=origin()
-  if(edit&&(!c||c.spec.shaded||c.spec.street||c.spec.landscape))return
+  if(edit&&(!c||c.spec.shaded||c.spec.street||c.spec.landscape||c.spec.fill))return
   local=edit;dirty=false
   assistant.mode(edit)
   $('planFull').hidden=edit;$('planRevision').hidden=!edit
@@ -318,6 +318,12 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    await verifyInWorker(vp,c,task)
    if(!task.active()||c!==candidate||review.step!==lastStage(c))return
    check()
+   const pin=c.spec.estate?.generator
+   if(pin){
+    if(await invoke('verifyGenerator',pin)!==true)throw Error('小区生成器未通过复核，请重新试算')
+    if(!task.active()||c!==candidate||review.step!==lastStage(c))return
+    check()
+   }
    publish(districtProject(project,c),c.items[0]?.id??c.spec.landscape!.targetId,c.items.length?itemsBounds(c.items):c.spec.area)
    close()
    toast(c.landscape?'已更新绿化方案，按 Ctrl+Z 可撤销。':c.street?'已更新街道绿化与人行道，按 Ctrl+Z 可撤销。':(c.spec.revisit?'已复核更新 ':'已加入 ')+c.items.length+' 个对象，按 Ctrl+Z 可整片撤销。')

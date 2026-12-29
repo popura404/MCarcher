@@ -823,6 +823,7 @@ async function save(as=false){
  if(preserveOriginal){
   as=true
   const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+   features.estateStyle&&!savedFeatures.estateStyle?'首次保存小区年代或建筑包':
    features.street&&!savedFeatures.street?'首次保存街道绿化':
    features.landscape&&!savedFeatures.landscape?'首次保存公共绿化':
    features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':

@@ -3,7 +3,8 @@ import {bounds,center,lengthOf,type Point} from '../model'
 import {icon} from '../ui'
 import {landscapeNames} from '../streets/spec'
 import type {DistrictCandidate,DistrictLot,Street} from '../urban/types'
-import {frontage,lotLabel,uses,xyz,type Stage,stages,titles,lastStage} from './diagram'
+import {fillNames,frontage,lotLabel,uses,xyz,type Stage,stages,titles,lastStage} from './diagram'
+import {eraNames} from '../estate/spec'
 import type {planningMap} from './map'
 
 const classic:Stage[]=['roads','lots','buildings']
@@ -82,7 +83,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  toggle.onclick=()=>issueVisibility(!issues.hidden)
  function buttons(){
   const c=current,lot=c?.lots[target.selectedIndex-1]
-  const hidden=stages.indexOf(step)<4||!lot||lot.status==='blocked'
+  const hidden=!!c?.fill||stages.indexOf(step)<4||!lot||lot.status==='blocked'
   lock.hidden=hidden||!c?.ready||c.spec.shaded===true||lot.status==='excluded'
   const locked=!!lot&&controls.locked(lot.id)
   lock.innerHTML=icon(locked?'LockOpen':'Lock')+(locked?'解锁':'锁定')
@@ -96,6 +97,17 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const c=current
   if(!c)return
   const i=target.selectedIndex-1,s=c.network.roads[i],lot=c.lots[i]
+  if(c.fill){
+   buttons()
+   const {parcels,estimate:m}=c.fill,p=parcels[i]
+   focus=p?center(p.bounds):undefined
+   locate.hidden=!p
+   map.show(c,step,p?'parcel-'+i:'')
+   text.textContent=p?p.reason+' · '+(p.bounds.maxX-p.bounds.minX+1)+' × '+(p.bounds.maxZ-p.bounds.minZ+1)+' 格':
+    '覆盖 '+m.coverage.toFixed(1)+'% · 步道 '+m.walkColumns+' 格 · 变动 '+m.changedColumns+' 列 · 试写 '+m.writes.toLocaleString('zh-CN')+' 次'
+   text.title=text.textContent
+   return
+  }
   if(c.spec.street||c.spec.landscape){
    buttons()
    const r=c.street??c.landscape,link=r?.record.links[i],o=link&&c.items.find(v=>v.id===link.id)
@@ -138,7 +150,8 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  }
  function pick(id:string){
   if(!current)return
-  const index=(current.street?.record.links??current.landscape?.record.links??(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots)).findIndex(o=>o.id===id)
+  const index=current.fill?current.fill.parcels.findIndex((_,i)=>id==='parcel-'+i):
+   (current.street?.record.links??current.landscape?.record.links??(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots)).findIndex(o=>o.id===id)
   if(index<0)return
   target.selectedIndex=index+1
   detail()
@@ -153,7 +166,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const lot=current?.lots[target.selectedIndex-1]
   if(lot&&!lock.hidden)controls.lock(lot.id)
  }
- const sequence=():Stage[]=>current?.spec.estate||current?.spec.street||current?.spec.landscape?['buildings']:current?.city?stages:classic
+ const sequence=():Stage[]=>current?.fill?['lots','buildings']:current?.spec.estate||current?.spec.street||current?.spec.landscape?['buildings']:current?.city?stages:classic
  function stage(s:Stage){
   const c=current
   const steps=sequence()
@@ -181,6 +194,17 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   run.className=c?'bordered':'primary'
   issueVisibility(!!c&&(c.city?!c.issues.some(i=>i.level==='error'):end&&!c.issues.some(i=>i.level!=='info')))
   if(!c)return
+  if(c.fill&&c.spec.fill){
+   const {estimate:m,parcels}=c.fill
+   key.textContent=eraNames[c.spec.fill.era]+' · 点击地块查看用途'
+   target.hidden=false
+   target.innerHTML='<option>全区估算</option>'+parcels.map((p,i)=>'<option>'+lotLabel(i)+' · '+fillNames[p.kind]+'</option>').join('')
+   status.textContent=!c.ready?'请先解决填充冲突':end?inspected(c):'地块分配'
+   counts.textContent=m.buildings+' 栋 · '+m.shops+' 铺 · '+m.estates+' 院 · '+m.parks+' 园 · 留白 '+m.vacant+' 片'
+   accept.textContent='确认填充街区'
+   detail()
+   return
+  }
   if(c.spec.street||c.spec.landscape){
    const r=c.street??c.landscape,land=c.spec.landscape
    $('planStages').querySelector('button')!.textContent=land?landscapeNames[land.kind]:'绿化与铺装'
@@ -212,7 +236,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   if(c.spec.estate){
    status.textContent=c.ready?'全院通行已复核':'请先解决小区冲突'
    counts.textContent=c.placed.residential+'/'+c.spec.counts.residential+' 栋 · '+inspected(c)
-   key.textContent='点击楼栋查看通路'
+   key.textContent=(c.spec.estate.era?eraNames[c.spec.estate.era]+' · ':'')+'点击楼栋查看通路'
    target.innerHTML='<option>全部住宅</option>'+c.access.buildings.map((_,i)=>'<option>住宅 '+(i+1)+' 号楼</option>').join('')
   }
   detail()

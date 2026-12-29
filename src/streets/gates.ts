@@ -63,7 +63,7 @@ export async function clearGate(source:SamplingContext,project:Project,old:Estat
  if(batch.items.length!==raw.length)throw Error('院门附近的绿化调整未通过施工复核')
  const next=new Map(batch.items.map(o=>[o.id,o]))
  const links=street.links.flatMap(l=>{
-  if(!relink.has(l.id))return byId.has(l.id)?[l]:[]
+  if(!relink.has(l.id))return [l]
   const o=next.get(l.id)
   return o?[{id:l.id,key:raw.find(a=>reuse[a.id]===l.id)!.id,digest:plantDigest(o)}]:[]
  })

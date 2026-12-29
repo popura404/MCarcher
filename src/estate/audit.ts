@@ -4,6 +4,7 @@ import {districtSampler,SearchLimit,type DistrictGrid} from '../district-sample'
 import {normals,uncertain,walkers,type Obstruction} from '../district-walk'
 import type {DistrictBuilding} from '../district-audit'
 import type {Point,Project} from '../model'
+import {stateResolver} from '../registry'
 import {SceneIndex} from '../spatial'
 import type {DistrictAccess,PlanIssue} from '../urban/types'
 import {estateAxes} from './perimeter'
@@ -33,7 +34,7 @@ const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y&&a.z===b.z
 const below=({x,y,z}:Point)=>({x,y:y-1,z})
 const labels={
  BOUNDARY_LEAK:'院墙有缺口或被覆盖，请检查该处墙体和支撑。',
- GATE_NO_FRONTAGE:'接驳处需有属于指定道路的连续三格同高人行道。',
+ GATE_NO_FRONTAGE:'接驳处须由指定道路的同高人行道连续覆盖主路全宽。',
  NO_ESTATE_EXIT:'请检查院路铺装、院门净空和院外接驳。',
  ENTRY_RUN_BLOCKED:'请检查该楼的门扇、平台、直梯朝向和梯脚支撑。',
  ESTATE_AUDIT_INCOMPLETE:'通行证据不足，请检查区块、方块碰撞或缩小施工范围。'
@@ -124,6 +125,9 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
   if(!g)throw new SearchLimit()
   await sampler.overlay(g)
   const walk=walkers(g),wall=new Set(record.wallIds),paths=new Set(record.pathIds)
+  const resolve=stateResolver(project.catalog?.blocks)
+  const rails=['minecraft:iron_bars[east=true,west=true]','minecraft:iron_bars[north=true,south=true]'].map(s=>resolve(s))
+  const hedge=resolve('minecraft:oak_leaves[persistent=true]')
   const get=(p:Point)=>g.get(p.x,p.y,p.z)
   const index=(p:Point)=>g.index(p.x,p.y,p.z)
   const shape=(p:Point)=>walk.classify(get(p))
@@ -144,7 +148,12 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
     const floor=check(below(base),'solid')??check(below(below(base)),'solid')
     if(floor)return stop(failure('BOUNDARY_LEAK',base,floor))
     for(let h=0;h<estate.wall.height;h++){
-     const p={...base,y:y+h},why=check(p,'solid')
+     const p={...base,y:y+h},state=get(p).state
+     // The upper infill of a rail or a clipped hedge blocks traversal
+     // but isn't a load-bearing floor. Only the intended wall may own it.
+     const infill=estate.wall.style==='rail'&&h>=Math.floor(estate.wall.height/2)&&rails.includes(state??'')||
+      estate.wall.style==='hedge'&&h>=1&&state===hedge
+     const why=infill?undefined:check(p,'solid')
      if(why||!wall.has(get(p).objectId!))return stop(failure('BOUNDARY_LEAK',p,why))
     }
    }
@@ -176,12 +185,12 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
      check(p,'air')??check({...p,y:y+1},'air')??check({...p,y:y+2},'air')
     if(why){reject('NO_ESTATE_EXIT',p,why);continue gateLoop}
    }
-   // The full-width opening has three cells of vertical clearance. Its
-   // central three lanes connect directly to three verified sidewalk cells.
+   // Check every lane between the innermost edge and the public sidewalk.
+   const halfWalk=Math.floor((estate.walk?.mainWidth??3)/2)
    const exit:Point[]=[]
    for(let v=inside;v<=end;v++){
     if(!(v%128))await sampler.pause()
-    for(let u=offset-1;u<=offset+1;u++){
+    for(let u=offset-halfWalk;u<=offset+halfWalk;u++){
      const p=foot(u,v),why=clear(p)
      if(v===end){
       if(why||sidewalks.get(index(p))!==road||get(below(p)).objectId!==road){

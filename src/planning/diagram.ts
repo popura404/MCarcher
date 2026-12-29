@@ -10,6 +10,8 @@ export const lastStage=(c?:DistrictCandidate)=>c?.city?'finish':'buildings'
 export const frontage={north:'北',east:'东',south:'南',west:'西'}
 export const uses={warehouse:'仓库',residential:'住宅',shop:'商铺'}
 export const lotLabel=(index:number)=>'地块 '+String(index+1).padStart(2,'0')
+export const fillNames={frontage:'沿街楼',estate:'住宅小区',park:'口袋公园',parking:'停车场',activity:'活动场',vacant:'留白'}
+const fillColors={frontage:'#edb576',estate:'#66bdb5',park:'#8ecb78',parking:'#8aabda',activity:'#cfa6ef',vacant:'#97a4b7'}
 export const xyz=(p:Point)=>[p.x,p.y,p.z].join(', ')
 export const useColor:Record<Use,string>={warehouse:'#d7a266',residential:'#62c7aa',shop:'#c68cdf'}
 export function boxSize(b:Bounds){
@@ -79,9 +81,45 @@ function estateLayer(c:DistrictCandidate,k:number,selected:string){
  }
  return out+'<g pointer-events="none">'+c.access.buildings.filter(r=>!selected||r.id===selected).map(r=>route(c,r.id,k)).join('')+'</g>'
 }
+function fillLayer(c:DistrictCandidate,stage:Stage,k:number,selected:string){
+ const objects=new Map(c.items.map(o=>[o.id,o]))
+ const paths=new Set(c.fill!.estates.flatMap(r=>r.pathIds))
+ const trees=new Set(c.fill!.landscapes.flatMap(r=>r.links.filter(l=>l.key.startsWith('tree-')).map(l=>l.id)))
+ const yard=new Map(c.fill!.street?.links.map(l=>[l.id,l.key]))
+ return c.fill!.parcels.map(({bounds:b,kind,ids,reason},i)=>{
+  const p=center(b),key='parcel-'+i,color=fillColors[kind],chosen=key===selected
+  const name=fillNames[kind],empty=kind==='vacant',full=stage==='buildings'&&!empty
+  const width=(b.maxX-b.minX+1)*k,height=(b.maxZ-b.minZ+1)*k
+  let shapes='',routes=''
+  if(full)for(const id of ids){
+   const o=objects.get(id)
+   if(o?.kind==='building'){
+    shapes+='<rect '+boxSize(buildingRegions(o)[0])+' fill="'+color+'" stroke="#152433" stroke-width=".4"/>'
+    if(chosen)routes+=route(c,id,k)
+   }else if(o?.kind==='prefab'&&!o.binding){
+    if(trees.has(o.id)||yard.get(o.id)?.startsWith('tree-')){
+     shapes+='<circle '+point(center(bounds(o)))+' r="3" fill="#77c986" stroke="#254433" stroke-width=".5"/>'
+    }else if(yard.has(o.id)){
+     shapes+='<circle '+point(center(bounds(o)))+' r=".95" fill="'+(yard.get(o.id)!.startsWith('bush-')?'#aed674':'#ffd18b')+'"/>'
+    }else{
+     let d=''
+     generate([o],(x,y,z)=>{if(y===o.y)d+='M'+x+' '+z+'h1v1h-1Z'})
+     shapes+='<path d="'+d+'" fill="'+(paths.has(id)?'#d0d4be':kind==='estate'?'#c99473':color)+'" opacity=".72"/>'
+    }
+   }
+  }
+  const title=!full&&height>=18&&width>=name.length*13+8?'<text x="'+(p.x+.5)+'" y="'+(p.z+.5)+
+   '" font-size="'+12/k+'" text-anchor="middle" dominant-baseline="middle" fill="#fff">'+name+'</text>':''
+  return '<g data-lot="'+key+'"><title>'+lotLabel(i)+' · '+name+' · '+esc(reason)+'</title><rect '+boxSize(b)+
+   ' fill="'+color+'" fill-opacity="'+(empty?.07:full?.16:.38)+'" stroke="'+(chosen?'#fff':color)+
+   '" stroke-width="'+(chosen?3:1)+'" vector-effect="non-scaling-stroke"'+(empty?' stroke-dasharray="4 4"':'')+'/>'+shapes+routes+title+'</g>'
+ }).join('')
+}
+
 /** The diagram keeps candidate-local keys. Use the ID table to locate the
  * exact reviewed footprint, including rotation, for the last stage. */
 export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',showLots=true){
+ if(c.fill)return fillLayer(c,stage,k,selected)
  const planting=c.street??c.landscape
  if(planting){
   const objects=new Map(c.items.map(o=>[o.id,o]))

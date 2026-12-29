@@ -4,9 +4,10 @@
 // workspace, archive or manifest is executed, extracted or used as a path.
 const fs=require('node:fs')
 const path=require('node:path')
-const {randomUUID}=require('node:crypto')
+const {createHash,randomUUID}=require('node:crypto')
 const {inflateRawSync}=require('node:zlib')
 const {crc32}=require('./crc.cjs')
+const {format,generatorFormat,validateManifest}=require('./packs.cjs')
 
 const KiB=1024, MiB=1024*KiB
 const MANIFEST=512*KiB, DOCUMENT=128*KiB, ZIP=16*MiB, TOTAL=16*MiB
@@ -96,7 +97,7 @@ function zipReader(data){
  }
  zip(p===end)
  if(root===undefined)absent()
- return (name,max)=>{
+ const read=(name,max)=>{
   const entry=entries.get(root+name.toLowerCase())
   check(entry&&!entry.folder,'ZIP 缺少扩展包文件 '+name)
   const {p,rawName}=entry
@@ -114,10 +115,17 @@ function zipReader(data){
   zip(content.length===size&&crc32(content)===hash)
   return content
  }
+ read.declared=names=>{
+  const allowed=new Set(['pack.json',...names].map(s=>root+s.toLowerCase()))
+  for(const [key,e] of entries)
+   check(e.folder?key+'/'===root:allowed.has(key),'参数包 ZIP 只能包含清单和声明的同级文档')
+ }
+ return read
 }
 
 function documents(manifest){
- check(object(manifest)&&manifest.format==='mcarcher-pack-1'&&validId(manifest.id),'扩展包标识或格式无效')
+ check(object(manifest)&&validId(manifest.id)&&(manifest.format===generatorFormat||
+  manifest.format===format&&!Object.hasOwn(manifest,'generators')),'扩展包标识或格式无效')
  const names=manifest.documents===undefined?[]:manifest.documents
  check(Array.isArray(names)&&names.length<=MAX_DOCS&&names.every(n=>leaf(n)&&/^.+\.md$/i.test(n))&&
   new Set(names.map(n=>n.toLowerCase())).size===names.length,'文档需要互不重复的同级 Markdown 文件名')
@@ -137,8 +145,18 @@ function inspect(pack,validate,budget){
   total+=length
  }
  if(budget)check((budget.left-=total)>=0,'扩展包总读取量超限')
+ // The storage and source readers also run without a document parser.
+ // Never let such a call bypass the v2 generator allowlist.
+ if(manifest.format===generatorFormat)validateManifest(manifest,files)
  if(validate)validate(manifest,files)
  return pack
+}
+// Hash the validated, portable snapshot, not ZIP metadata, key order,
+// local paths or the installation state. Store no host-supplied digest.
+function digestOf({manifest,files}){
+ const canonical=JSON.stringify([manifest,files],(_,v)=>object(v)?
+  Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
+ return createHash('sha256').update(canonical).digest('hex')
 }
 function load(source,validate,budget){
  const selected=local(source),st=fs.lstatSync(selected)
@@ -153,12 +171,25 @@ function load(source,validate,budget){
    if(name==='pack.json'&&!fs.lstatSync(file,{throwIfNoEntry:false}))absent()
    return bytes(file,limit,budget)
   }
+  get.declared=names=>{
+   const allowed=new Set(['pack.json',...names].map(s=>s.toLowerCase()))
+   const entries=fs.opendirSync(dir)
+   try{
+    for(let e;e=entries.readSync();)
+     check(e.isFile()&&allowed.delete(e.name.toLowerCase()),'参数包目录只能包含清单和声明的同级文档')
+   }finally{entries.closeSync()}
+  }
  }
  const manifest=json(get('pack.json',MANIFEST))
- const files=Object.fromEntries(documents(manifest).map(name=>[name,utf8(get(name,DOCUMENT))]))
+ const names=documents(manifest)
+ if(manifest.format===generatorFormat)get.declared(names)
+ const files=Object.fromEntries(names.map(name=>[name,utf8(get(name,DOCUMENT))]))
  return inspect({manifest,files},validate,budget)
 }
-async function readPack(source,validate){return load(source,validate)}
+async function readPack(source,validate){
+ const pack=load(source,validate)
+ return pack.manifest.format===generatorFormat?{...pack,digest:digestOf(pack)}:pack
+}
 
 // One private snapshot. This deliberately stores no original locations.
 // Removing a pack only changes this record, never the source or a directory.
@@ -182,21 +213,35 @@ function state(dir){
 function readPacks(base,extra,userDir,validate){
  const packs=[],warnings=[],ids=new Set(),budget={disk:2*TOTAL,left:TOTAL}
  const builtin=path.resolve(base,'../packs')
- let settings={disabled:[],installed:[]}
+ let settings={disabled:[],installed:[]},unreadable=false
  function warn(name,e){
   warnings.push(path.basename(name)+' · '+(e.code&&e.code!=='PACK_ABSENT'?e.code:e.message))
  }
  if(userDir)try{
   const dir=local(userDir)
   if(fs.lstatSync(dir,{throwIfNoEntry:false}))settings=state(directory(dir))
- }catch(e){warn(STORE,e)}
+ }catch(e){unreadable=true;warn(STORE,e)}
  const disabled=new Set(settings.disabled)
  function add({manifest,files},origin){
   const id=manifest.id
+  const item={manifest,files,origin,enabled:!disabled.has(id)}
+  if(manifest.format===generatorFormat){
+   item.digest=digestOf(item)
+   if(unreadable){item.enabled=false;item.conflict=true}
+  }
+  if(ids.has(id)){
+   const i=packs.findIndex(p=>p.manifest.id===id),prior=packs[i]
+   if(prior.conflict||prior.digest||item.digest){
+    // A generator must never be chosen by directory ordering. Retain
+    // the installed copy in the manager so it can still be removed.
+    packs[i]={...(origin==='local'?item:prior),conflict:true,enabled:false}
+    throw Error('扩展包编号冲突，已停用同名来源 '+id)
+   }
+  }
   check(!ids.has(id),'重复的扩展包标识 '+id)
   check(ids.size<MAX_PACKS,'最多读取 128 份扩展包')
   ids.add(id)
-  packs.push({manifest,files,origin,enabled:!disabled.has(id)})
+  packs.push(item)
  }
  function scan(root,origin){
   try{
@@ -221,7 +266,16 @@ function readPacks(base,extra,userDir,validate){
  if(extra)scan(extra,'external')
  for(const pack of settings.installed){
   try{add(inspect(pack,validate,budget),'local')}
-  catch(e){warn(pack.manifest.id,e)}
+  catch(e){
+   // A local copy that now exceeds budget or fails document validation
+   // must not let a previously scanned generator take its place.
+   const prior=packs.find(p=>p.manifest.id===pack.manifest.id)
+   if(prior&&(prior.digest||pack.manifest.format===generatorFormat)){
+    prior.enabled=false
+    prior.conflict=true
+   }
+   warn(pack.manifest.id,e)
+  }
  }
  return {packs,warnings,disabled:[...disabled]}
 }
@@ -263,19 +317,28 @@ function update(userDir,apply){
   fs.unlinkSync(lock)
  }
 }
-async function installPack(userDir,{manifest,files},validate){
+async function installPack(userDir,{manifest,files,digest},validate){
  const pack=inspect(structuredClone({manifest,files}),validate)
+ if(digest!==undefined)check(manifest.format===generatorFormat&&digestOf(pack)===digest,'扩展包内容与预览不一致')
  update(userDir,data=>{
   check(!data.installed.some(p=>p.manifest.id===pack.manifest.id),'扩展包已安装，请先卸载原包')
   check(data.installed.length<MAX_PACKS,'最多安装 128 份扩展包')
   data.installed.push(pack)
+  if(manifest.format===generatorFormat)data.disabled=data.disabled.filter(id=>id!==manifest.id)
   const budget={left:TOTAL}
   for(const p of data.installed)inspect(p,null,budget)
  })
 }
-async function setPackEnabled(userDir,id,enabled){
+function unchanged(data,id,expected){
+ if(!expected)return
+ const pack=data.installed.find(p=>p.manifest.id===id)
+ check(expected.origin==='local'?!!pack&&pack.manifest.format===expected.manifest.format&&
+  (pack.manifest.format!==generatorFormat||digestOf(pack)===expected.digest):!pack,'扩展包内容已变化，请刷新后重试')
+}
+async function setPackEnabled(userDir,id,enabled,expected){
  check(validId(id)&&typeof enabled==='boolean','扩展包标识或状态无效')
  update(userDir,data=>{
+  unchanged(data,id,expected)
   const ids=new Set(data.disabled)
   if(enabled)ids.delete(id)
   else ids.add(id)
@@ -283,13 +346,20 @@ async function setPackEnabled(userDir,id,enabled){
   data.disabled=[...ids]
  })
 }
-async function removePack(userDir,id){
+async function removePack(userDir,id,expected){
  check(validId(id),'扩展包标识无效')
  update(userDir,data=>{
+  unchanged(data,id,expected)
   const i=data.installed.findIndex(p=>p.manifest.id===id)
   check(i!==-1,'只能卸载已由应用安装的扩展包')
-  data.installed.splice(i,1)
+  const [removed]=data.installed.splice(i,1)
   data.disabled=data.disabled.filter(name=>name!==id)
+  // An earlier copy from an extra directory must remain inactive after
+  // uninstall. Only explicit enable or a new approved install clears this.
+  if(removed.manifest.format===generatorFormat||expected?.conflict){
+   check(data.disabled.length<4096,'停用的扩展包数量过多')
+   data.disabled.push(id)
+  }
  })
 }
 

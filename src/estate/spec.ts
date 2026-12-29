@@ -1,5 +1,10 @@
 import type {Bounds,Project} from '../model'
-import type {EstateSpec,EstateRecord,RectXZ,EstateGate} from './types'
+import {FACADES,type Facade} from '../../engine/model.ts'
+import {generatorRefPattern,packVersionPattern,packDigestPattern} from '../../world/packs.cjs'
+import {eraNames,eraDefaults} from './eras'
+import type {EstateSpec,EstateRecord,RectXZ,EstateGate,EstateEra} from './types'
+export {eraNames,eraDefaults}
+export type {EstateEra,EstateEdit,WallStyle,WalkSurface} from './types'
 
 function fields(v:unknown,keys:string){
  if(!v||typeof v!=='object'||Array.isArray(v))throw Error('小区参数应为对象')
@@ -17,28 +22,59 @@ function key(v:unknown){
  return v
 }
 function preset(condition:boolean):asserts condition{
- if(!condition)throw Error('小区 v1 仅支持均衡分组、实心砖墙、三格步道和 1–4 个同侧院门')
+ if(!condition)throw Error('小区 v1 仅支持均衡分组和 1–4 个同侧院门')
 }
-export function estateSpec(raw:unknown,area:Bounds):EstateSpec{
- const e=fields(raw,'version key boundary layout grouping crowding minGap building wall gates walk greenReservePercent')
+function eraKey(value:unknown):EstateEra{
+ if(typeof value!=='string'||!Object.hasOwn(eraNames,value))throw Error('小区年代无效')
+ return value as EstateEra
+}
+function facadeKey(value:unknown):Facade{
+ if(!FACADES.includes(value as Facade))throw Error('住宅立面样式无效')
+ return value as Facade
+}
+// Loading an expanded record must not depend on an installed pack.
+function provenance(raw:unknown){
+ const {ref,version,digest}=fields(raw,'ref version digest')
+ if(typeof ref!=='string'||!generatorRefPattern.test(ref)||typeof version!=='string'||!packVersionPattern.test(version)||
+  typeof digest!=='string'||!packDigestPattern.test(digest))
+  throw Error('小区生成器引用、版本或摘要无效')
+ return {ref,version,digest}
+}
+export function estateSpec(raw:unknown,area:Bounds,homes=32):EstateSpec{
+ const e=fields(raw,'version key boundary layout grouping crowding minGap building wall gates walk greenReservePercent era generator facades')
+ const era=e.era===undefined?undefined:eraKey(e.era),defaults=era?eraDefaults[era]:undefined
+ let facades:EstateSpec['facades']
+ if(e.facades!==undefined){
+  if(!Array.isArray(e.facades)||!e.facades.length||e.facades.length>homes)throw Error('单楼立面数量无效')
+  let last=0
+  facades=e.facades.map(f=>{
+   const {home,facade}=fields(f,'home facade')
+   last=integer(home,last+1,homes,'立面楼号（升序且不可重复）')
+   return {home:last,facade:facadeKey(facade)}
+  })
+ }
  const b=fields(e.boundary,'minX minZ maxX maxZ')
  const minX=integer(b.minX,area.minX,area.maxX,'院界最小 X'),minZ=integer(b.minZ,area.minZ,area.maxZ,'院界最小 Z')
  const boundary:RectXZ={minX,maxX:integer(b.maxX,minX,area.maxX,'院界最大 X'),
   minZ,maxZ:integer(b.maxZ,minZ,area.maxZ,'院界最大 Z')}
- const h=fields(e.building===undefined?{}:e.building,'width depth floors plinthHeight')
- const wall=fields(e.wall===undefined?{}:e.wall,'style height thickness postEvery')
+ const h={...defaults?.building,...fields(e.building===undefined?{}:e.building,'width depth floors plinthHeight')}
+ const wall={...defaults?.wall,...fields(e.wall===undefined?{}:e.wall,'style height thickness postEvery')}
  const walk=fields(e.walk===undefined?{}:e.walk,'mainWidth branchWidth surface')
  const fixed=(v:unknown,value:unknown)=>v===undefined||v===value
- const thickness=integer(wall.thickness,1,3,'砖墙厚度',1)
- preset(fixed(e.version,1)&&fixed(e.grouping,'balanced')&&fixed(wall.style,'brick')&&
-  fixed(walk.mainWidth,3)&&fixed(walk.branchWidth,3)&&fixed(walk.surface,'plain')&&Array.isArray(e.gates)&&e.gates.length>=1&&e.gates.length<=4)
+ const thickness=integer(wall.thickness,1,3,'围墙厚度',1)
+ const mainWidth=integer(walk.mainWidth,3,7,'主路宽度',defaults?.walk.mainWidth??3)
+ const branchWidth=integer(walk.branchWidth,2,Math.min(mainWidth,5),'支路宽度',Math.min(mainWidth,defaults?.walk.branchWidth??3))
+ const surface=walk.surface===undefined?defaults?.walk.surface??'plain':walk.surface
+ if(wall.style!==undefined&&wall.style!=='brick'&&wall.style!=='rail'&&wall.style!=='hedge')throw Error('围墙样式无效')
+ if(mainWidth%2!==1||surface!=='plain'&&surface!=='brick'&&surface!=='stone')throw Error('主路须为 3、5、7 格，铺装须为 plain、brick 或 stone')
+ preset(fixed(e.version,1)&&fixed(e.grouping,'balanced')&&Array.isArray(e.gates)&&e.gates.length>=1&&e.gates.length<=4)
  const gates=e.gates.map((item,i):EstateGate=>{
   const g=fields(item,'key side offset width required targetRoadIds')
   const side=g.side===undefined?'south':g.side
   if(side!=='south'&&side!=='north'&&side!=='east'&&side!=='west')throw Error('院门方向无效')
   const length=1+(side==='north'||side==='south'?boundary.maxX-minX:boundary.maxZ-minZ)
   const width=integer(g.width,3,15,'院门净宽',7),end=Math.floor(width/2)+thickness+1
-  if(!(width%2)||length<2*end+1)throw Error('院门净宽须为奇数，两侧要保留门柱和转角')
+  if(!(width%2)||length<2*end+1||width<mainWidth)throw Error('院门净宽须为奇数且不小于主路宽度，两侧要保留门柱和转角')
   const offset=integer(g.offset,end,length-1-end,'院门位置（须避开转角和门柱）',Math.floor(length/2))
   preset((g.required===undefined||typeof g.required==='boolean')&&Array.isArray(g.targetRoadIds)&&g.targetRoadIds.length===1)
   return {key:key(g.key===undefined?side+(i?'-'+(i+1):'-main'):g.key),side,offset,width,required:g.required!==false,targetRoadIds:[key(g.targetRoadIds[0])]}
@@ -49,16 +85,20 @@ export function estateSpec(raw:unknown,area:Bounds):EstateSpec{
   if(Math.abs(g.offset-h.offset)<(g.width+h.width)/2+2)throw Error('院门位置 '+g.offset+' 与 '+h.offset+' 的门洞或门柱重叠')
   if(g.key===h.key)throw Error('院门编号重复')
  }
- const layout=e.layout===undefined?'rows':e.layout
+ const layout=e.layout===undefined?defaults?.layout??'rows':e.layout
  if(layout!=='rows'&&layout!=='staggered')throw Error('小区仅支持行列或错列布局')
  return {
   version:1,key:key(e.key===undefined?'estate-'+minX+'-'+minZ:e.key),boundary,layout,
-  crowding:integer(e.crowding,0,100,'拥挤度',45),
+  ...(era?{era}:{}),...(facades?{facades}:{}),
+  ...(e.generator===undefined?{}:{generator:provenance(e.generator)}),
+  crowding:integer(e.crowding,0,100,'拥挤度',defaults?.crowding??45),
   ...(e.minGap===undefined?{}:{minGap:integer(e.minGap,1,32,'最小楼间净距')}),
   building:{width:integer(h.width,11,31,'面宽',17),depth:integer(h.depth,11,31,'进深',17),
    floors:integer(h.floors,1,48,'层数',6),plinthHeight:integer(h.plinthHeight,0,4,'台基高度',2)},
-  wall:{height:integer(wall.height,2,12,'墙高',3),postEvery:integer(wall.postEvery,3,12,'墙柱间隔',6),thickness},gates,
-  greenReservePercent:integer(e.greenReservePercent,0,100,'绿地预留比例',15)
+  wall:{height:integer(wall.height,2,12,'墙高',3),postEvery:integer(wall.postEvery,3,12,'墙柱间隔',6),thickness,
+   ...(wall.style?{style:wall.style}:{})},gates,
+  ...(era||e.walk!==undefined?{walk:{mainWidth,branchWidth,surface}}:{}),
+  greenReservePercent:integer(e.greenReservePercent,0,100,'绿地预留比例',defaults?.greenReservePercent??15)
  }
 }
 
@@ -87,4 +127,24 @@ export function moveGate(spec:EstateSpec,raw:unknown){
  if(!gate)throw Error('找不到要调整的院门')
  const offset=integer(edit.gateOffset,0,1023,'院门位置')
  return {...spec,gates:spec.gates.map(g=>g===gate?{...g,offset}:g)}
+}
+
+export function estateRevision(spec:EstateSpec,raw:unknown,area:Bounds,homes=32):EstateSpec{
+ const edit=fields(raw,'gateOffset gateKey era home facade walk wall')
+ if(edit.gateOffset!==undefined||edit.gateKey!==undefined)return estateSpec(moveGate(spec,raw),area,homes)
+ if(edit.era!==undefined){
+  fields(raw,'era')
+  const era=eraKey(edit.era)
+  return estateSpec({...spec,...eraDefaults[era],era},area,homes)
+ }
+ if(edit.home!==undefined||edit.facade!==undefined){
+  fields(raw,'home facade')
+  const home=integer(edit.home,1,homes,'立面楼号'),facade=facadeKey(edit.facade)
+  const facades=[...(spec.facades??[]).filter(f=>f.home!==home),{home,facade}].sort((a,b)=>a.home-b.home)
+  return estateSpec({...spec,facades},area,homes)
+ }
+ const wall=edit.wall===undefined?undefined:fields(edit.wall,'style')
+ const walk=edit.walk===undefined?undefined:fields(edit.walk,'surface')
+ if(!wall&&!walk||wall&&wall.style===undefined||walk&&walk.surface===undefined)throw Error('请明确围墙样式或步道铺装')
+ return estateSpec({...spec,wall:{...spec.wall,...wall},...(walk?{walk:{...spec.walk,...walk}}:{})},area,homes)
 }

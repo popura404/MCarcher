@@ -6,10 +6,12 @@ import {districtCandidate} from '../district-candidate'
 import {bounds,uid,type Item,type Project} from '../model'
 import {MAX_OPS,MAX_POINTS} from '../planner'
 import {MAX_CELLS} from '../structure'
-import {districtSpec} from './spec'
+import {box,districtSpec} from './spec'
 import {baseItems,findPlan,objectDigest,proposedItems,saveRecord} from '../city/revisit'
 import {reviewedItems} from '../city/batches'
 import {estateId,findEstate} from '../estate/spec'
+import {validateEstates} from '../estate/records'
+import {validateStreets} from '../streets/spec'
 import {sourceStamp} from './snapshot'
 import type {DistrictCandidate,DistrictSpec,PlanBatch,PlanIssue,PlanOptions} from './types'
 
@@ -126,7 +128,7 @@ export async function stageBatches(ctx:SamplingContext,spec:DistrictSpec,raw:Ite
 // Both hosts check the session version and the source chunks. Also compare
 // the reviewed values after transferring a structured clone from the worker.
 export function reviewKey(project:Project,c:DistrictCandidate,stamp=sourceStamp(project)){
- if(c.estate||c.street||c.landscape){
+ if(c.fill||c.estate||c.street||c.landscape){
   const {items,reviewKey,...review}=c
   return sourceStamp({...project,objects:items,patches:[],catalog:undefined,cityPlans:undefined,estates:undefined},[stamp,review])
  }
@@ -156,6 +158,18 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
  if(!reviewedItems(checked)||
     candidate.batches.some(b=>!b.ids.length||b.ids.length>MAX_OPS||b.estimated>MAX_CELLS||b.writes>MAX_TRIAL_WRITES))
   throw Error('街区批次与复核结果不一致，请重新规划')
+ if(candidate.fill){
+  const {estates,landscapes,street}=candidate.fill
+  const next={...project,objects:[...project.objects,...candidate.items]}
+  if(estates.length){
+   next.estates=[...project.estates??[],...estates]
+   validateEstates(next.estates)
+  }
+  if(landscapes.length)next.landscapes=[...project.landscapes??[],...landscapes]
+  if(street)next.streets=[...project.streets??[],street]
+  if(next.landscapes||next.streets)validateStreets(next,box)
+  return next
+ }
  if(candidate.street||candidate.landscape){
   const byId=new Map(project.objects.map(o=>[o.id,o]))
   const items=candidate.items.map(o=>{

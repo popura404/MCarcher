@@ -1,9 +1,9 @@
-import {generate,type Emit} from '../../engine/index.ts'
+import {buildingRegions,generate,type Emit} from '../../engine/index.ts'
 import {roadBudget,type SamplingContext} from '../agent-sample'
 import {baseItems,objectDigest,proposedItems} from '../city/revisit'
 import {checkRange} from '../design-limits'
 import {districtCandidate} from '../district-candidate'
-import type {Item,Project} from '../model'
+import {bounds,hit,touches,type Item,type Project} from '../model'
 import {inspectConstruction,verifyBuildingCounts} from '../urban/construction'
 import {watchSite} from '../urban/evidence'
 import {compareDistricts} from '../urban/revision'
@@ -16,11 +16,19 @@ import {clearGate} from '../streets/gates'
 import {streetRecord} from '../streets/spec'
 import {estateLayout} from './layout'
 import {findEstate} from './spec'
-import type {EstateDistrict,EstateLayout,EstateRecord} from './types'
+import type {EstateDistrict,EstateEdit,EstateLayout,EstateRecord} from './types'
 
 function contentDigest(o:Item){
  const {locked,hidden,...data}=o
  return objectDigest(data)
+}
+
+// Returning to the initial era in a chain of previews can still reset a
+// custom footprint. Only material, facade and gate changes are local.
+function geometry({estate:e}:EstateDistrict){
+ const {width,depth,floors,plinthHeight}=e.building
+ return JSON.stringify([e.era,e.layout,e.crowding,e.minGap,width,depth,floors,plinthHeight,e.wall.height,e.wall.thickness,
+  e.wall.postEvery,e.walk?.mainWidth??3,e.walk?.branchWidth??3,e.greenReservePercent])
 }
 
 // Existing streets remain read-only, including any clearances and foundations.
@@ -56,35 +64,82 @@ function siteCheck(ctx:SamplingContext,spec:EstateDistrict,layout:EstateLayout,s
  generate(roads,check,area)
 }
 
-// A gate edit must not move a home or silently discard custom floors.
-// Structural edits to the wall or paving need explicit repair before reuse.
-function retainedItems(project:Project,layout:EstateLayout,r:EstateRecord,move:boolean){
+// Compare the two generated layouts before considering live overrides.
+// Unchanged slots keep the original object, including hand-edited interiors.
+function retainedItems(project:Project,before:EstateLayout,layout:EstateLayout,r:EstateRecord,restyle:boolean,requested:Set<string>){
  const keep=new Map<string,Item>(),byId=new Map(project.objects.map(o=>[o.id,o]))
- const side=r.spec.estate.gates[0].side
  for(const [i,local] of layout.items.entries()){
-  const id=r.ids[local.id],old=byId.get(id)
+  const id=r.ids[local.id],old=byId.get(id),original=before.items[i]
   if(!old||old.hidden||old.manual)throw Error('小区原对象缺失、已隐藏或已拆分，请核对 '+id)
-  if(old.kind==='building'&&local.kind==='building'){
-   if(old.style!=='residential'||old.assembly||old.x!==local.x||old.z!==local.z||old.y!==local.y||
-     old.rotation!==local.rotation||old.width!==local.width||old.depth!==local.depth||old.doorOffset!==local.doorOffset||
-     JSON.stringify(old.entranceDesign)!==JSON.stringify(local.entranceDesign))
+  const expected=objectDigest({...original,id})
+  let changed=objectDigest({...local,id})!==expected
+  if(old.kind==='building'&&local.kind==='building'&&original.kind==='building'){
+   if(old.style!=='residential'||old.assembly||old.x!==original.x||old.z!==original.z||old.y!==original.y||
+     old.rotation!==original.rotation||old.width!==original.width||old.depth!==original.depth||old.doorOffset!==original.doorOffset||
+     JSON.stringify(old.entranceDesign)!==JSON.stringify(original.entranceDesign))
     throw Error('住宅或门廊位置已变，未移动楼栋 '+id)
-   checkRange(old,project,r.spec.area)
-  }else{
-   if(old.kind!=='prefab'||contentDigest(old)!==r.digests[i])throw Error('院墙或步道存在手工修改，请先核对 '+id)
-   if(move&&(local.id==='wall-'+side||local.id==='path-gate')){
-    if(old.locked||r.spec.keepIds.includes(id))throw Error('需调整的院墙或步道已锁定 '+id)
-    checkRange(old,project,r.spec.area)
-    continue
+   // An explicit reset can match the saved design yet differ from the live facade.
+   if(!restyle&&requested.has(id)&&old.facade!==local.facade)changed=true
+   if(changed){
+    if(restyle){
+     if(contentDigest(old)!==expected)throw Error('住宅已有手工调整，切换年代会覆盖原楼或室内定制 '+id)
+    }else{
+     layout.items[i]={...old,id:local.id,facade:local.facade}
+    }
    }
-   if(objectDigest({...local,id})!==r.digests[i])throw Error('院墙、步道或接驳位置已变化，请恢复后重勘')
+  }else{
+   if(old.kind!=='prefab'||old.binding||contentDigest(old)!==r.digests[i])throw Error('院墙或步道存在手工修改，请先核对 '+id)
+   if(expected!==r.digests[i])throw Error('院墙、步道或接驳位置已变化，请恢复后重勘')
   }
-  keep.set(local.id,old)
+  checkRange(old,project,r.spec.area)
+  if(!changed)keep.set(local.id,old)
+  else if(old.locked||r.spec.keepIds.includes(id))throw Error('需调整的住宅、院墙或步道已锁定 '+id)
  }
  return keep
 }
 
-export async function computeEstate(source:SamplingContext,spec:EstateDistrict,options:PlanOptions,previous?:DistrictCandidate){
+// A change of era may relocate homes as well as the spine. Gate-only
+// replanting cannot silently authorise clearing the rest of a planted yard.
+function checkPlantings(project:Project,layout:EstateLayout,planted:Set<string>,spec:EstateDistrict){
+ const volumes=layout.items.flatMap(o=>o.kind==='building'?buildingRegions(o,true):[])
+  .map(b=>({...b,maxY:b.maxY+2}))
+ const fixed=new Set<number>(),{area,estate,counts}=spec,y=project.ground
+ const index=(x:number,z:number)=>(z-area.minZ)*1024+x-area.minX
+ for(const o of layout.items.slice(counts.residential))if(o.kind==='prefab'){
+  generate([o],(x,_,z)=>{fixed.add(index(x,z))})
+ }
+ let blocks=0
+ for(const o of project.objects){
+  if(!planted.has(o.id)||o.kind!=='prefab')continue
+  const box=bounds(o)
+  if(!touches(area,box))continue
+  const nearby=volumes.filter(b=>touches(b,box))
+  if((blocks+=o.template.blocks.length)>4000000)throw Error('院内绿化过多，无法确认新楼位净空')
+  generate([o],(x,h,z)=>{
+   if(h<=y+Math.max(3,estate.wall.height)&&fixed.has(index(x,z))||
+     nearby.some(b=>hit(b,x,z)&&h>=b.minY&&h<=b.maxY))
+    throw Error('新楼位、围墙或园路与已有绿化冲突，请先调整绿化 '+o.id)
+  },area)
+ }
+}
+
+// Plant batches describe edits against the saved street. Compare previews by
+// restoring the original items wherever only the other preview touched them.
+function previewDiff(project:Project,previous:DistrictCandidate,current:DistrictCandidate,affected:string[]){
+ const touched=new Set([previous,current].flatMap(c=>{
+  const p=c.estate?.plants
+  return p?[...p.changed,...p.removed]:[]
+ }))
+ if(!touched.size)return compareDistricts(previous,current,affected)
+ const originals=project.objects.filter(o=>touched.has(o.id))
+ const overlay=(c:DistrictCandidate)=>{
+  const handled=new Set([...c.items.map(o=>o.id),...c.estate?.plants?.removed??[]])
+  return {...c,items:[...c.items,...originals.filter(o=>!handled.has(o.id))]}
+ }
+ return compareDistricts(overlay(previous),overlay(current),affected)
+}
+
+export async function computeEstate(source:SamplingContext,spec:EstateDistrict,options:PlanOptions,previous?:DistrictCandidate,edit?:EstateEdit){
  const {project,world}=source,{ground}=project,{signal,onProgress}=options
  const {check}=watchSite(source,signal)
  check()
@@ -115,9 +170,10 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  try{
   onProgress?.('核对院界、楼位与公共道路',0,1)
   layout=estateLayout(spec,ground,road)
-  const move=!!original&&spec.estate.gates.some((g,i)=>original.spec.estate.gates[i].offset!==g.offset)
+  const restyle=!!original&&geometry(spec)!==geometry(original.spec)
+  let before=layout
   if(original){
-   const before=move?estateLayout(original.spec,ground,road):layout
+   if(JSON.stringify(original.spec.estate)!==JSON.stringify(spec.estate))before=estateLayout(original.spec,ground,road)
    if(original.groundY!==ground||before.targets.some(({x,y,z},i)=>{
     const t=original.targets[i]
     return x!==t.x||y!==t.y||z!==t.z
@@ -125,7 +181,12 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
     throw Error('原小区地面或人行道接驳位置不一致，请先核对工程')
   }
   siteCheck(ctx,spec,layout,survey)
-  keep=original?retainedItems(project,layout,original,move):new Map()
+  // Carry an explicit reset through later gate or paving edits without
+  // replaying every saved facade override on a fresh inspection.
+  const requested=new Set(previous?.batches.flatMap(b=>b.ids))
+  if(original&&edit&&'home' in edit)requested.add(original.ids['home-'+edit.home])
+  keep=original?retainedItems(project,before,layout,original,restyle,requested):new Map()
+  if(restyle&&planted.size)checkPlantings(project,layout,planted,spec)
   onProgress?.('核对院界、楼位与公共道路',1,1)
  }catch(e){
   c.issues.push({level:'error',code:'ESTATE_SITE',message:e instanceof Error?e.message:'小区排布失败'})
@@ -168,11 +229,11 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  if(!c.network.connected&&!issues.length)c.issues.push({level:'error',code:'ESTATE_ACCESS',message:'仍有入口未完成复核'})
  c.ready=c.network.connected&&!c.issues.some(i=>i.level==='error')
  if(previous){
-  const before=street?{...previous,items:previous.items.filter(o=>!planted.has(o.id))}:previous
-  c.diff=compareDistricts(before,{...c,items:c.items.filter(o=>!planted.has(o.id))},groups.flat())
-  if(c.diff.added.length||c.diff.removed.length||c.diff.changed.some(id=>id!==ids['wall-'+gate.side]&&id!==ids['path-gate']))
+  c.diff=previewDiff(project,previous,c,groups.flat())
+  const moved=previous.spec.estate?.gates.some((g,i)=>g.offset!==spec.estate.gates[i].offset)
+  if(moved&&([...c.diff.added,...c.diff.removed].some(id=>!planted.has(id))||
+    c.diff.changed.some(id=>!planted.has(id)&&id!==ids['wall-'+gate.side]&&id!==ids['path-gate'])))
    throw Error('移门会改变其他楼位或主路，请选择另一处门位')
-  if(plants){c.diff.changed.push(...plants.changed);c.diff.removed.push(...plants.removed)}
  }
  onProgress?.('逐门复核到公共人行道的路线',1,1)
  return finish()

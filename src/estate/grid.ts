@@ -18,11 +18,11 @@ type Grid={
  shift:number;cut:number;widen:number;score:number
 }
 
-/** Reserve the entire stair run and the three-wide landing path between
- * rows. Only the gap containing the trunk needs room for a three-wide
- * lane through *both* phases of a staggered layout. */
+/** Reserve the stair run and branch between rows. Only the central gap
+ * needs room for the main walk through both phases of a staggered grid. */
 export function estateGrids({estate,counts:{residential:n},seed}:EstateDistrict,approach:number){
  const {width:w,depth:d}=estate.building,{span,reach,thickness}=estateAxes(estate)
+ const main=estate.walk?.mainWidth??3,branch=estate.walk?.branchWidth??3
  const min=estate.minGap??1,wanted=Math.max(min,preferredGap(estate.crowding))
  const right=variation(seed,'estate-1/'+estate.key+'/spine')>=.5
  const options:Grid[]=[]
@@ -33,12 +33,12 @@ export function estateGrids({estate,counts:{residential:n},seed}:EstateDistrict,
   const stagger=estate.layout==='staggered'&&n>1
   if(stagger&&rows===1)continue
   const cut=columns===1?0:right?Math.ceil(columns/2):Math.floor(columns/2)
-  const margin=thickness+1,left=margin+(rows>1&&columns===1?2:0)
+  const margin=thickness+1,left=margin+(rows>1&&columns===1?main-1:0)
   for(let gap=wanted;gap>=min;gap--){
-   const rowGap=Math.max(gap,approach+3)
-   const depth=margin+rows*d+(rows-1)*rowGap+approach+3+thickness
+   const rowGap=Math.max(gap,approach+branch)
+   const depth=margin+rows*d+(rows-1)*rowGap+approach+branch+thickness
    for(let shift=stagger?Math.floor(w/3):0;shift>=Number(stagger);shift--){
-    const widen=columns>1&&rows>1?Math.max(0,3+shift-gap):0
+    const widen=columns>1&&rows>1?Math.max(0,main+shift-gap):0
     const width=left+columns*w+(columns-1)*gap+widen+shift+margin
     const du=Math.max(0,width-span),dv=Math.max(0,depth-reach)
     if(du+dv>0){
@@ -68,7 +68,8 @@ export function estateSites(grid:Grid,spec:EstateDistrict,doorU:number,approach:
  const {rows,columns,u0,v0,gap,rowGap,shift,cut,widen}=grid
  const {estate,counts:{residential:n}}=spec
  const {width:w,depth:d}=estate.building
- const spine=columns===1?u0-2:u0+cut*(w+gap)-gap+Math.floor((gap+widen+shift-1)/2)
+ const half=Math.floor((estate.walk?.mainWidth??3)/2),branch=estate.walk?.branchWidth??3
+ const spine=columns===1?u0-half-1:u0+cut*(w+gap)-gap+Math.floor((gap+widen+shift-1)/2)
  const sites:{u:number,v:number}[]=[],core:Strip[]=[],exit:Strip[]=[]
  let next=0
  for(let i=0;i<rows;i++){
@@ -82,14 +83,14 @@ export function estateSites(grid:Grid,spec:EstateDistrict,doorU:number,approach:
    lo=Math.min(lo,u+doorU)
    hi=Math.max(hi,u+doorU)
   }
-  if(i&&next<landing)core.push([spine-1,next,spine+1,landing-1])
-  core.push([lo-1,landing,hi+1,landing+2])
-  next=landing+3
+  if(i&&next<landing)core.push([spine-half,next,spine+half,landing-1])
+  next=landing+branch
+  core.push([lo-half,landing,hi+half,next-1])
   if(i===rows-1){
    const offsets=estate.gates.map(g=>g.offset),left=Math.min(...offsets),right=Math.max(...offsets)
-   if(left<lo)exit.push([left-1,landing,lo-2,landing+2])
-   if(right>hi)exit.push([hi+2,landing,right+1,landing+2])
-   offsets.forEach((u,j)=>exit.push([u-1,next,u+1,stops[j]-1]))
+   if(left<lo)exit.push([left-half,landing,lo-half-1,next-1])
+   if(right>hi)exit.push([hi+half+1,landing,right+half,next-1])
+   offsets.forEach((u,j)=>exit.push([u-half,next,u+half,stops[j]-1]))
   }
  }
  return {sites,core,exit}

@@ -1,6 +1,7 @@
 import {$,escapeHtml as esc,invoke,errorText} from './api'
 import {adapterWarnings,installAdapters,type Adapter} from '../world/adapters.cjs'
 import {setPacks,type Pack,type Manifest} from '../world/packs.cjs'
+import {eraNames} from './estate/spec'
 import {blockIndex} from './registry'
 import {check,dialog,fail,icon,input,modal,select,field,pair} from './ui'
 import {parseSkill,blankSkill,referencedSkills,categories,categoryLabel,modLabel,modTitle,tagSkill,type SkillDoc} from './skills'
@@ -13,7 +14,7 @@ import type {City} from './districts/projects'
 
 type Shelf=Pack & {docs:SkillDoc[]}
 type Snapshot={packs:Pack[],adapters:Adapter[],warnings:string[]}
-type ImportResult={source:string,text:string}|{token:string,manifest:Manifest,names:string[]}
+type ImportResult={source:string,text:string}|{token:string,manifest:Manifest,names:string[],digest?:string}
 const origins={builtin:'随附',external:'外部目录',local:'本机安装',legacy:'旧版规则'}
 const builtIn=presets[0]
 let groups:Shelf[]=[],personal:SkillDoc[]=[],docs:SkillDoc[]=[],loading:Promise<void>|undefined
@@ -150,6 +151,16 @@ function materialSummary(doc:SkillDoc,project:Project){
   '</section>'
 }
 
+function generatorInfo(m:Manifest,digest?:string){
+ if(!m.generators)return ''
+ return '<section class="skInspect"><h4>住宅小区生成器 · '+m.generators.length+'</h4>'+
+  m.generators.map(({id,defaults:d})=>'<details><summary>'+esc(id)+(d.era?' · '+eraNames[d.era]:'')+
+   (d.counts?.residential?' · '+d.counts.residential+' 栋':'')+'</summary><pre class="packText">'+
+   esc(JSON.stringify(d,null,2))+'</pre></details>').join('')+
+  '<p>在「规划街区 → 普通住宅小区 → 建筑包」选用，确认前可修改参数。</p>'+
+  (digest?'<small title="'+esc(digest)+'">SHA-256　'+esc(digest.slice(0,16))+'…</small>':'')+'</section>'
+}
+
 function packHeader(group:Shelf,project:Project){
  const m=group.manifest,ns=m.namespace
  const registered=ns?(project.catalog?.blocks??[]).filter(b=>b.id.startsWith(ns+':')).length:0
@@ -159,7 +170,8 @@ function packHeader(group:Shelf,project:Project){
  return '<section class="packHeader"><div><strong>'+esc(m.title)+'</strong>'+
   '<small>'+[origins[group.origin],m.id,m.version,ns!==m.id?ns:''].filter(Boolean).map(esc).join(' · ')+status+'</small></div>'+
   '<div class="row">'+(group.origin==='local'?button('uninstall','卸载','','danger'):'')+
-  button('togglePack',group.enabled?'停用扩展包':'启用扩展包','',group.enabled?'bordered':'primary')+'</div></section>'+
+  (group.conflict?'编号冲突':button('togglePack',group.enabled?'停用扩展包':'启用扩展包','',group.enabled?'bordered':'primary'))+'</div></section>'+
+  (group.enabled?generatorInfo(m,group.digest):'')+
   (group.enabled&&m.riverPresets?'<section class="skInspect"><h4>河道预设 · '+m.riverPresets.length+'</h4><p>'+
    m.riverPresets.map(e=>esc(e.name)).join('、')+'</p><small>在「河流与水系」的预设库中应用到当前河段。</small></section>':'')
 }
@@ -195,7 +207,7 @@ export async function showSkills(actions:Actions){
   const main='<div id="skillArticle" class="scroll">'+
    (warnings.length?'<details class="warn"><summary>扩展包提示 · '+warnings.length+'</summary>'+warnings.map(w=>'<p>'+esc(w)+'</p>').join('')+'</details>':'')+
    (selected?packHeader(selected,actions.project):'')+
-   (doc?entry(doc,actions.project):selected?.enabled&&selected.manifest.riverPresets?'':'<p class="skDescription">'+(selected?.enabled?'这个扩展包只提供材料规则。请在素材面板导入模组资源或 Forge 目录。':
+   (doc?entry(doc,actions.project):selected?.enabled&&(selected.manifest.riverPresets||selected.manifest.generators)?'':'<p class="skDescription">'+(selected?.enabled?'这个扩展包只提供材料规则。请在素材面板导入模组资源或 Forge 目录。':
     selected?'扩展包已停用。已保存的工程和方块状态保持不变。':'请导入扩展包，或选择一个扩展包查看详情。')+'</p>')+'</div>'
   const tools='<div class="skCount"><strong id="skillCount"></strong>'+button('clear','清除全部分享与引用')+'</div>'
   const cats=Object.fromEntries([...new Set(docs.map(d=>d.category))].map(k=>[labelFilter(k),categoryLabel(k)]))
@@ -215,7 +227,8 @@ export async function showSkills(actions:Actions){
     const title=group?.manifest.title??'我的设计文档',id=group?.manifest.id
     if(filter==='preset'&&group?.origin!=='builtin'||filter==='imported'&&group?.origin==='builtin'||
        filter==='disabled'&&group?.enabled!==false)return ''
-    const hit=[title,id,group?.manifest.namespace,...(group?.manifest.riverPresets??[]).map(e=>e.name)].join(' ').toLowerCase().includes(query.toLowerCase().trim())
+    const hit=[title,id,group?.manifest.namespace,...(group?.manifest.riverPresets??[]).map(e=>e.name),
+     ...(group?.manifest.generators??[]).map(g=>g.id+(g.defaults.era?' '+eraNames[g.defaults.era]:''))].join(' ').toLowerCase().includes(query.toLowerCase().trim())
     const rows=docs.filter(d=>matchesSkill(d,hit?'':query,category,mod)&&
      (filter==='ai'?enabled.has(d.name):filter==='shared'?isShared(d):filter==='off'?!enabled.has(d.name)&&!isShared(d):true))
     if(!rows.length&&(!group||!hit||category||mod||['shared','ai','off'].includes(filter)))return ''
@@ -269,6 +282,7 @@ export async function showSkills(actions:Actions){
    if('token' in file){
     const {manifest:m,token,names}=file
     dialog('安装扩展包','<h3>'+esc(m.title)+'</h3><p>'+esc(m.id)+(m.version?' · '+esc(m.version):'')+'</p>'+
+     generatorInfo(m,file.digest)+
      (m.namespace?'<p>材料规则　'+esc(m.namespace)+'</p>':'')+
      (m.riverPresets?'<p>河道预设　'+m.riverPresets.map(e=>esc(e.name)).join('、')+'</p>':'')+
      (names.length?'<p>设计文档　'+names.map(esc).join('、')+'</p>':'')+

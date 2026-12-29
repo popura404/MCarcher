@@ -1,0 +1,181 @@
+import {generate,type Emit} from '../../engine/index.ts'
+import {isAir} from '../../engine/states.ts'
+import {roadBudget} from '../agent-sample'
+import {districtRoadAccess} from '../district-sample'
+import {bounds,hit,touches,type Bounds,type Project,type Road} from '../model'
+import {materialResolver} from '../terrain/properties'
+import {supportLayers} from '../urban/roads-site'
+import type {DistrictSpec,Survey} from '../urban/types'
+import type {FillParcel} from './types'
+
+type Face='north'|'south'|'east'|'west'
+export interface Plot {
+ bounds:Bounds
+ front:Face
+ width:number
+ depth:number
+ // Across the street from left to right on the map, then away from the
+ // target sidewalk. Row 0 belongs to the public road, never to a plot.
+ at(u:number,v:number):{x:number,z:number}
+ open(offset:number):boolean
+}
+
+export function plots(p:Project,s:DistrictSpec,survey:Survey,road:Road,signal?:AbortSignal){
+ const {area:a}=s,y=p.ground
+ const clip={minX:a.minX-2,maxX:a.maxX+2,minZ:a.minZ-2,maxZ:a.maxZ+2,minY:-64,maxY:319}
+ const w=clip.maxX-clip.minX+1,n=w*(clip.maxZ-clip.minZ+1)
+ const index=(x:number,z:number)=>(z-clip.minZ)*w+x-clip.minX
+ const taken=new Uint8Array(n),street=new Uint8Array(n),blocked=new Uint8Array(n)
+ let work=0
+ function charge(cost:number){
+  if((work>>13)!==((work+cost)>>13))signal?.throwIfAborted()
+  if((work+=cost)>12_000_000)throw Error('自动填充障碍或道路过多，请缩小范围')
+ }
+ function reserve(b:Bounds){
+  if(!touches(clip,b))return
+  const x=Math.max(clip.minX,b.minX),X=Math.min(clip.maxX,b.maxX)
+  for(let z=Math.max(clip.minZ,b.minZ);z<=Math.min(clip.maxZ,b.maxZ);z++){
+   charge(X-x+1)
+   blocked.fill(1,index(x,z),index(X,z)+1)
+  }
+ }
+ for(let z=a.minZ;z<=a.maxZ;z++){
+  signal?.throwIfAborted()
+  for(let x=a.minX;x<=a.maxX;x++){
+   const c=survey.at(x,z)
+   if(c.blocked||c.y!==y||c.water||c.buffer||c.supportY===undefined||c.supportY>y-supportLayers)
+    blocked[index(x,z)]=1
+  }
+ }
+ p.zones.forEach(reserve)
+ s.noBuild.forEach(reserve)
+ for(const r of p.estates??[]){
+  reserve({...clip,...r.spec.estate.boundary})
+  r.spec.noBuild.forEach(reserve)
+ }
+ for(const r of p.cityPlans??[])r.spec.noBuild.forEach(reserve)
+ for(const r of p.landscapes??[])if(r.spec.kind==='park')reserve(r.area)
+ const roads:Road[]=[]
+ const budget=roadBudget(8_000_000)
+ for(const o of p.objects){
+  const b=bounds(o)
+  if(!touches(b,clip))continue
+  if(o.kind==='road'){
+   if(!o.hidden)roads.push(o)
+   else reserve(b)
+  }else if(o.kind!=='terrain'||o.hidden)reserve(b)
+ }
+ // Measure actual road ownership, intersections, lamps and clearance.
+ // No carriageway, cut, foundation or sidewalk is available for reuse.
+ const roadMap=new Map(roads.map(r=>[r.id,r])),resolve=materialResolver(p.catalog?.blocks)
+ const emit:Emit=(x,h,z,state)=>{
+  charge(1)
+  const i=index(x,z)
+  taken[i]=1
+  if(h===y&&!resolve(state).support||h>y&&h<=y+2&&!isAir(state))blocked[i]=1
+ }
+ emit.roadSurface=q=>{
+  if(q.roadId===road.id&&q.y===y)street[index(q.x,q.z)]=districtRoadAccess(q,roadMap)==='target'?2:1
+ }
+ budget(roads,clip)
+ generate(roads,emit,clip)
+ // A summed area table checks every cell of a rectangle, even when its
+ // corners straddle a small protected island. New plots are disjoint.
+ const sum=new Int32Array(n),left=new Uint8Array(n)
+ for(let z=a.minZ;z<=a.maxZ;z++)for(let x=a.minX;x<=a.maxX;x++){
+  const i=index(x,z)
+  left[i]=Number(!blocked[i]&&!taken[i])
+  sum[i]=1-left[i]+sum[i-1]+sum[i-w]-sum[i-w-1]
+ }
+ const enabled=(b:Bounds)=>{
+  const i=index(b.minX-1,b.minZ-1),j=index(b.maxX,b.maxZ)
+  return !(sum[j]+sum[i]-sum[index(b.minX-1,b.maxZ)]-sum[index(b.maxX,b.minZ-1)])
+ }
+ const runs:{front:Face,start:number,end:number,at:Plot['at'],open:(u:number)=>boolean}[]=[]
+ const faces:[Face,boolean,number][]=[['south',true,-1],['north',true,1],['east',false,-1],['west',false,1]]
+ for(const [front,across,sign] of faces){
+  const lo=across?a.minX:a.minZ,hi=across?a.maxX:a.maxZ
+  for(let v=(across?a.minZ:a.minX)-1;v<=(across?a.maxZ:a.maxX)+1;v++){
+   const at=(u:number,d:number)=>across?{x:u,z:v+d*sign}:{x:v+d*sign,z:u}
+   const open=(u:number)=>!blocked[across?index(u,v):index(v,u)]
+   let start=lo
+   for(let u=lo;u<=hi+1;u++){
+    const i=across?index(u,v):index(v,u),step=across?w*sign:sign
+    if(u<=hi&&street[i]===2&&street[i-step]&&!taken[i+step])continue
+    if(u-start>=10)runs.push({front,start,end:u-1,at,open})
+    start=u+1
+   }
+  }
+ }
+ const occupied:Bounds[]=[],load=new Map<Face,number>()
+ function choose(width:number,depth:number,commercial=false){
+  let best:Plot|undefined,score=Infinity
+  for(const r of runs){
+   signal?.throwIfAborted()
+   for(let u=r.start;u+width<=r.end+1;u++){
+    charge(1)
+    const mid=u+Math.floor(width/2)
+    if(!r.open(mid)||!r.open(mid-1)||!r.open(mid+1))continue
+    const A=r.at(u,1),B=r.at(u+width-1,depth)
+    if(!hit(a,A.x,A.z)||!hit(a,B.x,B.z))continue
+    const b={...a,minX:Math.min(A.x,B.x),maxX:Math.max(A.x,B.x),minZ:Math.min(A.z,B.z),maxZ:Math.max(A.z,B.z)}
+    if(!enabled(b)||occupied.some(o=>touches(o,b)))continue
+    // Cluster storefronts on long blocks. On short runs start at an
+    // endpoint to avoid splitting the last potential courtyard in half.
+    const target=(r.start+r.end)/2-(load.has(r.front)?0:width/2+1)
+    const fit=commercial&&r.end-r.start>=150?Math.abs(mid-target):Math.min(u-r.start,r.end-u-width+1)
+    const cost=(load.get(r.front)??0)*2048+fit
+    if(cost>=score)continue
+    score=cost
+    best={bounds:b,front:r.front,width,depth,at:(i,j)=>r.at(u+i,j),
+     open:k=>r.open(u+k-1)&&r.open(u+k)&&r.open(u+k+1)}
+   }
+  }
+  return best
+ }
+ function claim(q:Plot){
+  const b=q.bounds
+  load.set(q.front,(load.get(q.front)??0)+q.width)
+  occupied.push({...b,minX:b.minX-1,maxX:b.maxX+1,minZ:b.minZ-1,maxZ:b.maxZ+1})
+  for(let z=b.minZ;z<=b.maxZ;z++)left.fill(0,index(b.minX,z),index(b.maxX,z)+1)
+ }
+ // Report only unoccupied rectangles. A bounding box around an L-shaped
+ // remnant could incorrectly include a home or protected parcel.
+ function remnants(){
+  const list:FillParcel[]=[]
+  let total=0,previous=new Map<number,Bounds>()
+  for(let z=a.minZ;z<=a.maxZ;z++){
+   const row=new Map<number,Bounds>()
+   for(let x=a.minX;x<=a.maxX;x++){
+    if(!left[index(x,z)])continue
+    const minX=x
+    while(x<a.maxX&&left[index(x+1,z)])x++
+    const b=previous.get(minX)
+    if(b&&b.maxX===x){b.maxZ=z;row.set(minX,b);continue}
+    total++
+    const rect={...a,minX,maxX:x,minZ:z,maxZ:z}
+    if(list.length<48)list.push({kind:'vacant',bounds:rect,ids:[],reason:'未取得可用的临街地块或达到布置上限，保留原状'})
+    row.set(minX,rect)
+   }
+   previous=row
+  }
+  for(const p of list){
+   const b=p.bounds
+   let approach=false
+   for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const stride=dx?w:1,x=dx===1?b.maxX:b.minX,z=dz===1?b.maxZ:b.minZ
+    const width=dx?b.maxZ-b.minZ+1:b.maxX-b.minX+1
+    let clear=0
+    for(let j=0;j<width;j++){
+     const k=index(x+dx,z+dz)+j*stride
+     clear=street[k]===2&&!blocked[k]?clear+1:0
+     if(clear>=3){approach=true;break}
+    }
+   }
+   if(!approach)p.reason='此片没有连续三格宽的临街接入，保留原状'
+   else if(b.maxX-b.minX<11||b.maxZ-b.minZ<11)p.reason='临街碎地宽度或进深不足 12 格，保留原状'
+  }
+  return {total,list}
+ }
+ return {choose,claim,remnants}
+}

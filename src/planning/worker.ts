@@ -1,5 +1,6 @@
 import {roadBudget,type SamplingContext} from '../agent-sample'
 import {gradedCells} from '../../engine/index.ts'
+import {setPacks} from '../../world/packs.cjs'
 import {indexHistory,restorePreview} from '../baseline'
 import {previewNature,inspectNature,previewRasters} from '../terrain/plan'
 import {key} from '../model'
@@ -30,7 +31,8 @@ const read:SamplingContext['readChunks']=async(coords,detail)=>{
  }
  return data
 }
-async function plan({project,world,op}:Start){
+async function plan({project,world,op,packs}:Start){
+ setPacks(packs??[])
  const history=indexHistory(op.kind==='verify'?[]:project.patches)
  const hidden=new Set(project.objects.filter(o=>o.hidden).map(o=>o.id))
  const ctx:SamplingContext={

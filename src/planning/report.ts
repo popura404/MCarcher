@@ -4,7 +4,8 @@ import {icon} from '../ui'
 import {choiceNotes} from '../city/comparison'
 import {forecast} from './impact'
 import type {DistrictCandidate,DistrictRevision} from '../urban/types'
-import {lotLabel,uses} from './diagram'
+import {lotLabel,uses,fillNames} from './diagram'
+import {eraNames} from '../estate/spec'
 import type {planningMap} from './map'
 import {purposes} from './choices'
 
@@ -12,10 +13,11 @@ export const reportFields='<details id="planReport" hidden><summary><span id="pl
 const change=(a:number,b:number)=>a+' → '+b
 const num=(n:number)=>n.toLocaleString('zh-CN')
 const categories={affected:'受影响',changed:'修改',added:'新增',removed:'移除',retained:'保留'}
-const compared=(c:DistrictCandidate)=>{
+const compared=(c:DistrictCandidate,previous?:DistrictCandidate)=>{
  const d=c.diff!
  if(c.spec.street||c.spec.landscape)return (c.spec.landscape?'绿化':'街道')+' · 新增 '+d.added.length+'　修改 '+d.changed.length+'　移除 '+d.removed.length+'　保留 '+d.retained.length
- if(c.spec.estate)return '移门 · 修改 '+d.changed.length+' 项'+(d.removed.length?'　移除 '+d.removed.length+' 项':'')+'　保留 '+d.retained.length+' 项　可达 '+change(d.accessBefore,c.access.passed)
+ if(c.spec.estate)return (previous?.spec.estate?.gates.some((gate,i)=>gate.offset!==c.spec.estate!.gates[i]?.offset)?'移门':'小区')+
+  ' · 修改 '+d.changed.length+' 项'+(d.removed.length?'　移除 '+d.removed.length+' 项':'')+'　保留 '+d.retained.length+' 项　可达 '+change(d.accessBefore,c.access.passed)
  if(c.city&&!c.ready&&!c.items.length)return '试算未完成 · 受影响 '+d.affected.length+' 项 · 保留原方案'
  if(c.spec.revisit&&!d.accessBefore)return '原址复核 '+c.items.length+' 项　可达 '+c.access.passed+'　变化 '+(d.added.length+d.changed.length+d.removed.length)+' 项'
  const counts=purposes.filter(k=>c.placed[k]!==d.before[k]).map(k=>uses[k]+' '+change(d.before[k],c.placed[k]))
@@ -31,7 +33,7 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
   const owners=new Map([...original,...(previous?.items??[]),...c.items].map(o=>[o.id,o]))
   const count=batches.length+' 批 · '+c.items.length+' 项'
   const total=construction?.writes??batches.reduce((n,b)=>n+b.writes,0)
-  metrics.textContent=diff?compared(c):count+'　已试写 '+num(total)+' 次　可用 '+num(survey.available)+' 格'
+  metrics.textContent=diff?compared(c,previous):count+'　已试写 '+num(total)+' 次　可用 '+num(survey.available)+' 格'
   metrics.title=metrics.textContent;metrics.classList.toggle('warn',!!diff?.affected.length)
   const locate=(id:string)=>{
    const name=owners.get(id)?.name??id
@@ -47,11 +49,18 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
   }).join(''):''
   const m=c.estate?.metrics
   const g=c.street??c.landscape
-  const goals=g?'乔木 '+g.trees+' / '+g.target+' 棵 · 灌木 '+g.shrubs+' 株 · 设施 '+g.furniture+' 处'+
+  const f=c.fill?.estimate,e=c.spec.estate
+  const source=e?.generator?' · '+esc(e.generator.ref)+' · '+esc(e.generator.version)+' · '+esc(e.generator.digest.slice(0,12))+'…':''
+  const goals=f&&c.fill?f.buildings+' 栋 · 沿街 '+f.frontages+' 栋 · '+f.shops+' 间底商 · '+f.estates+' 院 · 覆盖 '+f.coverage.toFixed(2)+
+   '% · 新增步道 '+num(f.walkColumns)+' 格 · 修改 '+num(f.changedColumns)+' 列 · '+f.parks+' 座公园 · '+f.parking+' 处停车 · '+f.activity+' 处活动场'+
+   (c.fill.street?' · 院内绿化和设施 '+c.fill.street.links.length+' 件':'')+
+   '</p><details><summary>用地安排与留白原因</summary>'+c.fill.parcels.map((p,i)=>'<p>'+lotLabel(i)+' · '+fillNames[p.kind]+' · '+esc(p.reason)+
+    '　X '+p.bounds.minX+'　Z '+p.bounds.minZ+'</p>').join('')+'</details><p>':
+   g?'乔木 '+g.trees+' / '+g.target+' 棵 · 灌木 '+g.shrubs+' 株 · 设施 '+g.furniture+' 处'+
    (g.width?' · 人行道净宽 '+g.width.minimum+' 格':'')+(c.spec.landscape?.kind==='park'?' · 园路净宽下限 '+c.spec.landscape.clearWidth+' 格':'')+
    (g.skippedCount?'</p><details><summary>跳过 '+g.skippedCount+' 处，显示前 '+g.skipped.length+' 处</summary>'+
     g.skipped.map(s=>'<p>X '+s.x+'　Z '+s.z+' · '+esc(s.reason)+'</p>').join('')+'</details><p>':''):
-   m&&c.estate?'组团 '+c.estate.record.groups.map(g=>g.length).join(' + ')+' 栋 · 主体覆盖 '+m.coverage.toFixed(2)+
+   m&&c.estate?(e?.era?eraNames[e.era]:'住宅小区')+source+' · 组团 '+c.estate.record.groups.map(g=>g.length).join(' + ')+' 栋 · 主体覆盖 '+m.coverage.toFixed(2)+
    '% · 含入口 '+m.builtCoverage.toFixed(2)+'% · 估算容积率 '+m.floorRatio.toFixed(2)+' · 最远 '+Math.max(0,...access.buildings.map(b=>b.distance??0))+
    ' 步 · 采样 '+num(c.estate.evidence.stats.samples)+' 格':c.spec.shaded?'商住楼 '+c.placed.residential+'/'+c.spec.counts.residential+' 栋　底商 '+c.placed.residential*4+
    ' 间　行道树 '+c.lots.reduce((n,l)=>n+(l.trees?.length??0),0)+' 株':
@@ -72,7 +81,7 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
     '<p>'+esc(decisions[i])+'</p>'+s.reasons.map(i=>'<p class="warn">'+esc(i.message)+'</p>').join('')).join('')+'</details>'+
    '<p>已核实货运 '+c.city.routes.filter(r=>r.mode==='freight'&&r.reachable).length+' 条 · 步行 '+
    c.city.routes.filter(r=>r.mode==='walk'&&r.reachable).length+' 条 · 保护 '+survey.protected+' 格</p>':routes
-  body.innerHTML=halted?'<p>冲突中止了试算，未生成可提交结果。</p>'+changes+'<p>'+terrain+'</p>':(diff?'<p>'+esc(compared(c))+'</p>':'')+'<p>'+goals+'</p>'+stats+problems+changes+
+  body.innerHTML=halted?'<p>冲突中止了试算，未生成可提交结果。</p>'+changes+'<p>'+terrain+'</p>':(diff?'<p>'+esc(compared(c,previous))+'</p>':'')+'<p>'+goals+'</p>'+stats+problems+changes+
    '<p>'+terrain+'</p>'+work+environment+'<p>'+count+'　共试写 '+num(total)+' 次</p>'+costs+
    '<p>试算仅在临时草稿中进行。确认整片后，仍需单独导出或进行施工预检。</p>'
   body.scrollTop=0

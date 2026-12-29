@@ -16,7 +16,7 @@ export type Operation=
  | {kind:'revise',previous:DistrictCandidate,edit:DistrictRevision}
  | {kind:'style',request:StyleRequest}
  | {kind:'verify',evidence:DistrictCandidate['evidence']}
-export type Start={kind:'start',project:Project,world:SamplingContext['world'],op:Operation}
+export type Start={kind:'start',project:Project,world:SamplingContext['world'],op:Operation,packs?:import('../../world/packs.cjs').Pack[]}
 export type Request=Start|{kind:'chunks',id:number,chunks:Batch}
 export type Completion=
  | {kind:'network',preview:NetworkReview}

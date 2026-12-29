@@ -1,7 +1,7 @@
 'use strict'
 const {readPacks}=require('./pack-files.cjs')
 const {readAdapters}=require('./adapter-files.cjs')
-const {adapterOf,validateManifest,format}=require('./packs.cjs')
+const {adapterOf,validateManifest,format,listGenerators}=require('./packs.cjs')
 
 function legacyManifest(adapter){
  const key=adapter.namespace.replace(/[^a-z0-9]+/g,'-').slice(0,56).replace(/^-|-$/g,'')
@@ -19,7 +19,15 @@ function discover(base,validateAdapter,parse,home){
   const {manifest:m,origin,enabled}=item
   const names=identities.get(m)
   const conflict=names.find(name=>seen.has(name))
-  if(conflict){warnings.push(m.id+' · 文档编号已被占用 '+conflict);continue}
+  if(conflict){
+   warnings.push(m.id+' · 文档编号已被占用 '+conflict)
+   if(origin==='local'&&(item.digest||item.conflict)){
+    // Keep the uninstall action available, without indexing these documents.
+    packs.push({...item,enabled:false,conflict:true,files:{}})
+    ids.add(m.id)
+   }
+   continue
+  }
   for(const name of names)seen.add(name)
   packs.push(item)
   ids.add(m.id)
@@ -58,4 +66,13 @@ function discover(base,validateAdapter,parse,home){
  }
  return {packs,adapters,warnings}
 }
-module.exports={discover,legacyManifest}
+
+// Confirm against current storage without replacing trusted adapters,
+// document grants or the process's reviewed list of available generators.
+function assertCurrentGenerator(pin,validateAdapter,parse,home){
+ const {packs}=discover(__dirname,validateAdapter,parse,home)
+ const current=listGenerators(packs).find(g=>g.ref===pin.ref)
+ if(!current||current.packVersion!==pin.version||current.digest!==pin.digest)
+  throw Error('小区生成器已变更、停用或移除，请重启独立服务后重新试算')
+}
+module.exports={discover,legacyManifest,assertCurrentGenerator}

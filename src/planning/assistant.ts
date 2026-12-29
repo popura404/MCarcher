@@ -43,7 +43,8 @@ function details(project:Project,answer:DistrictUnderstanding){
   const {connections,mainWidth,branchWidth,spacing}=spec
   if(spec.street)result.push('净宽至少 '+spec.street.clearWidth+' 格 · '+(spec.street.pavingOnly?'保留全部绿植':'株距 '+spec.street.spacing+' 格'))
   else if(spec.landscape)result.push('株距 '+spec.landscape.spacing+' 格 · 最低树数 '+spec.landscape.minimumTrees+' 棵')
-  else if(spec.estate)result.push('院门 '+spec.estate.gates.length+' 处 · 步道宽 3 格')
+  else if(spec.estate)result.push('院门 '+spec.estate.gates.length+' 处 · 主路宽 '+(spec.estate.walk?.mainWidth??3)+' 格')
+  else if(spec.fill)result.push('沿用道路 '+spec.fill.roadId+' · 每院 '+spec.fill.homesPerEstate+' 栋')
   else if(spec.city)result.push((spec.city.water==='none'?'大道 ':'滨河大道 ')+spec.city.boulevard+' · 街道 '+spec.city.street+
    (spec.city.water==='new'?' · 水位 Y'+spec.city.waterY:spec.city.water==='existing'?' · 保留现有水位':''))
   else result.push('主干路 '+mainWidth+' 格 · '+(spacing?'支路 '+branchWidth+' 格 · 间距 '+spacing+' 格':'不建支路'))
@@ -74,10 +75,12 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
   return k==='median'?'中央隔离带种香樟，株距 9 格':k==='park'?'独立公园种凤凰木，密度 70%':
    k==='waterfront'?'滨水绿化用榕树，岸线退让 6 格':'只换人行道的铺砖，不能砍树'
  }
+ const fillPrompt='按九十年代商住街自动填充，最多 2 个小区，每院 4 栋'
  function hint(){
   const estate=get('estate.enabled').checked,street=get('street.enabled').checked
-  input.placeholder='例如　'+(street?greenPrompt():estate?estatePrompt():index?sparse:'沿河建九十年代工业区，仓库靠西，住宅靠东')
-  service.hidden=estate||street
+  const auto=get('fill.enabled')?.checked
+  input.placeholder='例如　'+(street?greenPrompt():auto?fillPrompt:estate?estatePrompt():index?sparse:'沿河建九十年代工业区，仓库靠西，住宅靠东')
+  service.hidden=estate||street||!!auto
   if(service.hidden)expanded(false)
  }
  function mode(edit:boolean){
@@ -167,7 +170,7 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  $('planAssistant').oninput=()=>clear()
  $('planExample').onclick=()=>{
   clear()
-  input.value=get('street.enabled').checked?greenPrompt():get('estate.enabled').checked?estatePrompt():
+  input.value=get('street.enabled').checked?greenPrompt():get('fill.enabled')?.checked?fillPrompt:get('estate.enabled').checked?estatePrompt():
    index?sparse:get('shaded').checked?'规划林荫商住街，沿主路建 12 栋商住楼，楼间距 1 格。':
    get('city.water').value==='new'?channel:normal
   input.focus()

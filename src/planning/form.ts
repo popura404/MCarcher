@@ -8,6 +8,7 @@ import type {Viewport} from '../viewport'
 import {pinName,planningMap} from './map'
 import {preservation,preserveFields} from './preserve'
 import {estateFields,estateForm} from './estate-form'
+import {eraNames} from '../estate/spec'
 import {streetFields,streetForm} from './street-form'
 
 const axes=['X','Y','Z'] as const
@@ -31,7 +32,18 @@ export function planFields(area:Bounds,choices:string){
   <div id="planRegion">${region(area)}</div><p id="planHeightHint" class="warn" hidden>当前高度范围较窄，建议使用全高。</p>
   <button id="planUseBounds" type="button" class="bordered" hidden>使用此范围理解需求</button>
  </div>
- ${streetFields()}<div id="districtOptions">${estateFields()}
+ ${streetFields()}<div id="districtOptions">
+ <div class="planGroup"><label class="planRow">${check('fill.enabled',false)}街区自动填充</label>
+  <div id="fillSettings" hidden>
+   ${field('沿用道路',select('fill.roadId','',{}),true)}
+   ${field('片区年代',select('fill.era','nineties',eraNames),true)}
+   ${pair(field('小区上限',number('fill.maxEstates',2,0,4),true),field('每院栋数',number('fill.homesPerEstate',4,2,8),true))}
+   ${pair(field('沿街楼上限',number('fill.maxFrontages',4,0,12),true),field('随机种子',number('fill.seed',1997,0,2147483647),true))}
+   <label class="planRow">${check('fill.planting',true)}为新增院落布置绿化和设施</label>
+   <p>选取公共人行道两侧的空地，保留原有建筑和保护区。先看地块分配，再检查建筑和步行通路。</p>
+  </div>
+ </div>
+ <div id="manualDistrict">${estateFields()}
  <div id="ordinarySettings"><div class="planGroup">
   <div class="planRow"><b>接入道路</b><button id="autoConnection" type="button">自动选点</button><button id="addConnection" type="button">${icon('Plus')}添加接点</button></div>
   <div id="planConnections"></div>
@@ -52,7 +64,7 @@ export function planFields(area:Bounds,choices:string){
   ${pair(setting('maxSlope','每升一格水平距离',2,32),setting('waterBuffer','水岸退避',0,32))}
   ${field('随机种子',number('seed',DISTRICT_DEFAULTS.seed,0,2147483647))}
   <button type="button" class="bordered" id="planNetwork" title="带入范围、接点、间距、保留项、种子和风格，单独规划道路">${icon('Route')}转到分级路网</button>
- </div></div>${preserveFields}</div>`
+ </div></div></div>${preserveFields}</div>`
 }
 export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof planningMap>,invalidate:()=>void,
  palette:ReturnType<typeof planChoices>,hasArea:boolean,city:ReturnType<typeof import('./city-form').cityForm>){
@@ -90,14 +102,21 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  confirm.onclick=()=>{confirm.hidden=true;invalidate()}
  const points:Connection[]=[],options:{label:string,p:Connection}[]=[]
  const estate=estateForm(vp.project,readBox,active=>map.pins(active?[]:points),invalidate)
+ const fill=get('fill.enabled'),road=get('fill.roadId') as unknown as HTMLSelectElement
+ for(const o of vp.project.objects)if(o.kind==='road'&&!o.hidden&&!o.network&&o.sidewalk&&o.points.every(p=>p.y===vp.project.ground))
+  road.add(new Option(o.name+' · '+o.id,o.id))
+ if(!road.length)road.add(new Option('请先创建带人行道的普通道路',''))
+ fill.onchange=display
  const street=streetForm(vp.project,display,b=>{
   for(const [k,value] of Object.entries(b))get(k).value=String(value)
   updateBox()
  })
  function display(){
   estate.display()
+  $('fillSettings').hidden=!fill.checked
+  $('manualDistrict').hidden=fill.checked
   street.display()
-  if(street.active)map.pins([])
+  if(street.active||fill.checked){map.pins([]);$('cityControls').hidden=true}
  }
  const list=$('planConnections'),add=$<HTMLButtonElement>('addConnection')
  function freePoint(x:number,z:number):Connection{
@@ -126,7 +145,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    </div>
    ${pair(field('X',number('connection'+i+'X',p.x)),field('Y',number('connection'+i+'Y',p.y,-2048,2047)),field('Z',number('connection'+i+'Z',p.z)))}
   </div>`).join('')||'<p>未指定接点，将自动选择主路走向。</p>'
-  map.pins(estate.active||street.active?[]:points)
+  map.pins(estate.active||street.active||fill.checked?[]:points)
  }
  function move(i:number,q:Connection){
   manual=true
@@ -207,6 +226,9 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  refresh(area)
  function read(excludedLotIds:string[]){
    if(street.active)return districtSpec(vp.project,{area:readBox(),...street.read()})
+   if(fill.checked)return districtSpec(vp.project,{area:readBox(),...preserve.read(),seed:num('fill.seed'),
+    fill:{roadId:road.value,era:get('fill.era').value,maxEstates:num('fill.maxEstates'),
+     homesPerEstate:num('fill.homesPerEstate'),maxFrontages:num('fill.maxFrontages'),planting:get('fill.planting').checked}})
    if(estate.active)return districtSpec(vp.project,{area:readBox(),...estate.read(),...preserve.read()})
    const connections=points.map(({roadId},i)=>{
     const [x,y,z]=axes.map(a=>num('connection'+i+a))
@@ -246,6 +268,12 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    points.splice(0,points.length,...spec.connections.map(p=>({...p})))
    refresh(spec.area)
    city.write(spec.city)
+   fill.checked=!!spec.fill
+   if(spec.fill){
+    const {planting,...params}=spec.fill
+    get('fill.planting').checked=!!planting
+    for(const [k,value] of Object.entries({...params,seed:spec.seed}))get('fill.'+k).value=String(value)
+   }
    estate.write(spec)
    street.write(spec.street??spec.landscape)
    display()

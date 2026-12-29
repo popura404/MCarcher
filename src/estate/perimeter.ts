@@ -32,7 +32,8 @@ function publicWalk({estate,area}:EstateDistrict,groundY:number,road:Road,gate:E
  // A read-only target may be the very next cell past the selection.
  const edge=Math.max(outward(area.minX,area.minZ),outward(area.maxX,area.maxZ))
  const end=Math.min(edge+1,Math.max(outward(-EDGE,-EDGE),outward(EDGE,EDGE)))
- const a=at(offset-1,reach-1),b=at(offset+1,end)
+ const main=estate.walk?.mainWidth??3,half=Math.floor(main/2)
+ const a=at(offset-half,reach-1),b=at(offset+half,end)
  const clip={minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)}
  charge([road],{...clip,minY:-4096,maxY:4096})
  let first=Infinity,clear=true,lanes=0
@@ -47,9 +48,9 @@ function publicWalk({estate,area}:EstateDistrict,groundY:number,road:Road,gate:E
  }
  generate([road],emit,clip)
  if(first===Infinity)throw Error('院门 '+gate.key+' 正前方未找到指定人行道，请调整门位或扩大院外接驳选区')
- if(first<reach||lanes!==3||!clear||blocked.has(first)){
+ if(first<reach||lanes!==main||!clear||blocked.has(first)){
   const p=at(offset,first)
-  throw Error('院门 '+gate.key+' 接驳处 ('+p.x+', '+p.z+') 需要连续 3 格同高、无路灯的院外人行道，请调整门位')
+  throw Error('院门 '+gate.key+' 接驳处 ('+p.x+', '+p.z+') 需要连续 '+main+' 格同高、无路灯的院外人行道，请调整门位')
  }
  return {stop:first,target:{...at(offset,first),y:groundY+1}}
 }
@@ -60,7 +61,7 @@ export function feature(id:string,name:string,y:number,boxes:DetailBox[]){
 
 /** Horizontal edges own both corners. Each wall is a separate object,
  * so moving a gate leaves the other three objects unchanged. */
-export function estateWalls({boundary:b,wall:{height,postEvery,thickness=1},gates}:EstateSpec,y:number){
+export function estateWalls({boundary:b,wall:{height,postEvery,thickness=1,style='brick'},gates}:EstateSpec,y:number){
  const names={north:'北',south:'南',west:'西',east:'东'}
  return (['north','south','west','east'] as const).map(side=>{
   const horizontal=side==='north'||side==='south'
@@ -75,8 +76,15 @@ export function estateWalls({boundary:b,wall:{height,postEvery,thickness=1},gate
    const z=horizontal?side==='north'?b.minZ:b.maxZ-thickness+1:b.minZ+i
    const X=horizontal?x:x+thickness-1,Z=horizontal?z+thickness-1:z
    const post=i%postEvery===0||i<thickness||i>end-thickness||distance===1
-   if(!post)boxes.push([x,1,z,X,height-1,Z,'minecraft:bricks'])
-   boxes.push([x,post?1:height,z,X,height,Z,'minecraft:stone_bricks'])
+   if(post||style==='brick'){
+    if(!post)boxes.push([x,1,z,X,height-1,Z,'minecraft:bricks'])
+    boxes.push([x,post?1:height,z,X,height,Z,'minecraft:stone_bricks'])
+   }else{
+    const base=style==='rail'?Math.floor(height/2):1
+    const bars=horizontal?'minecraft:iron_bars[east=true,west=true]':'minecraft:iron_bars[north=true,south=true]'
+    boxes.push([x,1,z,X,base,Z,style==='rail'?'minecraft:polished_andesite':'minecraft:mossy_stone_bricks'])
+    boxes.push([x,base+1,z,X,height,Z,style==='rail'?bars:'minecraft:oak_leaves[persistent=true]'])
+   }
   }
   return feature('wall-'+side,names[side]+'院墙',y,boxes)
  })

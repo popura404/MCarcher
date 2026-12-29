@@ -1,5 +1,6 @@
 import {adapterSummary} from '../world/adapters.cjs'
-import {packSummary} from '../world/packs.cjs'
+import {packSummary,listGenerators} from '../world/packs.cjs'
+import {eraNames} from './estate/spec'
 import {invoke,escapeHtml as esc,$} from './api'
 import {modal,materials,dialog,btn,check,get,icon,select,toast,fail} from './ui'
 import {bounds,pt,center,type Project,type Bounds} from './model'
@@ -101,7 +102,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   const checkCurrent=()=>{signal.throwIfAborted();if(sid!==session||rev!==revision())throw Error(stale)}
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
-  if(name==='studio_status')return {packs:packSummary(),adapters:adapterSummary(),connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
+  if(name==='studio_status')return {packs:packSummary(),generators:listGenerators(),adapters:adapterSummary(),connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
    cityPlans:savedCities(p),estates:savedEstates(p),streets:savedStreets(p),landscapes:savedLandscapes(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
    ground:p.ground,minY:world?.minY??-64,maxY:world?.maxY??319,center:q,view:v,selected:p.objects.some(o=>o.id===selected&&!o.hidden)?selected:null,area:area??null,visibleObjects:p.objects.reduce((n,o)=>n+Number(!o.hidden),0),librarySize:p.library.length,
    pending:current().map(receipt),instructions:'Use read_map for schema, check terrain and materials, validate_design then submit_design. The editor requires human review. No tools write saves.'}
@@ -219,9 +220,11 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(prev)return receipt(prev)
    if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
    const {warehouse,residential,shop}=spec.counts
-   const summary=(spec.landscape?landscapeNames[spec.landscape.kind]+' · '+spec.landscape.key+' · 密度 '+spec.landscape.density+'%':
+   const summary=(spec.fill?'自动填充 · '+eraNames[spec.fill.era]+' · 最多 '+spec.fill.maxEstates+' 院、'+spec.fill.maxFrontages+' 栋沿街楼':
+    spec.landscape?landscapeNames[spec.landscape.kind]+' · '+spec.landscape.key+' · 密度 '+spec.landscape.density+'%':
     spec.street?'街道绿化 · '+(spec.street.pavingOnly?'仅更换人行道铺装':'密度 '+spec.street.density+'%')+' · 净宽至少 '+spec.street.clearWidth+' 格':
-    spec.estate?'住宅小区 · '+residential+' 栋 · '+spec.estate.building.floors+' 层 · 台基 '+spec.estate.building.plinthHeight+' 格':
+    spec.estate?(spec.estate.era?eraNames[spec.estate.era]:'住宅小区')+' · '+residential+' 栋 · '+spec.estate.building.floors+' 层 · 台基 '+spec.estate.building.plinthHeight+' 格'+
+     (spec.estate.generator?' · '+spec.estate.generator.ref+' '+spec.estate.generator.version:''):
     spec.shaded?'林荫商住街 · 商住楼 '+residential+' 栋 · 底商 '+residential*4+' 间':
     (spec.revisit?'重勘已确认街区':spec.city?'联合规划':'街区规划')+' · 仓库 '+warehouse+' · 住宅 '+residential+' · 商铺 '+shop)+' · 种子 '+spec.seed
    const ticket:Ticket={type:'district',proposalId:crypto.randomUUID(),revision:rev,status:'pending',title,text,spec,summary}

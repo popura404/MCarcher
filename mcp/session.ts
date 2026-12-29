@@ -1,5 +1,6 @@
-import {adapterSummary,refreshPacks} from '../world/adapters.cjs'
-import {packSummary} from '../world/packs.cjs'
+import {adapterSummary,refreshPacks,validateAdapter} from '../world/adapters.cjs'
+import {packList,packSummary,listGenerators} from '../world/packs.cjs'
+import {assertCurrentGenerator} from '../world/pack-host.cjs'
 import {randomUUID} from 'node:crypto'
 import {join as joinPath} from 'node:path'
 import {openWorld,type World} from '../world/index.cjs'
@@ -26,6 +27,7 @@ import {proposedItems,savedCities} from '../src/city/revisit'
 import {savedEstates} from '../src/estate/spec'
 import {savedLandscapes,savedStreets} from '../src/streets/spec'
 import {DistrictReviews} from './district'
+import type {DistrictSpec} from '../src/urban/types'
 import {changePreset,stylePage,StyleReviews} from './styles'
 
 // One immutable host snapshot per process. Record IDs during validation so
@@ -40,6 +42,7 @@ refreshPacks(text=>{
  documentNames.set(text,name)
  return {name}
 },packHome)
+const startupPacks=packList()
 
 type Options={root:string,cacheMiB?:number,project?:string,world?:string,dimension?:string,enabled?:string[],chunkEdits?:'copy'|'in_place'}
 const defaults=Object.fromEntries(baseBlocks.map(b=>[b.id,b.name||b.id.slice(10)]))
@@ -281,7 +284,7 @@ export async function createSession(opts:Options){
  async function dispatch(name:string,a:Args,signal:AbortSignal):Promise<object>{
   const ctx={project,world,signal,input:disk.input,output:disk.output}
   switch(name){
-   case 'studio_status':return {...status(),adapters:adapterSummary(),packs:packSummary()}
+   case 'studio_status':return {...status(),adapters:adapterSummary(),packs:packSummary(),generators:listGenerators()}
    case 'list_styles':return stylePage(project,a)
    case 'read_map':return nearby(a)
    case 'edit_selection':{
@@ -324,6 +327,16 @@ export async function createSession(opts:Options){
    signal.throwIfAborted()
    if(a.revision!==revision())throw Error('Stale revision. 工程已更改，请重新规划。')
   }
+  const checkDistrict=(spec:DistrictSpec)=>{
+   checkRevision()
+   // Only a disk-backed snapshot needs a second source check. In-memory
+   // providers are checked directly by districtSpec against their own data.
+   const pin=spec.estate?.generator
+   if(pin&&startupPacks&&startupPacks===packList()){
+    try{assertCurrentGenerator(pin,validateAdapter,parseSkill,packHome)}
+    catch(e){districts.expirePack(pin.ref);throw e}
+   }
+  }
   switch(name){
    case 'open_project':return open(a,signal)
    case 'save_project':{
@@ -339,6 +352,7 @@ export async function createSession(opts:Options){
     const features=fileFeatures(project)
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
      const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+      features.estateStyle&&!savedFeatures.estateStyle?'首次保存小区年代或建筑包':
       features.street&&!savedFeatures.street?'首次保存街道绿化':
       features.landscape&&!savedFeatures.landscape?'首次保存公共绿化':
       features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
@@ -391,16 +405,15 @@ export async function createSession(opts:Options){
     return result
    }
    case 'interpret_district':return districts.interpret(ctx,a.prompt,a.base,a.districtId,a.reply)
-   case 'replan_district':return districts.revise(ctx,a.districtId,a.edit,checkRevision)
+   case 'replan_district':return districts.revise(ctx,a.districtId,a.edit,checkDistrict)
    case 'plan_district':{
     const {revision:_,...params}=a
-    return districts.preview(ctx,params,checkRevision)
+    return districts.preview(ctx,params,checkDistrict)
    }
    case 'cancel_district':return districts.cancel(a.districtId)
    case 'apply_district':{
     const {next,result}=await districts.accept(ctx,a.districtId,a.confirm,checkRevision)
-    checkRevision()
-    districts.get(a.districtId)
+    checkDistrict(districts.get(a.districtId).spec)
     commit(next)
     return result
    }
