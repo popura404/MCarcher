@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [联合规划说明](联合规划.md) · [v0.9 验收](verification/v0.9.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-**MCarcher v0.10.0**　[独立服务的 42 个工具](../mcp/tools.cjs)读写本进程的工程草稿。[桌面协作的 21 个工具](../mcp/editor-tools.cjs)连接作者当前分享的工程，设计变更须经作者复核。两端都支持[自然地貌与城市联合规划](#自然地貌与城市联合规划)。使用前先核对 `studio_status`，两个进程的版本号、候选和提案编号不能互用。
+**MCarcher v0.11.0**　[独立服务的 42 个工具](../mcp/tools.cjs)读写本进程的工程草稿。[桌面协作的 21 个工具](../mcp/editor-tools.cjs)连接作者当前分享的工程，设计变更须经作者复核。两端都支持[自然地貌与城市联合规划](#自然地貌与城市联合规划)。使用前先核对 `studio_status`，两个进程的版本号、候选和提案编号不能互用。
 
 ## 连接与状态
 
@@ -222,6 +222,10 @@
 | `search_blocks` | `query` 支持名称或 ID，可按 `namespace` 和 `registeredOnly` 筛选。施工前需核对 `registered`、`blockEntity`、`properties` 和 `defaultState` |
 
 ## 离线规划街区
+
+可在新街区或联合规划中指定 `"appearance":"frontage-v1"`，对相邻的新建住宅和商铺使用不同外观。指定的整区和局部风格优先，仓库保持原有风格。省略时沿用原算法。此选项不适用于 `shaded`。在 `issues` 的 `APPEARANCE` 信息中可核对各用途尺寸、相邻重复率和最长连续重复数。
+
+中文意图会区分保留、新建和禁建。“不建仓库和商铺，只建10栋住宅”只增加住宅，原有建筑保留。若同一用途同时被禁止和要求新增，需先澄清。模型的建议也须满足禁建范围。
 
 **林荫商住街**　在普通平地规划参数中传 `shaded: true`，或用「榕荫路」起草方案。默认目标为 12 栋商住楼，每栋有四间底商。用 `counts.residential` 指定楼栋数，独立商铺和仓库均为 0。主路限东西向或南北向平直段，最多两个接点，`spacing` 为 0，单侧人行道至少 2 格，退距默认 7 格，可选 5–12 格。预览的 `shadedStreet` 返回底商与树木数量。支持排除地块后重新试算，不支持局部重排或联合规划。
 
@@ -447,6 +451,7 @@
 
 - 独立服务指定 `planId` 或 `districtId` 其一来检查候选，两者均省略时检查当前草稿。巡检不会消费计划或改变版本。版本过期、计划被淘汰需重新试算。桌面 MCP 只读当前草稿，候选在编辑器复核面板中检查。
 - `ids` 接受 1–32 个可见对象编号，联动子项解析到主体并去重。也可改用六个坐标字段的 `area`，框选正门或门外第一格。框内没有参数化入口时可列出命中的独立投影。空结果不代表通行。
+- 普通人行道和分级步道按最终路面归属识别。同一高度的交汇会检查道路等级是否允许步行接入。立交分层独立判定。禁止通行时可查看 `blockerId` 和 `roadId`，归属资料不全会提示 `UNKNOWN_ROAD`。过街线可供穿行，单独的过街线不算人行道目标。
 - `radius` 为 4–64，默认 16。每个门外落脚点向外扩展搜索，脚部高差最多 ±4 格。目标为道路合并后仍归属道路的人行道。按四邻域取最短路，支持常规实心方块、可开木门及有净空的直楼梯，禁止跳墙和斜穿。距离从门外第一格算起，已位于目标时为 0。可选 `includePath` 返回最多 64 个转折与端点。
 - `scope` 为 `draft` 或 `candidate`。`buildings` 按建筑返回 `entry`、`start`、`target`、`roadId`、`distance` 和采样 `bounds`。`issues` 提供坐标 `at`、状态 `state`、来源 `source`、责任对象 `blockerId` 和建议。覆盖入口时可附 `previousId`。最多返回 32 条问题，详见 `issueCount` 与 `truncated`。
 - `summary` 分别计数。已证实有路为 `pass`，堵门、缺支撑或已知封闭为 `fail`，缺块、形状不明或搜索受限为 `unknown`，没有入口资料或可识别人行道为 `not_applicable`。双扇门部分受阻会提示 `ENTRY_PARTIAL`。已知路径通过时，远处缺块仍可能使 `complete=false`。
@@ -501,13 +506,15 @@
 
 ### 建筑与附属构件联动
 
+要放置沿街商住楼，请使用 `template: "china-millennium"` 和 `variant: "shop-house"`。也可直接在 `building.add` 传入 `"assembly":{"recipe":"shop-house","version":1}`。每组包含主体和一件门面投影，占两项操作额度。默认六层，支持 2–17 层、25×13 住宅、入口偏移 +10，限直角旋转。降层保留已编辑的装修，增层补齐新住宅。覆盖依次执行 `resetFloors`、`floorRanges` 和 `floorPlans`，`details: []` 明确清空摆件。首层保持零售用途及五条通道，街区巡检只检查住宅主入口。
+
 启用 `--skills china-millennium` 后，使用默认模板新建家属楼。省略 `variant` 即可得到原来的六层外观。
 
 ```json
 {"revision":"<revision>","template":"china-millennium","origin":{"x":0,"y":64,"z":0}}
 ```
 
-在 `groups[0]` 中取 `rootId`，把它作为建筑的 `id` 修改。主体支持任意角度，正面和东侧构件随主体一起旋转，保留每个槽位的 `childIds`。可一次撤销。
+在 `groups[0]` 中取 `rootId`，把它作为建筑的 `id` 修改。家属楼主体支持任意角度，正面和东侧构件随主体一起旋转，保留每个槽位的 `childIds`。可一次撤销。
 
 ```json
 {"revision":"<revision>","operations":[{"type":"edit","id":"<rootId>","set":{"floors":3,"rotation":90}}]}
@@ -517,7 +524,7 @@
 
 `list_objects` 与 `read_object` 提供主体的 `assembly.slots` 和投影的 `binding.parentId`、`binding.slot`。`bounds` 仍为单体范围，`read_object` 另给 `groupBounds`。需要单独修改外挑件时，先用 `manage_design` 提交 `{"revision":"<revision>","action":"detach_group","id":"<rootId>"}`。解绑保留当前方块和编号，支持撤销。
 
-`studio_status` 和 `save_project` 的 `format` 表示当前草稿的保存格式。含联动的工程写入 `mc-map-studio-2`，旧客户端无法读取。首次升级请指定新文件名，省略路径仍会更新已打开的文件。没有联动和自然图层的普通方块工程保存为 v1。包含自然图层或群系施工记录的工程保存为 `mc-map-studio-3`，从早期版本升级时必须指定不同的新路径。包含分级道路时改用 `mc-map-studio-4`，首次升级也要另存。旧档不会自动认领附近投影。联动规则内置，关闭技能后仍可编辑。重开时若规则未知、绑定损坏或几何快照不一致，程序会拒绝加载。
+`studio_status` 和 `save_project` 的 `format` 表示当前草稿的保存格式。含联动的工程写入 `mc-map-studio-2`，旧客户端无法读取。旧工程首次加入 `shop-house` 配方或保存 `frontage-v1` 联合规划参数时必须另存新文件，即使格式号没有变化。没有联动和自然图层的普通方块工程保存为 v1。包含自然图层或群系施工记录的工程保存为 `mc-map-studio-3`，从早期版本升级时必须指定不同的新路径。包含分级道路时改用 `mc-map-studio-4`，首次升级也要另存。旧档不会自动认领附近投影。联动规则内置，关闭技能后仍可编辑。重开时若规则未知、绑定损坏或几何快照不一致，程序会拒绝加载。
 
 ## 技能与材料
 
@@ -532,7 +539,7 @@
 | [china-millennium](../packs/china-city/china-millennium.md) | 整栋建筑 | [18 套建筑示意](千禧年建筑.md)，含折翼、连桥、围合内院、学校和住宅组团、体育馆、双塔、广场与小建筑 |
 | [china-districts](../packs/china-city/china-districts.md) | 整栋建筑 | [8 套连片街区和独立的榕荫路](大陆街区图册.md)，含沿街底商、大厦、住宅小区、厂区和校园 |
 
-四份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块。仅新建的千禧年默认家属楼具有上述联动关系，其他模板的独立外挑件仍需同步移动或重排。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
+四份预设均为通用技能，可通过 `mod: "vanilla"` 筛选。模板仅依赖原版方块。千禧年模板中，默认家属楼和 `shop-house` 支持联动。其余变体、林荫商住整街及旧静态楼的独立外挑件仍需单独移动或重排。读取模板时可查看 `editScope`。已有建筑的局部改造可仅读取指南，无需放置整栋建筑。
 
 默认启用的 [通用街景](扩展包.md#通用街景) 可用 `{"template":"street-layout","variant":"boulevard","origin":{"x":0,"y":64,"z":0}}` 试算林荫主街。用 `sidewalk` 补已有道路的一侧，用 `court` 放置步行前庭。省略 `variant` 沿用河岸支路和杂货铺。
 
