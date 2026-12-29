@@ -1,5 +1,7 @@
 import {BUILD_LIMIT,MAX_FLOORS,FLOOR_HEIGHT,buildingPlan,buildingGeometry,buildingEntrances,makeBuilding,makePrefab,
- roadPath,roadRadius,validateTemplate,type BuildingStyle} from '../engine/index.ts'
+ roadPath,roadRadius,validateTemplate,entranceDesign,type BuildingStyle,type EntranceDesign} from '../engine/index.ts'
+import {checkEntranceSite} from './entrance-site'
+import {checkRange} from './design-limits'
 import {transformXZ} from '../engine/states.ts'
 import {bounds,touches,uid,valid,type Bounds,type Item,type Project,type Road,type Template} from './model'
 import {SceneIndex} from './spatial'
@@ -9,6 +11,7 @@ export interface FrontageOptions {
  width?:number
  depth?:number
  floors?:number
+ entranceDesign?:EntranceDesign|{plinthHeight:number}
  /** Relative to the direction in which the road was drawn. */
  side?:'left'|'right'|'both'
  /** Free blocks beyond the sidewalk / outer lamp line. */
@@ -181,7 +184,11 @@ export function planFrontage(road:Road,options:FrontageOptions,project:Project):
  const {style='residential',side='both',templateFront=0,start=0}=options
  if(!['left','right','both'].includes(side))throw Error('请选择道路左侧、右侧或双侧')
  if(!Number.isFinite(start)||start<0)throw Error('起始里程不能为负数')
- const setback=integer(options.setback??2,'退让'),gap=integer(options.gap??3,'间距')
+ const entrance=options.entranceDesign===undefined?undefined:entranceDesign(options.entranceDesign)
+ const rise=entrance?.base.plinthHeight??0
+ const reach=entrance?entrance.porch.depth+rise+1:0
+ if(entrance&&(typeof style!=='string'||options.alignToRoad))throw Error('台基与门廊仅适用于四向建筑')
+ const setback=integer(options.setback??Math.max(2,reach),'退让',reach),gap=integer(options.gap??3,'间距')
  const requested=integer(options.count??20,'栋数',1),count=Math.min(requested,MAX_ITEMS)
  const warnings:string[]=[],items:Item[]=[],placed:Lot[]=[]
  if(requested>count)warnings.push('一次最多布置 '+MAX_ITEMS+' 栋，已按此上限规划。')
@@ -194,7 +201,7 @@ export function planFrontage(road:Road,options:FrontageOptions,project:Project):
  const align=!!building&&options.alignToRoad===true
  const shape=template??building!,base=template?templateFront:180
  const front=base%180?shape.depth:shape.width,depth=base%180?shape.width:shape.depth
- const height=template?template.height:building!.floors*FLOOR_HEIGHT+3
+ const height=template?template.height:building!.floors*FLOOR_HEIGHT+3+rise
  const door=building?buildingPlan(building):undefined
  const path=roadPath(road.points),at=stations(path)
  const budget={checks:0},occupied=conflicts(road,path,project,placed,gap,setback,budget)
@@ -240,8 +247,8 @@ export function planFrontage(road:Road,options:FrontageOptions,project:Project):
    const [u,v]=threshold!==undefined?[0,0]:door?transformXZ(door.doorX+(door.doorWidth-1)/2,door.depth-1,
     door.width,door.depth,rotation/90,false):
     [facing===90?w-1:facing===270?0:(w-1)/2,facing===0?0:facing===180?d-1:(d-1)/2]
-   const entrance=mid+(threshold??((x+u-cx)*tx+(z+v-cz)*tz))
-   const y=at(Math.max(pos,Math.min(pos+reach,entrance))).y
+   const station=mid+(threshold??((x+u-cx)*tx+(z+v-cz)*tz))
+   const y=at(Math.max(pos,Math.min(pos+reach,station))).y
    const b={minX:x,minY:y,minZ:z,maxX:x+bw-1,maxY:y+height-1,maxZ:z+bd-1,side:sign,rect}
    const reason=occupied(b)
    if(budget.checks>MAX_CHECKS){stopped=true;break slots}
@@ -251,7 +258,13 @@ export function planFrontage(road:Road,options:FrontageOptions,project:Project):
    ids.add(id)
    const name=shape.name+' · '+(sign>0?'左':'右')+(items.length+1)
    const item=template?makePrefab(id,x,y,z,template,{rotation,name}):
-    makeBuilding(id,x,y,z,{...building,rotation,name})
+    makeBuilding(id,x,y+rise,z,{...building,rotation,name,entranceDesign:entrance})
+   if(item.kind==='building'&&entrance){
+    try{
+     checkRange(item,project)
+     checkEntranceSite({...project,objects:[...project.objects,...items,road]},item)
+    }catch(error){skip((error as Error).message.split(' (')[0]);continue}
+   }
    placed.push(b)
    items.push(item)
    if(at(pos).y!==at(pos+reach).y)sloping=true

@@ -1,5 +1,7 @@
 import {design,bounds,dims,hit,lengthOf,readBlock,key,type Item,type Zone,type World,type Chunk,type HistoryPatch} from './model'
-import {AIR,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
+import {AIR,buildingGroundY,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
+import {materialResolver} from './terrain/properties'
+import {supportLayers} from './urban/roads-site'
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
 import {biomePatch} from './terrain/biome-patch'
 import {estimatedNature} from './terrain/store'
@@ -43,7 +45,7 @@ function requireWholeMove(o:Item|undefined,area:Bounds|undefined,verify:Emit){
  design([o],verify)
 }
 function cost(o:Item){
- if(o.kind==='road'&&o.network)return designCost(o)
+ if(o.kind==='road'&&o.network||o.kind==='building'&&o.entranceDesign)return designCost(o)
  if(o.kind==='road')return (lengthOf(o)+o.points.length)*(o.width+2*o.sidewalk+4)*(1+(o.clearance||0)+(o.foundation||0))
  if(o.kind==='prefab')return o.template.blocks.length/2
  if(o.kind==='terrain'&&o.nature)return estimatedNature(o.nature)
@@ -102,9 +104,16 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
  if(items.reduce((n,o)=>n+cost(o),0)>4800000&&!area)throw Error('生成范围较大，请先圈选分段施工，工程总面积不受此限制')
  if(op!=='worldBatch'&&area&&dims(area).reduce((a,b)=>a*b)>8000000&&items.reduce((n,o)=>n+cost(o),0)>4800000)throw Error('本次范围过大，请缩小选区或高度')
  const owners=new Map(items.map((o,i)=>[o.id,i]))
+ const foundation=items.some(o=>o.kind==='building'&&o.entranceDesign)?materialResolver(catalog):undefined
+ const bottom=new Set<string>()
  let owner=0
  const emit:Emit=(x,y,z,s)=>{
-  if(protectedAt(zones,x,y,z)){skipped++;return}
+  const b=items[owner]
+  if(protectedAt(zones,x,y,z)){
+   if(b.kind==='building'&&b.entranceDesign)throw Error('建筑或门廊被保护区截断 '+[x,y,z].join())
+   skipped++;return
+  }
+  if(b.kind==='building'&&b.entranceDesign&&y===buildingGroundY(b))bottom.add([x,y,z].join())
   if(x< -29999983||x>29999983||z< -29999983||z>29999983||y<(world?.minY??-64)||y>(world?.maxY??319))throw Error('超出维度高度或世界边界 '+[x,y,z].join())
   coords.set([x,y,z].join(),[x,y,z,id(states,s),owner])
   if(coords.size>(schem?4194304:1250000))throw Error('请缩小施工选区，或一次只导出部分对象')
@@ -155,6 +164,18 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
    for(const [x,y,z,n,source] of byChunk.get(k)!){
     const state=resolve(table[n]),pos=[x,y,z].join(),prev=previous.get(pos)
     const now=c?readBlock(c,x,y,z):null
+    // A linked project may have changed since review. Read the actual
+    // bearing layers under each new plinth, accounting for authored fill
+    // and old-footprint restorations in the very same patch.
+    if(foundation&&bottom.has(pos)&&(c||flat!==undefined)){
+     for(let h=y-1;h>=y-supportLayers;h--){
+      const at=[x,h,z].join(),row=coords.get(at)
+      const raw=row?table[row[3]]:c?readBlock(c,x,h,z):groundBlock(flat!,h)
+      const support=raw&&foundation(raw)
+      if(!support||!support.support||support.fluid||support.blockEntity||protect.has(at))
+       throw Error('台基下方支撑不足，发现空洞、液体或未知方块 '+at)
+     }
+    }
     if(world&&!now)throw Error('原存档缺少方块状态，无法核对 '+pos)
     const target=id(palette,state)
     if(now&&(equal(state,now)||state===AIR&&isAir(now))){

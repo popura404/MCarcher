@@ -21,18 +21,20 @@ function result(report:DistrictReport,objects:Item[],skipped:number,points:Point
  const status=(entryOnly?'入口快检':'街区巡检')+' · '+(s.fail?'受阻 '+s.fail+'　':'')+
   '可通行 '+s.pass+'　待核实 '+s.unknown+'　不适用 '+s.not_applicable
  const notes=[
-  entryOnly?'仅检查门内、门槛和门外落脚点。可继续检查到人行道的通路。':'从门外第一格起算步数。点击坐标查看该高度的方块。',
+  entryOnly?'检查门内、门槛和门外落脚点，含已配置的平台和直梯。可继续检查到人行道的通路。':'从门外第一格起算步数。点击坐标查看该高度的方块。',
   skipped?'另有 '+skipped+' 栋超出本次上限，请分区复查。':'',
   report.complete?'':'部分范围未确认。'+(stats.missingChunks?'缺少 '+stats.missingChunks+' 个完整区块。':''),
   report.truncated?'路径或问题列表已截短。':''
  ].filter(Boolean).join(' ')
  const rows=buildings.map(b=>{
   const issues=report.issues.filter(i=>i.buildingId===b.id).map(i=>{
-   const origin=[i.blockerId?name(i.blockerId):i.source?sources[i.source]:'',esc(i.state),i.protected?'保护区':'',i.baseUnknown?'底图未知':''].filter(Boolean)
+   const origin=[i.entryKey?esc(i.entryKey):'',i.blockerId?name(i.blockerId):i.source?sources[i.source]:'',esc(i.state),i.protected?'保护区':'',i.baseUnknown?'底图未知':''].filter(Boolean)
    return '<p class="districtIssue" data-issue="'+i.code+'">'+locate(i.at,'定位')+' '+origin.join(' · ')+'<br>'+esc(i.hint)+'</p>'
   }).join('')
+  const rows=b.entries?.map(e=>'<p>'+locate(e.entry,e.key==='main'?'正门':esc(e.key))+' '+verdict[e.status]+
+   ' · 连续净宽 '+e.openWidth+' 格'+(e.distance!==null?' · '+e.distance+' 步':'')+' '+locate(e.target,'人行道')+'</p>').join('')
   return '<div class="districtResult" data-status="'+b.status+'"><b>'+name(b.id)+'</b> · '+verdict[b.status]+
-   (b.distance!==null?' · '+b.distance+' 步':'')+' '+locate(b.entry,'正门')+locate(b.target,'人行道')+issues+'</div>'
+   (rows||((b.distance!==null?' · '+b.distance+' 步':'')+' '+locate(b.entry,'正门')+locate(b.target,'人行道')))+issues+'</div>'
  }).join('')
  return '<strong class="'+(s.fail||s.unknown||skipped?'warn':'')+'">'+status+'</strong><p>'+notes+'</p>'+
   (rows?'<div class="scrollbox">'+rows+'</div>':'<p>选区内没有已知建筑入口。</p>')

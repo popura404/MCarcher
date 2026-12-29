@@ -8,6 +8,7 @@ export type DistrictStyles=Partial<Record<Use|'road',StyleRef>>
 export type Zoning=Partial<Record<Use,'any'|'west'|'east'|'north'|'south'|'main'>>
 export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
+ entranceDesign?:import('../../engine/index.ts').EntranceDesign
  revisit?:string
  shaded?:boolean
  /** Explicit opt-in. Unset keeps the original parcel generator. */

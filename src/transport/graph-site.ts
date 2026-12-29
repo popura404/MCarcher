@@ -192,6 +192,7 @@ export function routeSite(project:Project,grid:TerrainGrid,graph:NetworkGraph){
   adjacent[c.index]=out
   return out
  }
- return {project,grid,graph,roads,slopes,cells,at,columns,final,support,clear,verify,neighbours,lengths,ringEntries,zones}
+ const ownerAt=(x:number,y:number,z:number)=>written.get(x,y,z)?.owner
+ return {project,grid,graph,roads,slopes,cells,at,columns,final,ownerAt,protectedAt,support,clear,verify,neighbours,lengths,ringEntries,zones}
 }
 export type RouteSite=ReturnType<typeof routeSite>

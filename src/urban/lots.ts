@@ -17,13 +17,15 @@ const uses:Use[]=['warehouse','residential','shop']
 const labels={warehouse:'仓库',residential:'住宅',shop:'商铺'}
 const sizes={warehouse:{minWidth:17,minDepth:13},residential:{minWidth:13,minDepth:13},shop:{minWidth:11,minDepth:11}}
 
-function fit(p:Parcel,style:Use,id:string,seed:number,setback:number,clear:(building:Building)=>boolean){
+function fit(p:Parcel,style:Use,id:string,seed:number,spec:DistrictSpec,clear:(building:Building)=>boolean){
  const {lot,row,start,doors}=p
+ const {setback}=spec,entranceDesign=style==='residential'?spec.entranceDesign:undefined
+ const floorY=lot.y+(entranceDesign?.base.plinthHeight??0)
  const base=makeBuilding(id,0,lot.y,0,{style})
  const width=Math.min(lot.width,base.width),depth=Math.min(lot.depth,base.depth)
  if(width<sizes[style].minWidth||depth<sizes[style].minDepth)return
  const levels=style==='residential'?base.floors+Math.floor(3*variation(seed,lot.id)):base.floors
- const floors=Math.min(levels,Math.floor((lot.bounds.maxY-lot.y-2)/FLOOR_HEIGHT))
+ const floors=Math.min(levels,Math.floor((lot.bounds.maxY-floorY-2)/FLOOR_HEIGHT))
  if(floors<1)return
  const slack=lot.width-width
  // Slide along the curb, preferring the middle. For a loading bay use its
@@ -34,7 +36,7 @@ function fit(p:Parcel,style:Use,id:string,seed:number,setback:number,clear:(buil
   const axis=row.alongX
   const {x,z,rotation}=frontagePose(mid.x,mid.z,axis?0:row.sign,axis?row.sign:0,axis,
    axis?width:depth,axis?depth:width,.5,setback)
-  const b=makeBuilding(id,x,lot.y,z,{style,width,depth,floors,rotation})
+  const b=makeBuilding(id,x,floorY,z,{style,width,depth,floors,rotation,entranceDesign})
   if(!clear(b))continue
   for(let n=0;n<=2*width;n++){
    if(n)b.doorOffset=n%2?(n+1)/2:-n/2
@@ -42,8 +44,12 @@ function fit(p:Parcel,style:Use,id:string,seed:number,setback:number,clear:(buil
    const entry=lanes.find(({door})=>doors.has(axis?door.x:door.z))
    if(!entry)continue
    const {door}=entry
+   if(entranceDesign){
+    const offset=(axis?door.x:door.z)-start-shift,r=entranceDesign.porch.width>>1
+    if(offset<r||offset>=width-r)continue
+   }
    const sidewalk=onRow(row,axis?door.x:door.z,0)
-   return {building:b,entry:door,sidewalk:{...sidewalk,y:door.y}}
+   return {building:b,entry:door,sidewalk:{...sidewalk,y:row.y+1}}
   }
  }
 }
@@ -152,7 +158,7 @@ async function allocate(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,netw
    const {lot}=p,prefix='urban-'+lot.id
    let id=city?.available(prefix,1,use==='residential')??prefix
    for(let n=1;occupied.has(id);n++)id=prefix+'-'+n
-   const match=fit(p,use,id,seed,spec.setback,b=>clear(b,gap))
+   const match=fit(p,use,id,seed,spec,b=>clear(b,gap))
    if(!match)continue
    const {building,entry,sidewalk}=match
    occupied.add(id)

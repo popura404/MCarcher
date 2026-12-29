@@ -2,6 +2,7 @@ import {CROWNS,FACADES,FINISHES,FLOOR_USES,type FloorPlan,type FloorUse,type Fac
 import type {Building} from './model'
 import {canonicalState} from '../engine/states.ts'
 import {buildingPlan,floorLayout} from '../engine/buildings.ts'
+import {entranceDesign,validateEntrance} from '../engine/entrance.ts'
 
 export const facades:Record<Facade,string>={classic:'原有样式',frame:'明框柱网',ribbon:'水平带窗',masonry:'砖砌拱窗',loggia:'花台外廊'}
 export const crowns:Record<Crown,string>={classic:'原有屋顶',parapet:'天窗围檐',plant:'屋顶机组',garden:'屋顶花园'}
@@ -10,11 +11,24 @@ export const finishes:Record<Finish,string>={auto:'默认配色',warm:'暖木',c
 export const defaultTrim='minecraft:gray_concrete'
 export const architectureOptions={facade:FACADES,crown:CROWNS,use:FLOOR_USES,finish:FINISHES}
 export function validateArchitecture(b:Partial<Building>){
+ if(b.entranceDesign!==undefined){
+  // Stored objects must already have complete defaults. Accept shorthand
+  // only at the constructor / edit boundary, never as a partial snapshot.
+  const d=entranceDesign(b.entranceDesign)
+  if(!d||!sameEntrance(b.entranceDesign,d))throw Error('工程中的入口配置不完整')
+  validateEntrance(b as Building)
+ }
  if(b.autoLayout!==undefined&&b.autoLayout!=='classic'&&b.autoLayout!=='program')throw Error('无效的自动陈设布局')
  for(const k of ['facade','crown','use','finish'] as const)
   if(b[k]!==undefined&&!(architectureOptions[k] as readonly unknown[]).includes(b[k]))throw Error('无效建筑参数 '+k)
  if(b.bay!==undefined&&(!Number.isInteger(b.bay)||b.bay<3||b.bay>9))throw Error('开间 bay 应为 3 至 9 格')
  for(const v of [b.trim,b.partition])if(v!==undefined)surface(v)
+}
+function sameEntrance(a:unknown,b:unknown):boolean{
+ if(a===b)return true
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false
+ return Object.keys(a).length===Object.keys(b).length&&Object.entries(b).every(([k,v])=>
+  Object.hasOwn(a,k)&&sameEntrance(Reflect.get(a,k),v))
 }
 function surface(v:unknown){
  if(typeof v!=='string'||v.length>256||/^minecraft:(air|void_air|cave_air)(\[|$)/.test(canonicalState(v)))throw Error('请用有效的非空气方块作为建筑材质')

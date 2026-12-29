@@ -67,7 +67,31 @@ export function walkers(g:DistrictGrid){
   if(rule?.code==='UNKNOWN_ROAD'&&rule.owner===base.objectId)return {code:'UNKNOWN_ROAD',at:below,roadId:rule.id}
   return {axis:allowed,stairs}
  }
- async function search(starts:Point[],goals:Map<number,string>,budget:{visited:number},pause:()=>Promise<void>){
+ // Both route search and the fixed porch/gate runs must follow the same
+ // horizontal, stair-direction and head-sweep rules.
+ function step(from:Point,standing:Standing,dir:number):Point|Obstruction{
+  const {x,y,z}=from,[dx,dz]=normals[dir],nx=x+dx,nz=z+dz
+  if(!(standing.axis&axis(dir)))return {code:'ENTRY_BLOCKED',at:from}
+  if(!inBounds(g.box,nx,y,nz))return {code:'SEARCH_LIMIT',at:{x:nx,y,z:nz}}
+  const next=g.get(nx,y,nz),down=standing.stairs===(dir^2)
+  const up=!down&&classify(next)==='stairs'&&facing(next.state!)===dir
+  if(up||down){
+   const at=up?{x,y:y+2,z}:{x:nx,y:y+1,z:nz}
+   if(!inBounds(g.box,at.x,at.y,at.z))return {code:'SEARCH_LIMIT',at}
+   const sweep=g.get(at.x,at.y,at.z),s=classify(sweep)
+   if(s!=='air')return s==='unknown'?unknown(at,sweep):{code:'ENTRY_BLOCKED',at}
+  }
+  return {x:nx,y:y+(up?1:down?-1:0),z:nz}
+ }
+ function arrival(at:Point,dir:number,from:Point):Standing|Obstruction{
+  const cell=stand(at)
+  if('code' in cell)return cell
+  // Enter a stair's high edge at the same height or from the step above.
+  if(!(cell.axis&axis(dir))||cell.stairs>=0&&cell.stairs!==(from.y<at.y?dir:dir^2))
+   return {code:'ENTRY_BLOCKED',at:{...at,y:at.y-1}}
+  return cell
+ }
+ async function search(starts:Point[],goals:Map<number,string>,budget:{visited:number},pause:()=>Promise<void>,window=g.box){
   const seen=new Uint8Array(g.cells.length),queue:Node[]=[]
   let doubt:Obstruction|undefined,obstacle:Obstruction|undefined
   const reject=(issue:Obstruction)=>{
@@ -76,19 +100,14 @@ export function walkers(g:DistrictGrid){
   }
   function add(at:Point,parent?:Node,dir?:number){
    const {x,y,z}=at
-   if(!inBounds(g.box,x,y-1,z)||!inBounds(g.box,x,y+1,z)){
+   if(!inBounds(window,x,y-1,z)||!inBounds(window,x,y+1,z)){
     reject({code:'SEARCH_LIMIT',at});return
    }
    const index=g.index(x,y,z)
    if(seen[index])return
-   const cell=stand(at)
+   const cell=dir===undefined?stand(at):arrival(at,dir,parent!.at)
    if('code' in cell){reject(cell);return}
    if(g.interior[index])return
-   if(dir!==undefined){
-    if(!(cell.axis&axis(dir)))return
-    // Enter a stair's high edge at the same height or from the step above.
-    if(cell.stairs>=0&&cell.stairs!==(parent!.at.y<y?dir:dir^2))return
-   }
    seen[index]=1
    queue.push({at,stand:cell,distance:parent?parent.distance+1:0,parent})
   }
@@ -98,28 +117,16 @@ export function walkers(g:DistrictGrid){
    if(!(budget.visited++%256))await pause()
    const node=queue[i],{x,y,z}=node.at,roadId=goals.get(g.index(x,y,z))
    if(roadId)return {found:node,roadId}
-   for(const [dir,[dx,dz]] of normals.entries()){
+   for(let dir=0;dir<4;dir++){
     if(!(node.stand.axis&axis(dir)))continue
-    const nx=x+dx,nz=z+dz
-    if(!inBounds(g.box,nx,y,nz)){reject({code:'SEARCH_LIMIT',at:{x:nx,y,z:nz}});continue}
-    // Only a straight stair can change height. The taller of the two head
-    // positions must sweep across the low side without hitting a soffit.
-    const next=g.get(nx,y,nz),down=node.stand.stairs===(dir^2)
-    const up=!down&&classify(next)==='stairs'&&facing(next.state!)===dir
-    if(up||down){
-     const at=up?{x,y:y+2,z}:{x:nx,y:y+1,z:nz}
-     if(!inBounds(g.box,at.x,at.y,at.z)){reject({code:'SEARCH_LIMIT',at});continue}
-     const sweep=g.get(at.x,at.y,at.z),s=classify(sweep)
-     if(s!=='air'){
-      reject(s==='unknown'?unknown(at,sweep):{code:'ENTRY_BLOCKED',at});continue
-     }
-    }
-    add({x:nx,y:y+(up?1:down?-1:0),z:nz},node,dir)
+    const at=step(node.at,node.stand,dir)
+    if('code' in at)reject(at)
+    else add(at,node,dir)
    }
   }
   return {doubt,obstacle}
  }
- return {stand,search}
+ return {stand,search,step,arrival,classify,unknown}
 }
 
 /** Only direction changes go on the wire. Distance still counts every edge. */

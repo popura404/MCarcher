@@ -3,6 +3,7 @@ import {newAssembly,derivedPrefabs} from './assembly-data'
 import {checkShopShape,shopFloorPlans} from './assembly-recipes/shop-house'
 import {cost,checkRange} from './design-limits'
 import {MAX_CELLS,type Budget} from './structure'
+import {checkEntranceSite} from './entrance-site'
 
 export function changedItems(before:Item[],after:Item[]){
  const old=new Map(before.map(o=>[o.id,o]))
@@ -68,6 +69,7 @@ export function checkedEdit(p:Project,next:Item,old?:Item,area?:Bounds,budget=em
   if(prev)checkRange(prev,p,area)
   checkRange(o,p,area)
  }
+ if(next.kind==='building'&&next.entranceDesign)checkEntranceSite(p,next)
  return after
 }
 function replace(objects:Item[],changes:Item[]){
@@ -91,6 +93,8 @@ export function updateGroup(p:Project,next:Item,area?:Bounds):Item[]{
  }
  if(old.kind==='building'&&old.assembly&&next.kind==='building')
   return replace(p.objects,checkedEdit(p,{...next,assembly:old.assembly},old,area))
+ if(old.kind==='building'&&next.kind==='building'&&(old.entranceDesign||next.entranceDesign))
+  return replace(p.objects,checkedEdit(p,next,old,area))
  unlocked([old])
  valid(next)
  return replace(p.objects,[next])
@@ -98,13 +102,21 @@ export function updateGroup(p:Project,next:Item,area?:Bounds):Item[]{
 
 // Only the copies are returned. Their parent is first, so desktop selection
 // can target the newly created group without relying on array indices.
-export function copyGroup(p:Project,o:Item,dx=4,dy=0,dz=4,area?:Bounds):Item[]{
+export function copyGroup(p:Project,o:Item,dx?:number,dy=0,dz?:number,area?:Bounds):Item[]{
  const root=groupRoot(p.objects,o)
- const next={...shift(root,dx,dy,dz),id:uid(),locked:false,hidden:false,name:root.name+' 副本'}
+ // The old four-block nudge would put a raised copy through the source's
+ // plinth. The default follows the facade so the doors stay on one line.
+ if(dx===undefined&&dz===undefined&&root.kind==='building'&&root.entranceDesign){
+  const box=groupBounds(p.objects,root),alongX=root.rotation%180===0
+  dx=alongX?box.maxX-box.minX+5:0
+  dz=alongX?0:box.maxZ-box.minZ+5
+ }
+ const next={...shift(root,dx??4,dy,dz??4),id:uid(),locked:false,hidden:false,name:root.name+' 副本'}
  if(next.kind==='building'&&next.assembly){
   const {recipe,version}=next.assembly
   return checkedEdit(p,{...next,assembly:newAssembly({recipe,version},uid)},undefined,area)
  }
+ if(next.kind==='building'&&next.entranceDesign)return checkedEdit(p,next,undefined,area)
  return [valid(next)]
 }
 export function removeGroup(p:Project,o:Item,area?:Bounds):Item[]{
@@ -113,7 +125,7 @@ export function removeGroup(p:Project,o:Item,area?:Bounds):Item[]{
   throw Error('请用多级道路面板或路网试算预览删路，先检查受影响入口及转向')
  const members=groupItems(p.objects,o)
  unlocked(members)
- if(area||members.length>1)for(const v of members)checkRange(v,p,area)
+ if(area||members.length>1||o.kind==='building'&&o.entranceDesign)for(const v of members)checkRange(v,p,area)
  const ids=new Set(members.map(v=>v.id))
  return p.objects.filter(v=>!ids.has(v.id))
 }
@@ -121,6 +133,8 @@ export function detachGroup(p:Project,o:Item):Item[]{
  const members=groupItems(p.objects,o)
  if(members.length===1)throw Error('对象没有联动构件')
  unlocked(members)
+ if(members.some(v=>v.kind==='building'&&v.assembly?.recipe==='shop-house'&&v.entranceDesign))
+  throw Error('请先关闭商住楼台基和门廊，再解除关联，以免四铺失去入口')
  return replace(p.objects,members.map(v=>{
   if(v.kind==='building'){const {assembly,...item}=v;return item}
   if(v.kind==='prefab'){const {binding,...item}=v;return item}

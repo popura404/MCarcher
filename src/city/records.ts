@@ -1,4 +1,6 @@
 import {EDGE} from '../design-limits'
+import {makeBuilding} from '../../engine/index.ts'
+import {validateArchitecture} from '../architecture'
 import type {Bounds,Point} from '../model'
 import type {DistrictLot} from '../urban/types'
 import {CITY_ALGORITHM,type CityRecord} from './types'
@@ -40,12 +42,12 @@ function reference(ref:{id:string,revision:number}){
 // The frontage runs along X for north/south lots and along Z otherwise.
 // Changing a road grade may move the curb while a retained door stays put.
 // The setback is measured from the parcel edge, not that retained doorway.
-function geometry(l:DistrictLot,a:Bounds,setback:number){
+function geometry(l:DistrictLot,a:Bounds,setback:number,rise:number){
  const {bounds:b,front,entry,sidewalk}=l
  box(b,a)
  record(entry,'x y z');point(entry,b)
  record(sidewalk,'x y z');point(sidewalk,a)
- valid(l.y===b.minY&&entry.y===l.y+1&&sidewalk.y===entry.y)
+ valid(l.y===b.minY&&entry.y===l.y+1+rise&&sidewalk.y===l.y+1)
  const alongX=front==='north'||front==='south'
  const dx=b.maxX-b.minX+1,dz=b.maxZ-b.minZ+1
  valid(l.width===(alongX?dx:dz)&&l.depth===(alongX?dz:dx))
@@ -77,7 +79,12 @@ export function validateCityPlans(list:CityRecord[]){
    valid(names.length&&names.every(k=>/^[a-z]+(?:-\d+)?$/.test(k)))
   }
   const {spec,links,local}=plan
-  record(spec,'area city connections counts seed mainWidth branchWidth sidewalk spacing maxSlope setback gap waterBuffer noBuild keepIds excludedLotIds zoning styles appearance')
+  record(spec,'area city connections counts seed mainWidth branchWidth sidewalk spacing maxSlope setback gap waterBuffer noBuild keepIds excludedLotIds zoning styles appearance entranceDesign')
+  const entrance=spec.entranceDesign
+  if(entrance!==undefined){
+   validateArchitecture({...makeBuilding('home',0,0,0,{style:'residential'}),entranceDesign:entrance})
+   valid(spec.setback>=entrance.porch.depth+entrance.base.plinthHeight+1)
+  }
   valid(spec.appearance===undefined||spec.appearance==='frontage-v1')
   box(spec.area)
   const a=spec.area,w=a.maxX-a.minX+1,d=a.maxZ-a.minZ+1
@@ -149,6 +156,7 @@ export function validateCityPlans(list:CityRecord[]){
    }else valid(l.entry===undefined)
   }
   const parcels=new Set<string>()
+  const bodies=new Map<string,Bounds>()
   const owned=new Map(links.map(l=>[l.id,l]))
   if(plan.defaults!==undefined){
    record(plan.defaults,'gap seed')
@@ -166,7 +174,8 @@ export function validateCityPlans(list:CityRecord[]){
     valid(['built','available','excluded','blocked'].includes(l.status)&&['north','south','east','west'].includes(l.front))
     const road=owned.get(l.roadId)
     valid(road?road.stage==='network':l.status==='blocked')
-    geometry(l,a,spec.setback)
+    const door=l.use==='residential'?entrance:undefined
+    geometry(l,a,spec.setback,door?.base.plinthHeight??0)
     const built=l.status==='built'
     valid(built===(l.buildingId!==undefined)&&built===(l.use!==undefined))
     if(l.buildingId!==undefined){
@@ -175,8 +184,21 @@ export function validateCityPlans(list:CityRecord[]){
      const building=owned.get(l.buildingId)
      valid(road&&building?.lot===l.id&&building.entry&&building.needs.includes(l.roadId))
      point({...l.sidewalk,y:l.y},road.area)
-     box(building.area,l.bounds)
-     facade(l,building.area)
+     // The saved link includes all writes, but the parcel ends at the
+     // facade. Remove only the documented projection on its front side.
+     const body={...building.area}
+     if(door){
+      const run=door.porch.depth+door.base.plinthHeight,r=door.porch.width>>1
+      if(l.front==='north')body.minZ+=run
+      if(l.front==='south')body.maxZ-=run
+      if(l.front==='west')body.minX+=run
+      if(l.front==='east')body.maxX-=run
+      valid(l.front==='north'||l.front==='south'?
+       l.entry.x-r>=body.minX&&l.entry.x+r<=body.maxX:l.entry.z-r>=body.minZ&&l.entry.z+r<=body.maxZ)
+     }
+     box(body,l.bounds)
+     facade(l,body)
+     bodies.set(building.id,body)
      valid(building.entry.x===l.entry.x&&building.entry.y===l.entry.y&&building.entry.z===l.entry.z)
      occupied.delete(l.id)
     }
@@ -187,7 +209,7 @@ export function validateCityPlans(list:CityRecord[]){
    // its parent wall. Check the recorded boxes, never the live objects.
    for(const l of links)if(l.stage==='buildings'&&!l.lot){
     const parents=l.needs.map(n=>owned.get(n)).filter(n=>n?.lot)
-    valid(parents.length===1&&attached(l.area,parents[0]!.area))
+    valid(parents.length===1&&attached(l.area,bodies.get(parents[0]!.id)!))
    }
   }
   valid(Array.isArray(local)&&local.length<=8192)

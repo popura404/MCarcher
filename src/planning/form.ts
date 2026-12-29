@@ -1,6 +1,6 @@
 import {$,escapeHtml as esc} from '../api'
 import {center,hit,limit,type Bounds,type Point} from '../model'
-import {check,field,get,icon,number,pair} from '../ui'
+import {check,field,get,icon,number,pair,select} from '../ui'
 import {districtSpec,DISTRICT_DEFAULTS,DEFAULT_COUNTS,SHADED_COUNTS,shadedDefaults} from '../urban/spec'
 import type {Connection,DistrictSpec} from '../urban/types'
 import type {planChoices} from './choices'
@@ -37,6 +37,7 @@ export function planFields(area:Bounds,choices:string){
  <div class="planGroup">
   <div class="planRow"><b>建筑目标</b><span>单位 · 栋</span><button type="button" id="planOnlyRoads">仅规划路网</button></div>
   <label class="planRow">${check('shaded',false)}林荫商住街</label>
+  ${field('沿街住宅台基',select('planPlinth','off',{off:'不设门廊',0:'平进平台',1:'1 格',2:'2 格',3:'3 格',4:'4 格'}))}
   <p id="shadedHint" hidden>住宅按商住楼计，每栋 4 间底商。请选平地，用东西向或南北向直路，退距 5–12 格。可排除整栋地块。整街为静态组合，单独编辑主体时门面保持原位。</p>
   ${pair(field('仓库',number('warehouse',DEFAULT_COUNTS.warehouse,0,128),true),field('住宅',number('residential',DEFAULT_COUNTS.residential,0,128),true),field('商铺',number('shop',DEFAULT_COUNTS.shop,0,128),true))}
   ${pair(setting('setback','临街退距',1,14),setting('gap','楼间距',1,32))}
@@ -66,6 +67,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    ordinary=undefined
   }
   shaded.checked=on
+  get('planPlinth').disabled=on
   water.disabled=on
   $('shadedHint').hidden=!on
   for(const k of ['warehouse','shop','spacing','appearance','planZone.warehouse','planZone.shop','planStyle.warehouse','planStyle.shop','planStyle.residential'])
@@ -73,6 +75,12 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
   $<HTMLSelectElement>('planTheme').disabled=on
  }
  shaded.onchange=()=>setShaded(shaded.checked)
+ let entrance:DistrictSpec['entranceDesign']
+ const plinth=get('planPlinth')
+ plinth.onchange=()=>{
+  entrance=undefined
+  if(plinth.value!=='off')get('setback').value=String(Math.max(num('setback'),Number(plinth.value)+3))
+ }
  water.addEventListener('input',()=>{shaded.disabled=water.value!=='off'})
  const confirm=$('planUseBounds')
  confirm.hidden=hasArea
@@ -195,6 +203,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
     choices.zoning=choices.zoning?.residential?{residential:choices.zoning.residential}:undefined
    }
    return districtSpec(vp.project,{
+    ...(!shaded.checked&&plinth.value!=='off'?{entranceDesign:entrance??{plinthHeight:Number(plinth.value)}}:{}),
     area:readBox(),connections,counts:{warehouse:num('warehouse'),residential:num('residential'),shop:num('shop')},
     ...Object.fromEntries(Object.keys(DISTRICT_DEFAULTS).map(k=>[k,num(k)])),
     ...choices,...preserve.read(),excludedLotIds,city:city.read(),shaded:shaded.checked
@@ -209,6 +218,8 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    return spec
   },
   write(spec:DistrictSpec){
+   entrance=spec.entranceDesign
+   plinth.value=String(entrance?.base.plinthHeight??'off')
    setShaded(!!spec.shaded)
    shaded.disabled=!!spec.city
    confirm.hidden=true

@@ -1,8 +1,10 @@
-import {buildingEntrances,inBounds,quarter} from '../engine/index.ts'
+import {buildingGroundY,inBounds} from '../engine/index.ts'
 import {bounds,dims,touches,type Bounds,type Building,type Item,type Point} from './model'
 import type {SamplingContext} from './agent-sample'
 import {districtSampler,SearchLimit,type DistrictCell,type DistrictGrid} from './district-sample'
 import {turns,uncertain,walkers,type Obstruction} from './district-walk'
+import {checkLane,entryGroups,type EntryGroup} from './district-entry'
+export {districtEntries,entryGroups} from './district-entry'
 
 const hints={
  ENTRY_BLOCKED:'检查主门上下半扇、朝向及门内外两格净空。',
@@ -24,6 +26,7 @@ export interface DistrictIssue {
  code:Code
  severity:'error'|'warning'|'info'
  buildingId:string
+ entryKey?:string
  blockerId:string|null
  previousId?:string
  roadId?:string
@@ -35,8 +38,7 @@ export interface DistrictIssue {
  baseUnknown?:boolean
  hint:string
 }
-export interface DistrictBuilding {
- id:string
+interface EntryResult {
  status:Status
  entry:Point|null
  entryWidth:number
@@ -49,6 +51,10 @@ export interface DistrictBuilding {
  path?:Point[]
  pathTruncated?:boolean
 }
+export interface DistrictBuilding extends EntryResult {
+ id:string
+ entries?:(EntryResult&{key:string,role:string,required:boolean,minWidth:number})[]
+}
 export interface DistrictReport {
  entryOnly:boolean
  complete:boolean
@@ -60,23 +66,27 @@ export interface DistrictReport {
  stats:ReturnType<typeof districtSampler>['stats']
 }
 
-/** One channel per main door leaf or loading bay cell. Service doors cannot
- * rescue a blocked main entrance. All coordinates are feet positions. */
-export function districtEntries(b:Building){
- return buildingEntrances(b).map(({x,z,dx,dz})=>{
-  const at=(d:number)=>({x:x+d*dx,y:b.y+1,z:z+d*dz})
-  return {door:at(0),inside:at(-1),outside:at(1)}
- })
-}
-type Channels=ReturnType<typeof districtEntries>
-function windowFor(lanes:Channels,radius:number,entryOnly:boolean):Bounds|null{
+function windowFor(lanes:EntryGroup['lanes'],radius:number,entryOnly:boolean,o:Item):Bounds|null{
  if(!lanes.length)return null
- const points=entryOnly?lanes.flatMap(l=>[l.inside,l.outside]):lanes.map(l=>l.outside)
+ const points=entryOnly?lanes.flatMap(l=>[...l.aisle,...l.run]):lanes.map(l=>l.outside)
  const xs=points.map(p=>p.x),zs=points.map(p=>p.z),r=entryOnly?0:radius
  // The sampled band supports four steps above and below the threshold.
  const y=points[0].y,pad=entryOnly?1:5
  return {minX:Math.min(...xs)-r,maxX:Math.max(...xs)+r,minZ:Math.min(...zs)-r,maxZ:Math.max(...zs)+r,
-  minY:y-pad,maxY:y+pad}
+  minY:o.kind==='building'&&o.entranceDesign?.porch?Math.min(y-pad,buildingGroundY(o)-1):y-pad,maxY:y+pad}
+}
+
+// A narrow exterior search must not crop a shop's own reserved aisle.
+// The extra interior cells never enlarge any entrance's search window.
+function sampleWindow(lanes:EntryGroup['lanes'],radius:number,entryOnly:boolean,o:Item){
+ const box=windowFor(lanes,radius,entryOnly,o)
+ if(!entryOnly&&box&&o.kind==='building'&&o.assembly?.recipe==='shop-house'){
+  for(const lane of lanes)for(const p of lane.aisle){
+   box.minX=Math.min(box.minX,p.x);box.maxX=Math.max(box.maxX,p.x)
+   box.minZ=Math.min(box.minZ,p.z);box.maxZ=Math.max(box.maxZ,p.z)
+  }
+ }
+ return box
 }
 
 function selection(ctx:SamplingContext,args:unknown){
@@ -112,40 +122,50 @@ function selection(ctx:SamplingContext,args:unknown){
    if(selected.size>=32)throw Error('区域内巡检对象超过 32 个，请缩小范围或分批巡检')
    selected.add(o)
   }
-  for(const o of hits)if(!o.hidden&&o.kind==='building'&&districtEntries(o).some(l=>includes(l.door)||includes(l.outside)))append(o)
+  for(const o of hits)if(!o.hidden&&o.kind==='building'&&entryGroups(o).some(e=>
+   e.lanes.some(l=>includes(l.door)||l.run.some(includes))))append(o)
   if(!selected.size)for(const o of hits)if(!o.hidden&&o.kind==='prefab'&&!o.binding&&touches(bounds(o),box))append(o)
  }
  return {items:[...selected],radius,includePath:!!a.includePath}
 }
 
 type AddIssue=(code:Code,at:Point|null,severity?:DistrictIssue['severity'],roadId?:string)=>void
-async function inspect(g:DistrictGrid,b:Building,lanes:Channels,result:DistrictBuilding,
+async function inspect(g:DistrictGrid,b:Building,entry:EntryGroup,result:EntryResult,
  report:DistrictReport,includePath:boolean,add:AddIssue,pause:()=>Promise<void>):Promise<Status>{
- const {stand,search}=walkers(g),normal=(quarter(b.rotation)+2)%4
- const open:Channels=[]
- let blocked:Obstruction|undefined,doubt:Obstruction|undefined
- for(const lane of lanes){
-  let failure:Obstruction|undefined
-  for(const p of [lane.inside,lane.door,lane.outside]){
-   const check=stand(p,normal,p===lane.door&&b.style!=='warehouse')
-   if('code' in check){
-    failure=check
-    if(!uncertain(check))break
-   }
+ const walk=walkers(g),{stand,search}=walk
+ const {lanes,minWidth}=entry
+ const checks=lanes.map(l=>checkLane(g,walk,b,l))
+ const blocked=checks.find(f=>f&&!uncertain(f)),doubt=checks.find(f=>f&&uncertain(f))
+ // Keep runs separate. Multiple leaves can converge on a single narrow
+ // stair, so a two-lane claim also needs two distinct landing cells.
+ function measure(allowUnknown:boolean){
+  const open:EntryGroup['lanes']=[]
+  let max=0,start=0
+  for(let i=0;i<=lanes.length;i++){
+   const issue=checks[i]
+   if(i<lanes.length&&(!issue||allowUnknown&&uncertain(issue)))continue
+   const run=lanes.slice(start,i)
+   const width=b.entranceDesign?new Set(run.map(l=>{
+    const p=l.run.at(-1)!
+    return p.x+','+p.z
+   })).size:run.length
+   max=Math.max(max,width)
+   if(width>=minWidth)open.push(...run)
+   start=i+1
   }
-  if(!failure)open.push(lane)
-  else if(uncertain(failure))doubt??=failure
-  else blocked??=failure
+  return {max,open}
  }
- result.openWidth=open.length
+ const {max,open}=measure(false)
+ const maxPotential=doubt?measure(true).max:max
+ result.openWidth=max
  if(blocked){
   const {at,code,roadId}=blocked
-  if(open.length||doubt)add('ENTRY_PARTIAL',at,'warning',roadId)
+  if(maxPotential>=entry.minWidth)add('ENTRY_PARTIAL',at,'warning',roadId)
   else add(code,at,'error',roadId)
   if(g.get(at.x,at.y,at.z).previousId)add('OBJECT_OVERWRITE',at)
  }
- if(doubt){add(doubt.code,doubt.at,'warning',doubt.roadId);report.complete=false}
- if(!open.length)return doubt?'unknown':'fail'
+ if(doubt){add(doubt.code,doubt.at,'warning',doubt.roadId);if(entry.required)report.complete=false}
+ if(!open.length)return maxPotential>=entry.minWidth?'unknown':'fail'
  result.entry=open[0].door
  result.start=open[0].outside
  if(report.entryOnly)return 'pass'
@@ -154,6 +174,7 @@ async function inspect(g:DistrictGrid,b:Building,lanes:Channels,result:DistrictB
  // sidewalk or even its absence. Ignore superseded or protected surfaces.
  if(doubt?.code==='UNKNOWN_ROAD')return 'unknown'
  for(const {x,y,z,roadId} of g.unverifiedRoads){
+  if(!inBounds(result.bounds!,x,y,z))continue
   const index=g.index(x,y,z)
   if(y+2>g.box.maxY||g.cells[index].objectId!==roadId)continue
   add('UNKNOWN_ROAD',{x,y,z},'warning',g.restricted.get(index)?.id)
@@ -166,6 +187,7 @@ async function inspect(g:DistrictGrid,b:Building,lanes:Channels,result:DistrictB
  let surfaces=0,unverified:Obstruction|undefined
  for(const s of g.sidewalks){
   const {x,y,z,roadId}=s
+  if(!inBounds(result.bounds!,x,y,z))continue
   if(y+2>g.box.maxY)continue
   if(!(surfaces++%512))await pause()
   const base=g.get(x,y,z),feet={x,y:y+1,z},index=g.index(x,y+1,z)
@@ -182,7 +204,7 @@ async function inspect(g:DistrictGrid,b:Building,lanes:Channels,result:DistrictB
   add('SIDEWALK_OCCUPIED',at,'warning',roadId)
  }
  if(!surfaces){add('NO_SIDEWALK_TARGET',result.start,'info');return 'not_applicable'}
- const path=await search(open.map(l=>l.outside),goals,report.stats,pause)
+ const path=await search(open.map(l=>l.outside),goals,report.stats,pause,result.bounds!)
  if(path.found){
   const corners=turns(path.found),start=corners[0]
   result.entry=open.find(l=>l.outside===start)!.door
@@ -209,19 +231,22 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
  const {items,radius,includePath}=selection(ctx,args)
  const summary={pass:0,fail:0,unknown:0,not_applicable:0}
  const report:DistrictReport={entryOnly,complete:true,truncated:false,summary,buildings:[],issues:[],issueCount:0,stats:sampler.stats}
- const lanes=items.map(o=>o.kind==='building'?districtEntries(o):[])
- const grids=await sampler.sample(lanes.map(l=>windowFor(l,radius,entryOnly)))
+ const groups=items.map(o=>o.kind==='building'?entryGroups(o):[])
+ const lanes=groups.map(entries=>entries.flatMap(e=>e.lanes))
+ const grids=await sampler.sample(lanes.map((l,i)=>sampleWindow(l,radius,entryOnly,items[i])))
  for(const [i,o] of items.entries()){
   await sampler.pause()
   const g=grids[i],doors=lanes[i]
   grids[i]=undefined
   const result:DistrictBuilding={id:o.id,status:'unknown',entry:doors[0]?.door??null,entryWidth:doors.length,
    openWidth:0,start:null,target:null,roadId:null,distance:null,bounds:g?.box??null}
+  let current:EntryGroup|undefined
   const add:AddIssue=(code,at,severity='warning',roadId)=>{
    const cell=code==='SEARCH_LIMIT'||code==='NO_SIDEWALK_TARGET'?null:at&&g?.get(at.x,at.y,at.z)
    const hint=roadId&&(code==='ENTRY_BLOCKED'||code==='ENTRY_PARTIAL')?
     roadId===cell?.objectId?'入口脚下路面禁止步行，请检查道路等级与过街设置。':'同层交汇的道路等级不允许直接步行接入，请检查道路分层或改道。':hints[code]
-   report.issues.push({code,severity,buildingId:o.id,blockerId:cell?.objectId??null,at,
+   report.issues.push({code,severity:current&&!current.required&&severity==='error'?'warning':severity,
+    buildingId:o.id,blockerId:cell?.objectId??null,at,...(current?{entryKey:current.key}:{}),
     state:cell?.state??null,source:cell?.source??null,hint,
     ...(cell?.previousId?{previousId:cell.previousId}:{}),...(roadId?{roadId}:{}),
     ...(cell?.protected?{protected:true}:{}),...(cell?.blockEntity?{blockEntity:true}:{}),
@@ -230,14 +255,34 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
   if(o.kind!=='building'){
    result.status='not_applicable'
    add('NO_ENTRY_METADATA',null,'info')
-  }else if(!g)add('SEARCH_LIMIT',result.entry)
-  else try{
-   await sampler.overlay(g)
-   result.status=await inspect(g,o,doors,result,report,includePath,add,sampler.pause)
-   if(g.incomplete)report.complete=false
-  }catch(e){
-   if(!(e instanceof SearchLimit))throw e
-   add('SEARCH_LIMIT',result.entry)
+  }else{
+   const entries:NonNullable<DistrictBuilding['entries']>=groups[i].map(({key,role,required,minWidth,lanes})=>({
+    key,role,required,minWidth,status:'unknown',entry:lanes[0]?.door??null,entryWidth:lanes.length,
+    openWidth:0,start:null,target:null,roadId:null,distance:null,bounds:g?windowFor(lanes,radius,entryOnly,o):null
+   }))
+   try{
+    if(!g)throw new SearchLimit()
+    await sampler.overlay(g)
+    for(const [index,group] of groups[i].entries()){
+     current=group
+     entries[index].status=await inspect(g,o,group,entries[index],report,includePath,add,sampler.pause)
+    }
+    if(g.incomplete)report.complete=false
+   }catch(e){
+    if(!(e instanceof SearchLimit))throw e
+    add('SEARCH_LIMIT',current?.lanes[0]?.door??result.entry)
+   }
+   const required=entries.filter(e=>e.required)
+   if(required.some(e=>e.status==='unknown'))report.complete=false
+   const pick=required.find(e=>e.status==='fail')??required.find(e=>e.status==='unknown')??
+    required.find(e=>e.status==='not_applicable')??required.find(e=>e.key==='main')??required[0]
+   if(pick){
+    const {key,role,required:needed,minWidth,...representative}=pick
+    Object.assign(result,representative)
+    result.entryWidth=required.reduce((sum,e)=>sum+e.entryWidth,0)
+    result.openWidth=required.reduce((sum,e)=>sum+e.openWidth,0)
+   }
+   if(entries.length>1||o.entranceDesign)result.entries=entries
   }
   if(result.status==='unknown')report.complete=false
   summary[result.status]++

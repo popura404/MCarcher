@@ -1,4 +1,4 @@
-import {BUILD_LIMIT,limitInt,quarter,roadRadius} from '../engine/model.ts'
+import {BUILD_LIMIT,limitInt,objectBounds,quarter,roadRadius} from '../engine/model.ts'
 import {buildingGeometry} from '../engine/building-geometry.ts'
 import type {Item,Point} from './model'
 
@@ -167,6 +167,11 @@ export class SceneIndex {
    // The index also serves overview coordinates outside the playable range.
    const x=Math.round(o.x),z=Math.round(o.z)
    if(o.kind==='building'){
+    if(o.entranceDesign){
+     const a=objectBounds(o)
+     this.add(e,a.minX,a.maxX,a.minZ,a.maxZ)
+     return
+    }
     const {width,depth}=buildingGeometry({width:limitInt(o.width,11,BUILD_LIMIT,31),
       depth:limitInt(o.depth,11,BUILD_LIMIT,21),rotation:o.rotation})
     this.add(e,x,x+width-1,z,z+depth-1)

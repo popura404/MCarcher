@@ -227,7 +227,10 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    try{charge(items,clip)}catch{throw new SearchLimit()}
    // Even a building with several doors is not a pedestrian shortcut.
    for(const o of items)if(o.kind==='building'&&!o.hidden){
-    const a=clipBounds(bounds(o),clip),geo=buildingGeometry(o)
+    const geo=buildingGeometry(o)
+    // Construction bounds also contain the walkable outdoor porch. Only
+    // the building shell is off limits to a pedestrian route.
+    const a=clipBounds({...bounds(o),minX:o.x,minZ:o.z,maxX:o.x+geo.width-1,maxZ:o.z+geo.depth-1},clip)
     for(let row=a.minZ;row<=a.maxZ;row++){
      let left=a.minX,right=a.maxX
      // Each row of the rotated rectangle is a single run of occupied cells.

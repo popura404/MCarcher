@@ -1,4 +1,4 @@
-import {buildingEntrances,buildingGeometry,buildingPlan,generate,FLOOR_HEIGHT,makeBuilding,quarter,transformState,type Building,type DetailBox} from '../engine/index.ts'
+import {buildingEntries,buildingGroundY,buildingEntrances,buildingGeometry,buildingPlan,generate,FLOOR_HEIGHT,makeBuilding,quarter,transformState,type Building,type DetailBox} from '../engine/index.ts'
 import {floorLayout} from '../engine/buildings.ts'
 import {inverseXZ,isAir} from '../engine/states.ts'
 import {auditBuilding,isInteriorLamp} from './building-audit'
@@ -72,6 +72,7 @@ function floorMap(b:Building,index:number,y:number,g:ReturnType<typeof geometry>
   const grid=new Array<string>(n*(H+1))
   generate([b],(x,Y,z,state)=>{
     const [u,v]=inverseXZ(x-b.x,z-b.z,w,d,turn,false)
+    if(u<0||u>=w||v<0||v>=d)return
     grid[(Y-y)*n+v*w+u]=state
   },{minY:y,maxY:y+H})
   const partition=new Uint8Array(n)
@@ -163,6 +164,7 @@ export function inspectBuilding(input:Building,level?:number){
     return {...i,local:{x,y:i.at.y-b.y-i.index*H,z}}
   })
   return {width:b.width,depth:b.depth,style:b.style,rotation:b.rotation,...audit,
+    ...(b.entranceDesign?{entranceDesign:b.entranceDesign,groundY:buildingGroundY(b),floorY:b.y,entries:buildingEntries(b)}:{}),
     levels:level===undefined?levels:levels.filter(l=>l.index===level),issueCount:issues.length,issues:locations,
     ...(level===undefined?{}:{plan:levelPlan(b,level,audit.complete)})}
 }

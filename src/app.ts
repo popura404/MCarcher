@@ -1,4 +1,5 @@
 import {version as appVersion} from '../package.json'
+import {buildingGroundY,entranceDesign,porchParts} from '../engine/index.ts'
 import {makeBuilding,makePrefab,makeRoad,buildingPlan,buildingGeometry,normalizeBuildingRotation,AIR} from '../engine/index.ts'
 import {buildingOutline,attachmentColumns,drawAttachment} from './building-outline'
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
@@ -340,7 +341,15 @@ function inspector(){
    const shape=shop?'<p>固定住宅主体 25 × 13 格，门偏移 +10。降层时保留上层装修，首次加层时自动布置住宅。</p>'+fx('floors','楼层（2–17）',o.floors,2,17):
     field('类型',select('style',o.style,styles))+pair(fx('width','面宽',o.width,11,512),fx('depth','进深',o.depth,11,512))+pair(fx('floors','楼层',o.floors,1,48),fx('doorOffset','门偏移',o.doorOffset,-256,256))
    s+=propertyGroup('建筑布局',btn('architecture','Building2','整楼设计 · 外墙与内饰','查看立面、平面、布置家具或复制标准层','archOpen bordered')+
-    shape+buildingAngle(o.rotation,shop)+field('室内陈设',check('furnished',o.furnished))+field('房间隔断',check('split',o.split))+pair(b('floor','Layers2','逐层查看'),b('editLevel','PencilRuler','分层微调')))
+    shape+buildingAngle(o.rotation,shop||!!o.entranceDesign)+field('室内陈设',check('furnished',o.furnished))+field('房间隔断',check('split',o.split))+pair(b('floor','Layers2','逐层查看'),b('editLevel','PencilRuler','分层微调')))
+   const entry=o.entranceDesign,porch=entry?.porch
+   s+=propertyGroup('台基与入口',field('实心台基与门廊',check('entry.enabled',!!entry))+
+    (porch&&entry?'<p>地面 Y '+buildingGroundY(o)+' · 门槛 Y '+o.y+' · 门前需留 '+(porch.depth+entry.base.plinthHeight+1)+' 格</p>'+
+     pair(fx('entry.height','台基高',entry.base.plinthHeight,0,4),fx('entry.depth','平台深',porch.depth,1,4))+
+     pair(field('平台宽',select('entry.width',porch.width,{3:'3',5:'5',7:'7',9:'9'})),
+      field('直梯宽',select('entry.stairWidth',porch.stairWidth,{1:'1',3:'3',5:'5',7:'7'})))+
+     field('门槛材料',input('entry.thresholdMaterial',porch.thresholdMaterial))+
+     field('台阶材料',input('entry.stairMaterial',porch.stairMaterial)):'<p>适用于平地和四向建筑。启用时保留地面标高。</p>'))
    s+=propertyGroup('建筑材质',mat('wall','外墙',o.wall)+mat('roof','屋面',o.roof)+mat('floor','地板',o.floor)+mat('glass','窗户',o.glass)+(o.facade&&o.facade!=='classic'?mat('trim','收边',o.trim||defaultTrim):''))
   }else if(o.kind==='prefab')s+=propertyGroup('投影参数',field('旋转',select('rotation',o.rotation,{0:'0°',90:'90°',180:'180°',270:'270°'}))+field('镜像',check('mirror',o.mirror))+field('用空气清除原方块',check('includeAir',o.includeAir))+b('palette','Paintbrush','替换投影材质')+o.template.warnings.map(s=>'<p class="warn">'+esc(s)+'</p>').join(''))
   else s+=propertyGroup('地形尺寸','<p>源图 '+(o.sourceWidth??o.width)+' × '+(o.sourceDepth??o.depth)+' 像素</p>'+pair(fx('width','宽',o.width,1,1048576),fx('depth','深',o.depth,1,1048576))+field('采样',select('sampling',o.sampling||'linear',{linear:'双线性 · 平滑',nearest:'最近邻 · 保持台阶'}))+field('东西翻转',check('flipX',!!o.flipX))+field('南北翻转',check('flipZ',!!o.flipZ)))+propertyGroup('高度映射',pair(fx('min','黑点',o.min,-2048,2047),fx('max','白点',o.max,-2048,2047))+field('黑白反转',check('invert',o.invert))+field('低地填水',check('water',o.water))+(o.water?fx('sea','填水至 Y',o.sea,-2048,2047):'')+mat('material','表层',o.material)+'<p>以原地面 Y 为基准挖填。启用填水时所有低于水位的列都会填入水。</p>')
@@ -365,6 +374,20 @@ $('inspector').addEventListener('change',e=>{
   if(tool==='brush'&&k==='brushY'){brushY=Number(data);return}
   if(area&&tool==='area'){const next={...area,[k]:data};if(dims(next).some(n=>n<1))throw Error('最小值不能超过最大值');area=next;vp.invalidate(false,false);render();return}
   const o=current();if(!o)return
+  if(o.kind==='building'&&k.startsWith('entry.')){
+   const ground=buildingGroundY(o),d=o.entranceDesign??entranceDesign({plinthHeight:0})
+   const next={...o,y:ground}
+   if(k==='entry.enabled'&&!data)delete next.entranceDesign
+   else{
+    const key=k.slice(6)
+    const raw=key==='enabled'?d:key==='height'?{...d,base:{...d.base,plinthHeight:data}}:
+     {...d,porch:{...d.porch,[key]:key.endsWith('Material')?data:Number(data)}}
+    next.entranceDesign=entranceDesign(raw)
+    next.y=ground+(next.entranceDesign?.base.plinthHeight??0)
+   }
+   update(next,'调整台基与入口')
+   return
+  }
   if(o.kind==='building'&&o.id===levelId){
    if(k==='levelIndex'){levelIndex=Number(data);slice(o.y+levelIndex*5+4);return}
    if(k.startsWith('level.')){update(adjustFloor(o,levelIndex,k.slice(6),data as number|boolean),'调整第 '+(levelIndex+1)+' 层');return}
@@ -439,7 +462,8 @@ function hitTest(sx:number,sy:number){
   owner=cells.sort((a,b)=>Math.abs(a.y-pick.y)-Math.abs(b.y-pick.y)||b.y-a.y)[0]?.roadId
  }
  return objects.reverse().find(o=>{
-  if(o.kind==='building')return buildingGeometry(o).contains(pick.x-o.x,pick.z-o.z)
+  if(o.kind==='building')return buildingGeometry(o).contains(pick.x-o.x,pick.z-o.z)||
+   !!o.entranceDesign&&porchParts(o).some(a=>a.kind!=='landing'&&hit(a,pick.x,pick.z))
   if(o.kind==='prefab'&&o.binding&&!o.rotation&&!o.mirror){
    if(!hit(bounds(o),pick.x,pick.z))return false
    return attachmentColumns(o.template).has(pick.x-o.x+(pick.z-o.z)*o.template.width)
@@ -788,7 +812,8 @@ async function save(as=false){
  const preserveOriginal=requiresNewFile(originalFormat,format,savedFeatures,features)
  if(preserveOriginal){
   as=true
-  const reason=features.shop&&!savedFeatures.shop?'首次保存联动商住楼':
+  const reason=features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
+   features.shop&&!savedFeatures.shop?'首次保存联动商住楼':
    features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'工程将升级到 v'+format.at(-1)
   toast(reason+'，请另存新文件以保留原工程')
  }

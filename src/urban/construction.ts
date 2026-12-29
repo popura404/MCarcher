@@ -1,5 +1,5 @@
-import {generate,type Emit} from '../../engine/index.ts'
-import {bounds,type Building,type Item,type Project} from '../model'
+import {buildingGroundY,buildingRegions,generate,type Emit} from '../../engine/index.ts'
+import type {Building,Item,Project} from '../model'
 import {paintStyle,styleMaterialIssues} from '../styles/paint'
 import {resolveStyle} from '../styles/presets'
 import {appearanceSummary} from './lot-appearance'
@@ -98,13 +98,13 @@ export function inspectConstruction(items:Item[],survey:Survey,spec:DistrictSpec
  }
  generate(items.filter(o=>o.kind==='road'),emit,area)
  for(const o of items)if(o.kind==='building'){
-  const b=bounds(o)
-  for(let z=b.minZ;z<=b.maxZ;z++)for(let x=b.minX;x<=b.maxX;x++){
+  const y=buildingGroundY(o)
+  for(const b of buildingRegions(o))for(let z=b.minZ;z<=b.maxZ;z++)for(let x=b.minX;x<=b.maxX;x++){
    const ground=survey.at(x,z),i=column(x,z)
-   if(ground.y!==o.y||ground.blocked||ground.water||ground.buffer||mask[i])
-    issue(o.id,x,o.y,z,mask[i]?'与其他地基或道路重叠':ground.blocked??'地基不完整或与实测地形不同高')
-   else if(ground.supportY===undefined||ground.supportY>o.y-supportLayers)
-    issue(o.id,x,o.y,z,'地基下方缺少连续支撑')
+   if(ground.y!==y||ground.blocked||ground.water||ground.buffer||mask[i])
+    issue(o.id,x,y,z,mask[i]?'与其他地基或道路重叠':ground.blocked??'地基不完整或与实测地形不同高')
+   else if(ground.supportY===undefined||ground.supportY>y-supportLayers)
+    issue(o.id,x,y,z,'地基下方缺少连续支撑')
    mask[i]=2
    measures.footprintColumns++
   }

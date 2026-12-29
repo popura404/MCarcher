@@ -4,6 +4,7 @@ import { interiorPalette, makeInterior } from './interiors.ts'
 import { makeFacade } from './facades.ts'
 import { inverseXZ, transformState, transformXZ } from './states.ts'
 import { buildingGeometry, type BuildingGeometry } from './building-geometry.ts'
+import {generatePorch,localEntries,mainOpening} from './entrance.ts'
 
 export interface BuildingPlan {
   width:number
@@ -67,17 +68,21 @@ export function buildingEntrances(input:Building):BuildingEntrance[]{
   return opening(b,buildingGeometry(b),p.doorX,p.depth-1,p.doorWidth)
 }
 
+export function buildingEntries(input:Building){
+  const b=makeBuilding(input.id,input.x,input.y,input.z,input),g=buildingGeometry(b)
+  return localEntries(b).map(({key,role,x,width,minWidth})=>({
+    key,role,required:true,minWidth,lanes:opening(b,g,x,b.depth-1,width)
+  }))
+}
+
 /** Architecture decisions use the complete building's coordinates even when
  * rendering a single section or floor. All dimensions are in blocks. */
 export function buildingPlan(input:Building):BuildingPlan {
   const b=makeBuilding(input.id,input.x,input.y,input.z,input)
   const {width:w,depth:d,floors}=b
   const warehouse=b.style==='warehouse'
-  const partitionX=warehouse?Math.min(w-7,Math.round(w*.65)):0
+  const {partitionX,doorWidth,doorX}=mainOpening(b)
   const stairX=w-4,stairZ=Math.floor((d-5)/2)
-  const doorWidth=warehouse?Math.min(5,partitionX-1):b.style==='shop'?2:1
-  const doorArea=partitionX||w-1
-  const doorX=limitInt(Math.round((doorArea-doorWidth+1)/2)+b.doorOffset,1,doorArea-doorWidth)
   const westDoorZ=warehouse?Math.min(d-3,stairZ+7):-1
   const passageZ=Math.min(stairZ+6,d-3)
   const doorOfficeX=warehouse?partitionX+2:-1
@@ -240,6 +245,7 @@ function detailAnchors(b:Building,g:BuildingGeometry,access:ReturnType<typeof ac
 
 export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
   const b=makeBuilding(input.id,input.x,input.y,input.z,input)
+  if(b.entranceDesign)generatePorch(b,emit,bounds)
   const origin=point(b),turns=quarter(b.rotation)
   const g=b.rotation%90?buildingGeometry(b):undefined
   const ax=bounds.minX-origin.x,az=bounds.minZ-origin.z,bx=bounds.maxX-origin.x,bz=bounds.maxZ-origin.z
@@ -250,8 +256,14 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
     const [x3,z3]=g.toLocal(ax,bz),[x4,z4]=g.toLocal(bx,az)
     xMin=Math.min(xMin,x3,x4);xMax=Math.max(xMax,x3,x4)
     zMin=Math.min(zMin,z3,z4);zMax=Math.max(zMax,z3,z4)
+  }else if(b.entranceDesign){
+    // Exterior parts expand the clip but never expand the interior raster.
+    xMin=Math.max(xMin,0);xMax=Math.min(xMax,b.width-1)
+    zMin=Math.max(zMin,0);zMax=Math.min(zMax,b.depth-1)
+    if(xMin>xMax||zMin>zMax)return
   }
   const yMin=bounds.minY-origin.y,yMax=bounds.maxY-origin.y
+  const thresholds=b.entranceDesign?localEntries(b):undefined
   const plan=buildingPlan(b)
   const {width:w,depth:d,partitionX:divider,stairX:sx,stairZ:sz,doorX:entry,doorWidth:doorW,passageZ}=plan
   const high=b.floors*FLOOR_HEIGHT,warehouse=b.style==='warehouse',shop=b.style==='shop'
@@ -463,7 +475,9 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
       const f=Math.floor(y/FLOOR_HEIGHT),sy=y%FLOOR_HEIGHT
       const slot=access&&sy>0&&sy<=2?access.cells.get(f*access.stride+key):undefined
       let material:string
-      if(y===0)material=flooring[0]
+      if(y<0)material=b.entranceDesign!.base.material
+      else if(y===0)material=z===d-1&&thresholds?.some(e=>x>=e.x&&x<e.x+e.width)?
+        b.entranceDesign!.porch.thresholdMaterial:flooring[0]
       else if(y>=high)material=facade?.at(x,y,z)??rooftop(x,y,z)
       else if(access&&y<=6&&access.portals.has(key))material=AIR
       else if(step!==undefined&&step>=1&&step<=5){

@@ -1,5 +1,5 @@
 import type {Coord} from '../../world/index.cjs'
-import {AIR,buildingGeometry,canonicalState} from '../../engine/index.ts'
+import {AIR,buildingGeometry,canonicalState,porchParts} from '../../engine/index.ts'
 import {isAir} from '../../engine/states.ts'
 import type {SamplingContext} from '../agent-sample'
 import {bounds,hit,key,terrainHeight,type Bounds,type Chunk} from '../model'
@@ -221,7 +221,9 @@ export async function surveySite(ctx:SamplingContext,spec:DistrictSpec,options:P
    if(o.kind==='terrain'&&o.nature&&!natureColumn(o,x,z))return
    cells[i].blocked??=reason+'「'+o.name+'」'
   })
-  if(o.kind==='building')for(const {door,outside:entry} of districtEntries(o)){
+  if(o.kind==='building'&&o.entranceDesign){
+   for(const part of porchParts(o))visit(part,(_x,_z,i)=>{cells[i].blocked??='原有建筑入口'})
+  }else if(o.kind==='building')for(const {door,outside:entry} of districtEntries(o)){
    const dx=entry.x-door.x,dz=entry.z-door.z
    for(let k=1;k<=4;k++){
     const x=door.x+k*dx,z=door.z+k*dz

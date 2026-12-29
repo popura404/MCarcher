@@ -1,3 +1,4 @@
+import {entranceDesign} from '../../engine/index.ts'
 import {revisitSpec} from '../city/revisit'
 import {citySpec,cityEdit} from '../city/spec'
 import {EDGE} from '../design-limits'
@@ -76,7 +77,7 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
  if(a.shaded!==undefined&&typeof a.shaded!=='boolean')throw Error('请明确是否使用林荫商住街')
  if(a.shaded){
   if(a.appearance!==undefined)throw Error('林荫商住街已指定门面款式，请移除 appearance')
@@ -92,6 +93,13 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
    if(Object.keys(a).some(k=>k!=='revisit'&&k!=='area'))throw Error('先重新勘测已确认街区，再进行局部重算')
    a={...restored}
   }
+ }
+ const entrance=a.entranceDesign===undefined?undefined:entranceDesign(a.entranceDesign)
+ if(entrance){
+  if(a.shaded)throw Error('林荫商住街的固定门面不支持独立台基参数')
+  const min=entrance.porch.depth+entrance.base.plinthHeight+1
+  if(a.setback===undefined)a={...a,setback:min}
+  else integer(a.setback,min,14,'台基、平台和梯脚所需退距')
  }
  if(a.appearance!==undefined&&a.appearance!=='frontage-v1')throw Error('未知建筑外观规则，appearance 仅支持 frontage-v1')
  const w=area.maxX-area.minX+1,d=area.maxZ-area.minZ+1
@@ -124,6 +132,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  }
  return {
   ...(a.shaded?{shaded:true}:{}),
+  ...(entrance?{entranceDesign:entrance}:{}),
   ...(a.appearance?{appearance:a.appearance}:{}),
   ...(revisit?{revisit}:{}),
   ...(a.city===undefined?{}:{city:citySpec(project,area,a.city)}),

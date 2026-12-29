@@ -1,8 +1,8 @@
 import {changedItems} from './assembly'
-import {bounds,type Item} from './model'
+import {bounds,type Item,type Point} from './model'
 import {SceneIndex} from './spatial'
 import type {SamplingContext} from './agent-sample'
-import {auditDistrict,districtEntries,type DistrictIssue} from './district-audit'
+import {auditDistrict,entryGroups,type DistrictIssue} from './district-audit'
 
 // Probe the two ends of each change separately. Moving across the map
 // must not invalidate every entrance in between.
@@ -13,11 +13,12 @@ export function affectedBuildings(before:Item[],after:Item[],radius=16,index?:Sc
   if(o.hidden)continue
   const b=bounds(o),pad=radius+1
   const query={minX:b.minX-pad,minZ:b.minZ-pad,maxX:b.maxX+pad,maxZ:b.maxZ+pad}
+  const near=({x,y,z}:Point)=>x>=b.minX-radius&&x<=b.maxX+radius&&z>=b.minZ-radius&&z<=b.maxZ+radius&&
+   y>=b.minY-5&&y<=b.maxY+5
   index??=new SceneIndex(after)
   for(const v of index.query(query)){
    if(v.hidden||v.kind!=='building'||ids.has(v.id))continue
-   if(v===o||districtEntries(v).some(({outside:{x,y,z}})=>
-    x>=b.minX-radius&&x<=b.maxX+radius&&z>=b.minZ-radius&&z<=b.maxZ+radius&&y>=b.minY-5&&y<=b.maxY+5))
+   if(v===o||entryGroups(v).some(group=>group.lanes.some(l=>l.run.some(near)||l.aisle.length>1&&l.aisle.some(near))))
     ids.add(v.id)
   }
  }

@@ -1,4 +1,5 @@
-import {bounds as footprint,type Bounds,type Building} from '../model'
+import type {Bounds,Building} from '../model'
+import {buildingGroundY,buildingRegions} from '../../engine/index.ts'
 import {onRow,type FrontageGrid,type Row} from './lots-fronts'
 import {approach,type Parcel} from './lots-cut'
 import {inZone} from './lot-zoning'
@@ -41,9 +42,9 @@ function inspect(lot:DistrictLot,grid:FrontageGrid,rows:Map<string,Row[]>,setbac
 }
 
 function checkRetained(o:Building,l:DistrictLot,grid:FrontageGrid,setback:number){
- const b=footprint(o),y=o.y
- for(let x=b.minX;x<=b.maxX;x++)for(let z=b.minZ;z<=b.maxZ;z++){
-  const point={x,y,z},why=grid.reason(point,true,true)
+ const y=buildingGroundY(o)
+ for(const [i,b] of buildingRegions(o,true).entries())for(let x=b.minX;x<=b.maxX;x++)for(let z=b.minZ;z<=b.maxZ;z++){
+  const point={x,y,z},why=grid.reason(point,i===0,true)
   if(why)return {point,why}
  }
  const {entry:a,sidewalk:t}=l
@@ -56,6 +57,7 @@ function checkRetained(o:Building,l:DistrictLot,grid:FrontageGrid,setback:number
 }
 
 function clearAssignment(lot:DistrictLot){
+ lot.entry={...lot.entry,y:lot.y+1}
  delete lot.buildingId
  delete lot.use
  delete lot.reason

@@ -83,7 +83,7 @@ export function materialResolver(extra?:BlockInfo[],restrictions?:Readonly<Recor
   const natural=terrain.test(name)
   const falling=gravity.test(name)||!!meta?.gravity
   const attached=attachment.test(name)&&name!=='sea_lantern'||plants.test(name)||!!meta?.attached
-  const solid=natural||cubes.test(name)||name.endsWith('_slab')&&state.includes('type=double')
+  const solid=natural||cubes.test(name)||name==='deepslate_tiles'||name.endsWith('_slab')&&state.includes('type=double')
   const hazard=hazards.test(name)
   const support=air||fluid||nonCube.test(name)||hazard||name.endsWith('_leaves')?false:
    meta?.support??(solid?true:undefined)

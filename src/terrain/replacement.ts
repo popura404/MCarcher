@@ -1,6 +1,6 @@
 import type {SamplingContext} from '../agent-sample'
+import {buildingGroundY,buildingRegions,buildingEntries} from '../../engine/index.ts'
 import {bounds,key,type Bounds,type Item,type Terrain} from '../model'
-import {districtEntries} from '../district-audit'
 import {districtCandidate} from '../district-candidate'
 import {readGrid} from './inspect'
 import {materialResolver} from './properties'
@@ -135,14 +135,15 @@ export async function reviewReplacement(ctx:SamplingContext,objects:Item[],base:
   options.signal?.throwIfAborted()
   if(o.kind!=='building'||o.hidden)continue
   const b=bounds(o)
-  if(districtEntries(o).some(({outside:{x,y,z}})=>near({minX:x,maxX:x,minY:y-5,maxY:y+5,minZ:z,maxZ:z},16)))entries.add(o.id)
-  const feet={...b,minY:o.y-1,maxY:o.y}
+  if(buildingEntries(o).some(e=>e.lanes.some(({x,z,dx,dz})=>near({
+   minX:x+dx,maxX:x+dx,minY:Math.min(o.y-4,buildingGroundY(o)-1),maxY:o.y+6,minZ:z+dz,maxZ:z+dz},16))))entries.add(o.id)
+  const ground=buildingGroundY(o),feet={...b,minY:ground-1,maxY:ground}
   if(!near(feet))continue
   stats.foundations++
   const before=await readGrid(ctx,feet,options,0),now=await readGrid(after,feet,options,0)
-  check:for(let z=b.minZ;z<=b.maxZ;z++)for(let x=b.minX;x<=b.maxX;x++){
+  check:for(const b of buildingRegions(o))for(let z=b.minZ;z<=b.maxZ;z++)for(let x=b.minX;x<=b.maxX;x++){
    if(!near({...feet,minX:x,maxX:x,minZ:z,maxZ:z},0))continue
-   for(let y=o.y-1;y<=o.y;y++){
+   for(let y=ground-1;y<=ground;y++){
     const a=before.block(x,y,z),v=now.block(x,y,z)
     if(a===v||a!==undefined&&!resolve(a).support||v!==undefined&&resolve(v).support)continue
     issues.push({code:'SOURCE_FOOTING',level:'error',id:o.id,point:{x,y,z},

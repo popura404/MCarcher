@@ -6,6 +6,7 @@ import type {SamplingContext} from '../agent-sample'
 import {validateAssemblies,projectFormat} from '../assembly-data'
 import {cost} from '../design-limits'
 import {districtEntries} from '../district-audit'
+import {buildingGroundY,entranceReach} from '../../engine/entrance.ts'
 import {bounds,center,hit,limit,touches,type Project,type Bounds} from '../model'
 import {readGrid} from '../terrain/inspect'
 import type {TerrainGrid} from '../terrain/types'
@@ -115,9 +116,9 @@ function doorConflicts(p:Project,roads:Road[],issues:Issue[]){
  const doors=new Map<string,{at:Point,id:string}>()
  const key=(x:number,y:number,z:number)=>x+','+y+','+z
  for(const o of p.objects)if(o.kind==='building'&&!o.hidden){
-  for(const {door,outside:q} of districtEntries(o))for(let d=1;d<=4;d++){
+  for(const {door,outside:q} of districtEntries(o))for(let d=1;d<=entranceReach(o);d++){
    const x=door.x+d*(q.x-door.x),z=door.z+d*(q.z-door.z)
-   doors.set(key(x,o.y,z),{at:point(q),id:o.id})
+   doors.set(key(x,buildingGroundY(o),z),{at:point(q),id:o.id})
   }
  }
  if(!doors.size)return

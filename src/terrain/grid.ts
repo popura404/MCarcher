@@ -1,4 +1,4 @@
-import {AIR,canonicalState} from '../../engine/index.ts'
+import {AIR,buildingRegions,canonicalState} from '../../engine/index.ts'
 import {groundBlock} from '../eyedropper'
 import {within} from '../baseline'
 import {bounds,design,hit,key,readBlock,terrainHeight,touches,type Project,type Terrain,type Bounds,type Chunk} from '../model'
@@ -28,8 +28,10 @@ export function createGrid(project:Project,area:Bounds,chunks?:Map<string,Chunk>
  const structures=project.objects.filter(o=>o.kind==='road'||o.kind==='prefab')
  for(const o of project.objects){
   if(o.kind==='building'||o.kind==='terrain'&&o.locked&&!o.nature){
-   const b=bounds(o)
-   obstacles.push({...b,minY,reason:(o.locked?'锁定对象':'建筑地基')+'「'+o.name+'」'})
+   const parts=o.kind==='building'?buildingRegions(o,reserveEntry):[bounds(o)]
+   for(const part of parts)obstacles.push({...part,minY,maxY:'kind' in part?part.maxY+2:part.maxY,
+    reason:(o.locked?'锁定对象':'建筑地基')+'「'+o.name+'」'})
+   if(o.kind==='building'&&o.entranceDesign)continue
    if(reserveEntry&&o.kind==='building')for(const {door,outside:p} of districtEntries(o)){
     const x=door.x+4*(p.x-door.x),z=door.z+4*(p.z-door.z)
     obstacles.push({minX:Math.min(x,p.x),maxX:Math.max(x,p.x),minZ:Math.min(z,p.z),maxZ:Math.max(z,p.z),

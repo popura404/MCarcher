@@ -334,7 +334,8 @@ export async function createSession(opts:Options){
     const format=projectFormat(project.objects,project.patches)
     const features=fileFeatures(project)
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
-     const reason=features.shop&&!savedFeatures.shop?'首次使用商住楼联动':
+     const reason=features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
+      features.shop&&!savedFeatures.shop?'首次使用商住楼联动':
       features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'首次升级 '+format
      throw Error(reason+' 需指定新文件名，旧文件将保留')
     }

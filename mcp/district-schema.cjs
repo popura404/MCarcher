@@ -26,6 +26,9 @@ const city={
 const cityEdit=obj({params:obj(city),lockIds:array(id,4096),unlockIds:array(id,4096),
  grades:array(obj({id,grade:one('L1','L2','L3','L4','L5','L6','L7')},['id','grade']),128)})
 const parameters={
+ entranceDesign:{...obj({plinthHeight:int(0,4),porch:obj({width:int(3,9),depth:int(1,4),stairWidth:int(1,7),
+  stairMaterial:id,thresholdMaterial:id})},['plinthHeight']),
+  description:'Flat residential frontage only. Odd porch and stair widths. Leave setback unset for automatic clearance.'},
  city:obj(city,['water']),revisit:id,
  appearance:{...one('frontage-v1'),description:'Vary exterior palettes of new homes and shops by seed and street frontage. Explicit styles take priority. Omit for the original appearance and for shaded streets.'},
  shaded:{...bool,description:'Plan a 林荫商住街 on one level east–west or north–south street. Use counts.residential for buildings with four shops each. Omit city and revisit. Use at most two connections, no standalone shops or warehouses, spacing 0, sidewalk 2–6 and setback 5–12. For adjustments, submit a full new spec with excludedLotIds.'},

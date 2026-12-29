@@ -3,8 +3,8 @@ import {Layer,Site,grey,hedge,iron,light,railX,railZ,slab,stone,tile,white} from
 
 // Local X offsets from the middle of the street wall. The stair flight at
 // +9/+10 belongs to the flats. None of the four shops opens onto its lobby.
-export const shopDoorOffsets=[-10,-5,0,5] as const
-export const lobbyDoorOffset=10
+import {shopDoorOffsets,lobbyDoorOffset} from '../../engine/entrance.ts'
+export {shopDoorOffsets,lobbyDoorOffset}
 
 // The shelf, display and shop colour travel together, including on the
 // opposite pavement. Keep saturated colours below the first balcony.

@@ -1,8 +1,10 @@
-import {quarter,type Point,type Road} from '../../engine/model.ts'
+import type {Point,Road} from '../../engine/model.ts'
 import {buildingGeometry} from '../../engine/building-geometry.ts'
 import {gradedCells} from '../../engine/roads.ts'
 import {projectOn} from '../../engine/graded-geometry.ts'
 import {districtEntries} from '../district-audit'
+import {checkLane,entryGroups} from '../district-entry'
+import {buildingGroundY} from '../../engine/entrance.ts'
 import {DistrictGrid} from '../district-sample'
 import {normals,walkers} from '../district-walk'
 import {bounds,hit,type Building} from '../model'
@@ -65,30 +67,34 @@ export function waypoint(site:RouteSite,p:Point,mode:RouteMode,id?:string):Acces
  return no(issue??fault(mode==='walk'?'NO_WALKWAY':'NO_LANE',mode==='walk'?'接点须在人行道、步道或过街点上':'接点没有可用车道',p,road.id))
 }
 
-// Reuse the district audit's door/hinge/orientation and collision rules.
-// Only a 3-high entry window is materialized. Movement beyond it uses the
-// same merged surfaces and world samples as the rest of the route.
+// The road request is anchored to the main door. Prove its physical
+// descent before handing off to the ordinary same-level curb search.
 function channels(site:RouteSite,b:Building){
- const entries=districtEntries(b),points=entries.flatMap(e=>[e.door,e.inside,e.outside])
+ const main=entryGroups(b).find(e=>e.key==='main')!
+ const entries=main.lanes,points=entries.flatMap(e=>[e.door,e.inside,...e.run])
  const xs=points.map(p=>p.x),zs=points.map(p=>p.z)
- const box={minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs),minY:b.y,maxY:b.y+2}
+ const box={minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs),
+  minY:b.entranceDesign?buildingGroundY(b)-1:b.y,maxY:b.y+2}
  const g=new DistrictGrid(box,site.grid.catalog?.blocks??site.project.catalog?.blocks)
  for(let z=box.minZ;z<=box.maxZ;z++)for(let x=box.minX;x<=box.maxX;x++)for(let y=box.minY;y<=box.maxY;y++){
   const state=site.final(x,y,z)
-  if(state)g.cells[g.index(x,y,z)]={state,source:'design'}
+  if(state)g.cells[g.index(x,y,z)]={state,source:'design',objectId:site.ownerAt(x,y,z),
+   protected:site.protectedAt(x,y,z),blockEntity:!!site.grid.entity(x,y,z)}
  }
- const {stand}=walkers(g),normal=(quarter(b.rotation)+2)%4
+ const walk=walkers(g)
  const open:typeof entries=[]
  let issue:Issue|undefined
- next:for(const lane of entries){
-  for(const q of [lane.inside,lane.door,lane.outside]){
-   const result=stand(q,normal,q===lane.door&&b.style!=='warehouse')
-   if('code' in result){
-    issue??=fault(result.code,'主入口方向、支撑或净空不满足通行条件',result.at)
-    continue next
-   }
+ let width=0
+ for(const [i,lane] of entries.entries()){
+  const result=checkLane(g,walk,b,lane)
+  if(result){
+   issue??=fault(result.code,'主入口方向、支撑或净空不满足通行条件',result.at)
+   width=0
+   continue
   }
-  open.push(lane)
+  width++
+  if(width===main.minWidth)open.push(...entries.slice(i+1-width,i+1))
+  else if(width>main.minWidth)open.push(lane)
  }
  return {open,issue}
 }
@@ -143,16 +149,16 @@ export function buildingAccess(site:RouteSite,b:Building,mode:RouteMode,id?:stri
   // Search only for the first curb. Once there, all further movement is
   // confined to the walk network. Plain terrain is never a detour around
   // a blocked crossing, median or a bridge on another level.
-  const queue=open.map(e=>({p:floor(e.outside),path:[floor(e.door)]})),seen=new Set<string>()
+  const queue=open.map(e=>({p:floor(e.run.at(-1)!),path:[floor(e.door),...e.run.slice(0,-1).map(floor)]})),seen=new Set<string>()
   const buildings=site.project.objects.flatMap(o=>o.kind==='building'&&!o.hidden?
-   [{box:bounds(o),shape:buildingGeometry(o)}]:[])
+   [{box:bounds(o),shape:buildingGeometry(o),x:o.x,z:o.z}]:[])
   let nearest=16
   for(let i=0;i<queue.length;i++){
    const {p,path}=queue[i],k=position(p)
    if(path.length>nearest||seen.has(k))continue
    seen.add(k)
-   if(buildings.some(({box,shape})=>p.y>=box.minY&&p.y<=box.maxY&&hit(box,p.x,p.z)&&
-     shape.contains(p.x-box.minX,p.z-box.minZ)))continue
+   if(buildings.some(({box,shape,x,z})=>p.y>=box.minY&&p.y<=box.maxY&&hit(box,p.x,p.z)&&
+     shape.contains(p.x-x,p.z-z)))continue
    const c=site.at.get(k)
    if(c){
     if(c.road.network?.grade==='L1'){record(fault('EXPRESS_ENTRY','快速路禁止沿街建筑直接开门',p,c.roadId));continue}

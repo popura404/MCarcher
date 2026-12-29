@@ -1,5 +1,6 @@
 import type {GradedCell,RoadNetwork} from './road-types.ts'
 import {buildingGeometry,normalizeBuildingRotation} from './building-geometry.ts'
+import {buildingGroundY,entranceDesign,porchParts,validateEntrance,type EntranceDesign} from './entrance.ts'
 /** Integer world block coordinates. All range endpoints are inclusive. */
 export interface Point { x:number; y:number; z:number }
 export interface Bounds { minX:number; minY:number; minZ:number; maxX:number; maxY:number; maxZ:number }
@@ -89,6 +90,8 @@ export interface Building extends Common, Point {
   partition?:string
   /** Signed offset of the main door from its default local x-coordinate. */
   doorOffset:number
+  /** y remains the floor block, independent of the exposed plinth. */
+  entranceDesign?:EntranceDesign
   furnished:boolean
   split:boolean
   /** Sparse, zero-based overrides. Storey zero is the ground floor. */
@@ -145,16 +148,23 @@ const MATERIALS:Record<BuildingStyle,Pick<Building,'wall'|'floor'|'roof'|'glass'
   residential:{wall:'minecraft:white_concrete',floor:'minecraft:oak_planks',roof:'minecraft:bricks',glass:'minecraft:glass'},
   shop:{wall:'minecraft:smooth_sandstone',floor:'minecraft:polished_andesite',roof:'minecraft:orange_terracotta',glass:'minecraft:glass'}
 }
-export function makeBuilding(id:string,x:number,y:number,z:number, options:Partial<Building>={}):Building {
+export function makeBuilding(id:string,x:number,y:number,z:number,
+ options:Omit<Partial<Building>,'entranceDesign'>&{entranceDesign?:unknown}={}):Building {
   const style=options.style==='shop'||options.style==='residential'?options.style:'warehouse'
   const [width,depth,floors,name]=style==='warehouse'?[31,21,2,'仓库'] as const:
     style==='residential'?[17,17,3,'住宅'] as const:[19,15,2,'商铺'] as const
-  return {
-    name,...MATERIALS[style],furnished:true,split:true,...options,style,kind:'building',id,...point({x,y,z}),
+  const {entranceDesign:raw,...settings}=options
+  const b:Building={
+    name,...MATERIALS[style],furnished:true,split:true,...settings,style,kind:'building',id,...point({x,y,z}),
     width:limitInt(options.width,11,BUILD_LIMIT,width),depth:limitInt(options.depth,11,BUILD_LIMIT,depth),
     floors:limitInt(options.floors,1,MAX_FLOORS,floors),
     doorOffset:limitInt(options.doorOffset,-BUILD_LIMIT,BUILD_LIMIT,0), rotation:normalizeBuildingRotation(options.rotation??0)
   }
+  if(raw!==undefined){
+    const design=entranceDesign(raw)
+    if(design){b.entranceDesign=design;validateEntrance(b)}
+  }
+  return b
 }
 export function makePrefab(id:string,x:number,y:number,z:number,template:Template,options:Partial<Prefab>={}):Prefab {
   return {
@@ -225,6 +235,13 @@ export function roadPath(points:Point[]):RoadPath {
   return data
 }
 
+/** The front projection must never move the body's minimum corner. */
+export function buildingRegions(b:Building,includeLanding=false){
+  const {width,depth}=buildingGeometry(b)
+  const body={minX:b.x,maxX:b.x+width-1,minZ:b.z,maxZ:b.z+depth-1,minY:buildingGroundY(b),maxY:b.y+b.floors*FLOOR_HEIGHT+2}
+  return [body,...porchParts(b).filter(r=>includeLanding||r.kind!=='landing')]
+}
+
 export function objectBounds(obj:SceneObject):Bounds {
   if (obj.kind==='road') {
     if (!obj.points.length) return {minX:0,minY:0,minZ:0,maxX:-1,maxY:-1,maxZ:-1}
@@ -262,7 +279,15 @@ export function objectBounds(obj:SceneObject):Bounds {
     const {width,depth}=buildingGeometry({width:w,depth:d,rotation:obj.rotation})
     return {minX:x,minY:y,minZ:z,maxX:x+width-1,maxY:y+h-1,maxZ:z+depth-1}
   }
-  return {minX:x,minY:y,minZ:z,maxX:x+(swapped?d:w)-1,maxY:y+h-1,maxZ:z+(swapped?w:d)-1}
+  const box={minX:x,minY:y,minZ:z,maxX:x+(swapped?d:w)-1,maxY:y+h-1,maxZ:z+(swapped?w:d)-1}
+  if(!prefab&&obj.entranceDesign){
+    box.minY=buildingGroundY(obj)
+    for(const a of porchParts(obj))if(a.kind!=='landing'){
+      box.minX=Math.min(box.minX,a.minX);box.maxX=Math.max(box.maxX,a.maxX)
+      box.minZ=Math.min(box.minZ,a.minZ);box.maxZ=Math.max(box.maxZ,a.maxZ)
+    }
+  }
+  return box
 }
 
 export function clipBounds(b:Bounds,c?:Clip):Bounds {

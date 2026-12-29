@@ -91,6 +91,7 @@ export function auditBuilding(input:Building):BuildingAudit {
   const states=new Map<string,number>(),glass=transformState(b.glass,b.rotation)
   const read:Emit=(x,y,z,state)=>{
     const xx=x-b.x,zz=z-b.z,yy=y-b.y
+    if(yy<0||xx<0||xx>=width||zz<0||zz>=depth)return
     let code=states.get(state)
     if(code===undefined){code=classify(state);states.set(state,code)}
     blocks[yy*size+zz*width+xx]=code
