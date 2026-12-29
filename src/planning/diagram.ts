@@ -58,13 +58,13 @@ function route(c:DistrictCandidate,id:string,k:number){
 // Render the reviewed columns. A wall's bounding box would close the gate.
 function estateLayer(c:DistrictCandidate,k:number,selected:string){
  if(!c.estate)return ''
- const {record}=c.estate,paths=new Set(record.pathIds),colors=['#74ceb1','#8ebdeb','#e2b775','#cfa7df']
+ const {record}=c.estate,paths=new Set(record.pathIds),walls=new Set(record.wallIds),colors=['#74ceb1','#8ebdeb','#e2b775','#cfa7df']
  const b=record.spec.estate.boundary
  let out='<rect '+boxSize({...b,minY:0,maxY:0})+' fill="#284e45" opacity=".75"/>'
  for(const o of c.items)if(o.kind==='prefab'){
   let d=''
   generate([o],(x,y,z)=>{if(y===o.y)d+='M'+x+' '+z+'h1v1h-1Z'})
-  out+='<path fill="'+(paths.has(o.id)?'#aabbb8':'#d38e71')+'" d="'+d+'"/>'
+  out+='<path fill="'+(paths.has(o.id)?'#aabbb8':walls.has(o.id)?'#d38e71':'#67bb7c')+'" d="'+d+'"/>'
  }
  for(const [i,o] of c.items.entries())if(o.kind==='building'){
   const group=record.groups.findIndex(list=>list.includes(o.id))
@@ -81,6 +81,21 @@ function estateLayer(c:DistrictCandidate,k:number,selected:string){
 /** The diagram keeps candidate-local keys. Use the ID table to locate the
  * exact reviewed footprint, including rotation, for the last stage. */
 export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',showLots=true){
+ if(c.street){
+  const objects=new Map(c.items.map(o=>[o.id,o]))
+  return c.street.record.links.map(({id,key})=>{
+   const item=objects.get(id)
+   if(!item||item.hidden)return ''
+   const b=bounds(item),p=center(b),tree=key.startsWith('tree-'),bush=key.startsWith('bush-')
+   const color=tree?'#66bf82':bush?'#b2cf72':key.startsWith('lamp-')?'#fff0ab':'#dba572'
+   const radius=tree?Math.max(1.5,Math.min(5,(b.maxX-b.minX+b.maxZ-b.minZ)/4)):.95
+   const title=esc(item.name)+(item.locked?' · 已锁定':'')+' · '+p.x+', '+p.z
+   return '<g data-lot="'+esc(id)+'"><title>'+title+'</title><circle '+point(p)+' r="'+radius+
+    '" fill="'+color+'" fill-opacity=".83" stroke="'+(selected===id?'white':'#112f2b')+'" stroke-width="'+
+    (selected===id?2.5:1)+'" vector-effect="non-scaling-stroke"/>'+
+    (tree?'<circle '+point(p)+' r=".65" fill="#245941"/>':'')+'</g>'
+  }).join('')
+ }
  if(c.spec.estate)return estateLayer(c,k,selected)
  if(stages.indexOf(stage)<4)return ''
  const objects=new Map(c.items.map(o=>[o.id,o]))

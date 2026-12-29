@@ -8,6 +8,7 @@ export type DistrictStyles=Partial<Record<Use|'road',StyleRef>>
 export type Zoning=Partial<Record<Use,'any'|'west'|'east'|'north'|'south'|'main'>>
 export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
+ street?:import('../streets/types').StreetInput
  estate?:import('../estate/types').EstateSpec
  entranceDesign?:import('../../engine/index.ts').EntranceDesign
  revisit?:string
@@ -38,6 +39,7 @@ export interface DistrictSpec {
 /** Targets are totals for the whole proposal. Retained buildings count
  * toward the requested total and never move to meet a new gap. */
 export interface DistrictRevision {
+ street?:Partial<Omit<import('../streets/types').StreetInput,'roadId'>>
  estate?:{gateOffset:number,gateKey?:string}
  city?:import('../city/types').CityEdit
  area?:Bounds
@@ -177,6 +179,7 @@ export interface AlignmentReview {
 }
 /** Temporary IDs stay in the review graph. Only items and marks enter a project. */
 export interface DistrictCandidate {
+ street?:import('../streets/types').StreetReview
  estate?:import('../estate/types').EstateReview
  comparison?:import('../city/relief').Comparison
  city?:import('../city/types').CityReview

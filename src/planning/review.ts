@@ -1,5 +1,5 @@
 import {$,escapeHtml as esc} from '../api'
-import {lengthOf,type Point} from '../model'
+import {bounds,center,lengthOf,type Point} from '../model'
 import {icon} from '../ui'
 import type {DistrictCandidate,DistrictLot,Street} from '../urban/types'
 import {frontage,lotLabel,uses,xyz,type Stage,stages,titles,lastStage} from './diagram'
@@ -95,6 +95,17 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const c=current
   if(!c)return
   const i=target.selectedIndex-1,s=c.network.roads[i],lot=c.lots[i]
+  if(c.spec.street){
+   buttons()
+   const r=c.street,link=r?.record.links[i],o=link&&c.items.find(v=>v.id===link.id)
+   focus=o?center(bounds(o)):r?.width.sides.find(side=>!side.passed)?.point
+   locate.hidden=!focus
+   map.show(c,step,o?.id)
+   text.textContent=o?o.name+(o.locked?' · 已锁定':'')+' · '+xyz(focus!):
+    r?r.width.sides.map(a=>(a.side==='left'?'左':'右')+'侧净宽 '+a.minimum+' 格').join('　')+'　要求 '+r.width.required+' 格':'请检查下方冲突提示'
+   text.title=text.textContent
+   return
+  }
   if(c.spec.estate){
    buttons()
    const row=c.access.buildings[i],m=c.estate?.metrics
@@ -125,7 +136,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  }
  function pick(id:string){
   if(!current)return
-  const index=(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots).findIndex(o=>o.id===id)
+  const index=(current.street?.record.links??(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots)).findIndex(o=>o.id===id)
   if(index<0)return
   target.selectedIndex=index+1
   detail()
@@ -140,7 +151,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const lot=current?.lots[target.selectedIndex-1]
   if(lot&&!lock.hidden)controls.lock(lot.id)
  }
- const sequence=():Stage[]=>current?.spec.estate?['buildings']:current?.city?stages:classic
+ const sequence=():Stage[]=>current?.spec.estate||current?.spec.street?['buildings']:current?.city?stages:classic
  function stage(s:Stage){
   const c=current
   const steps=sequence()
@@ -148,7 +159,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   step=s
   const early=stages.indexOf(s)<3
   const index=steps.indexOf(s),end=s===lastStage(c)
-  if($('planStages').childElementCount!==steps.length)$('planStages').innerHTML=nav(steps)
+  if($('planStages').childElementCount!==steps.length||steps.length===1)$('planStages').innerHTML=nav(steps)
   $('planning').dataset.step=s
   key.innerHTML=labels[s].map(item=>'<span>'+item+'</span>').join('')
   if(c?.survey.water)key.innerHTML+='<span class="planWater">水面</span>'
@@ -168,6 +179,19 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   run.className=c?'bordered':'primary'
   issueVisibility(!!c&&(c.city?!c.issues.some(i=>i.level==='error'):end&&!c.issues.some(i=>i.level!=='info')))
   if(!c)return
+  if(c.spec.street){
+   const r=c.street
+   $('planStages').querySelector('button')!.textContent='绿化与铺装'
+   status.textContent=c.ready?'双侧通行已复核':'请先解决街道冲突'
+   counts.textContent=r?'乔木 '+r.trees+' 棵 · 灌木 '+r.shrubs+' 株 · 设施 '+r.furniture+' 处':''
+   key.textContent='乔木 · 灌木 · 设施'
+   target.hidden=false
+   const names=new Map(c.items.map(o=>[o.id,o.name]))
+   target.innerHTML='<option>整条街道</option>'+(r?.record.links.map(l=>'<option>'+esc(names.get(l.id)??l.key)+'</option>').join('')??'')
+   accept.textContent='确认更新街道'
+   detail()
+   return
+  }
   const {roads,joins}=c.network
   const length=roads.reduce((n,a)=>n+lengthOf(a.road),0)
   status.textContent=s==='roads'?c.network.connected?'道路已连通':'道路未连通':s==='lots'?

@@ -1,5 +1,6 @@
 import {resolveStyle} from '../styles/presets'
 import {estateIntent,wantsEstate} from '../estate/intent'
+import {streetIntent,wantsStreet} from '../streets/intent'
 import {cityIntent,type CityIntent} from '../city/intent'
 import {contacts,half,labels,type Site} from './intent-site'
 import {kinds,uses,type Suggestion} from './intent-reply'
@@ -95,6 +96,10 @@ function targets(site:Site,w:Words,m?:Suggestion){
 }
 
 export function understand(site:Site,m?:Suggestion){
+ if(wantsStreet(site)){
+  if(m)throw Error('街道绿化请使用本地理解或手动填写参数')
+  return streetIntent(site)
+ }
  if(wantsEstate(site)){
   if(m)throw Error('住宅小区请使用本地理解或手动填写参数')
   return estateIntent(site)

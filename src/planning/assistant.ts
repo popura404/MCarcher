@@ -41,7 +41,8 @@ function details(project:Project,answer:DistrictUnderstanding){
  if(b)result.push(range(b)+'　Y '+b.minY+'…'+b.maxY)
  if(spec){
   const {connections,mainWidth,branchWidth,spacing}=spec
-  if(spec.estate)result.push('院门 '+spec.estate.gates.length+' 处 · 步道宽 3 格')
+  if(spec.street)result.push('净宽至少 '+spec.street.clearWidth+' 格 · '+(spec.street.pavingOnly?'保留全部绿植':'株距 '+spec.street.spacing+' 格'))
+  else if(spec.estate)result.push('院门 '+spec.estate.gates.length+' 处 · 步道宽 3 格')
   else if(spec.city)result.push((spec.city.water==='none'?'大道 ':'滨河大道 ')+spec.city.boulevard+' · 街道 '+spec.city.street+
    (spec.city.water==='new'?' · 水位 Y'+spec.city.waterY:spec.city.water==='existing'?' · 保留现有水位':''))
   else result.push('主干路 '+mainWidth+' 格 · '+(spacing?'支路 '+branchWidth+' 格 · 间距 '+spacing+' 格':'不建支路'))
@@ -68,10 +69,10 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
   return index?'只把主门往'+(['south','north'].includes(get('estate.side').value)?'东':'北')+'挪 8 格':'建一个 6 栋 7 层的小区，地基高两格'
  }
  function hint(){
-  const estate=get('estate.enabled').checked
-  input.placeholder='例如　'+(estate?estatePrompt():index?sparse:'沿河建九十年代工业区，仓库靠西，住宅靠东')
-  service.hidden=estate
-  if(estate)expanded(false)
+  const estate=get('estate.enabled').checked,street=get('street.enabled').checked
+  input.placeholder='例如　'+(street?'只换人行道的铺砖，不能砍树':estate?estatePrompt():index?sparse:'沿河建九十年代工业区，仓库靠西，住宅靠东')
+  service.hidden=estate||street
+  if(service.hidden)expanded(false)
  }
  function mode(edit:boolean){
   clear()
@@ -160,7 +161,7 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  $('planAssistant').oninput=()=>clear()
  $('planExample').onclick=()=>{
   clear()
-  input.value=get('estate.enabled').checked?estatePrompt():
+  input.value=get('street.enabled').checked?'街道绿化用香樟，株距 9 格，密度 70%':get('estate.enabled').checked?estatePrompt():
    index?sparse:get('shaded').checked?'规划林荫商住街，沿主路建 12 栋商住楼，楼间距 1 格。':
    get('city.water').value==='new'?channel:normal
   input.focus()
@@ -183,6 +184,5 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  function external(summary:string){
   show('<b>外部规划要求 · 请核对参数</b><p>'+esc(summary)+'</p>')
  }
- get('estate.enabled').addEventListener('change',hint)
  return {clear,mode,external,hint}
 }

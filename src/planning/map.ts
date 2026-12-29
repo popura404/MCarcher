@@ -107,7 +107,8 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   view()
   let lines='',solids='',zones=''
   const reviewed=candidate?.spec.revisit
-  const hidden=reviewed?new Set(candidate?.spec.estate?candidate.items.map(o=>o.id):
+  const hidden=candidate?.street?new Set([...candidate.items.map(o=>o.id),...candidate.street.removed]):
+   reviewed?new Set(candidate?.spec.estate?[...candidate.items.map(o=>o.id),...candidate.estate?.plants?.removed??[]]:
    vp.project.cityPlans?.find(r=>r.links[0].id===reviewed)?.links.map(l=>l.id)):undefined
   for(const o of local){
    if(hidden?.has(o.id))continue
@@ -216,7 +217,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
    mask=data?terrainMask(area,data):'';paint()
   },
   show(c?:DistrictCandidate,step:Stage='roads',id=''){
-   const update=!!c?.city||!!candidate?.city||!!c?.spec.estate||!!candidate?.spec.estate
+   const update=!!c?.city||!!candidate?.city||!!c?.spec.estate||!!candidate?.spec.estate||!!c?.street||!!candidate?.street
    candidate=c;stage=step;selected=id
    legend.hidden=!c?.city
    if(update){

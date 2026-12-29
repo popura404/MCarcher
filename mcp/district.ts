@@ -33,6 +33,9 @@ function report(c:DistrictCandidate,districtId:string){
  const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
  const {buildings,...counts}=access
  return structuredClone({
+  ...(c.street?{street:{trees:c.street.trees,shrubs:c.street.shrubs,furniture:c.street.furniture,target:c.street.target,
+   skippedCount:c.street.skippedCount,skipped:c.street.skipped,truncated:c.street.skippedCount>c.street.skipped.length,
+   width:c.street.width,objects:c.street.record.links.map(({key,id})=>({key,id}))}}:{}),
   ...(c.estate?{estate:{groups:c.estate.record.groups,metrics:c.estate.metrics,wallIds:c.estate.record.wallIds,
    pathIds:c.estate.record.pathIds,exit:c.estate.evidence}}:{}),
   ...(c.city?{city:{
@@ -123,6 +126,6 @@ export class DistrictReviews {
   const ids=new Set(next.objects.map(o=>o.id))
   return {next,result:{applied:true,districtId:id,
    objectIds:c.items.map(o=>o.id),added:c.items.filter(o=>!existing.has(o.id)).length,
-   ...(c.spec.revisit?{reviewed:c.items.length,removed:ctx.project.objects.filter(o=>!ids.has(o.id)).length}:{}),placed:c.placed,batches:c.batches.length,saveRequired:true}}
+   ...(c.spec.revisit||c.street?{reviewed:c.items.length,removed:ctx.project.objects.filter(o=>!ids.has(o.id)).length}:{}),placed:c.placed,batches:c.batches.length,saveRequired:true}}
  }
 }

@@ -12,6 +12,8 @@ import {reviewKey,stageBatches} from '../urban/stage'
 import {surveySite} from '../urban/survey'
 import type {DistrictCandidate,PlanOptions,Survey} from '../urban/types'
 import {auditEstate} from './audit'
+import {clearGate} from '../streets/gates'
+import {streetRecord} from '../streets/spec'
 import {estateLayout} from './layout'
 import {findEstate} from './spec'
 import type {EstateDistrict,EstateLayout,EstateRecord} from './types'
@@ -89,7 +91,9 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  if(world||project.world)throw Error('住宅小区 v1 仅支持未关联存档的平地工程')
  if(!spec.revisit&&(project.estates?.length??0)>=1024)throw Error('小区记录数已达上限')
  const original=spec.revisit?findEstate(project,spec.revisit):undefined
- const ctx=original?districtCandidate(source,baseItems(project,spec)):source
+ const street=original&&streetRecord(project,spec.estate.gates[0].targetRoadIds[0])
+ const planted=new Set(street?.links.map(l=>l.id))
+ const ctx=original?districtCandidate(source,baseItems(project,spec).filter(o=>o.kind!=='prefab'||!planted.has(o.id))):source
  const stamp=sourceStamp(project)
  const gate=spec.estate.gates[0],road=ctx.project.objects.find(o=>o.id===gate.targetRoadIds[0])
  if(road?.kind!=='road'||road.hidden)throw Error('请恢复小区指定的公共道路')
@@ -146,18 +150,29 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  c.construction=inspectConstruction(items,survey,spec,c.issues,c.batches)
  check()
  onProgress?.('逐门复核到公共人行道的路线',0,1)
- const scene={...project,objects:proposedItems(project,c)}
+ let plants
+ if(original&&street)try{
+  plants=await clearGate(source,{...project,objects:proposedItems(project,c)},original,record,street,road,c,options)
+ }catch(e){
+  signal?.throwIfAborted()
+  c.issues.push({level:'error',code:'GATE_PLANTS',message:e instanceof Error?e.message:'绿化冲突'})
+  return finish()
+ }
+ const removed=new Set(plants?.removed)
+ const scene={...project,objects:proposedItems(project,c).filter(o=>!removed.has(o.id))}
  const {access,issues,...evidence}=await auditEstate(scene,record,signal)
- c.estate={record,metrics:layout.metrics,evidence,retained:[...keep.values()].map(o=>o.id)}
+ c.estate={record,metrics:layout.metrics,evidence,retained:[...keep.values()].map(o=>o.id),...(plants?{plants}:{})}
  c.access=access;c.issues.push(...issues)
  c.network.connected=evidence.complete&&access.passed===spec.counts.residential&&
   evidence.gates.every(g=>!g.required||g.status==='pass')
  if(!c.network.connected&&!issues.length)c.issues.push({level:'error',code:'ESTATE_ACCESS',message:'仍有入口未完成复核'})
  c.ready=c.network.connected&&!c.issues.some(i=>i.level==='error')
  if(previous){
-  c.diff=compareDistricts(previous,c,groups.flat())
+  const before=street?{...previous,items:previous.items.filter(o=>!planted.has(o.id))}:previous
+  c.diff=compareDistricts(before,{...c,items:c.items.filter(o=>!planted.has(o.id))},groups.flat())
   if(c.diff.added.length||c.diff.removed.length||c.diff.changed.some(id=>id!==ids['wall-'+gate.side]&&id!==ids['path-gate']))
    throw Error('移门会改变其他楼位或主路，请选择另一处门位')
+  if(plants){c.diff.changed.push(...plants.changed);c.diff.removed.push(...plants.removed)}
  }
  onProgress?.('逐门复核到公共人行道的路线',1,1)
  return finish()

@@ -1,5 +1,6 @@
 import {entranceDesign} from '../../engine/index.ts'
 import {estateSpec,estateId,moveGate} from '../estate/spec'
+import {streetSpec,streetKeys} from '../streets/spec'
 import {revisitSpec} from '../city/revisit'
 import {citySpec,cityEdit} from '../city/spec'
 import {EDGE} from '../design-limits'
@@ -78,7 +79,17 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate','street',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ if(a.street!==undefined){
+  const street=streetSpec(project,a.street)
+  const basic=districtSpec(project,{area:a.area,counts:{},seed:street.seed})
+  for(const [k,v] of Object.entries(a)){
+   if(k==='area'||k==='street')continue
+   if(!Object.hasOwn(basic,k)||JSON.stringify(v)!==JSON.stringify(Reflect.get(basic,k)))
+    throw Error('街道绿化只接受规划范围与 street 参数，不能混用其他用途')
+  }
+  return {...basic,street}
+ }
  if(a.shaded!==undefined&&typeof a.shaded!=='boolean')throw Error('请明确是否使用林荫商住街')
  if(a.shaded){
   if(a.appearance!==undefined)throw Error('林荫商住街已指定门面款式，请移除 appearance')
@@ -181,6 +192,15 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  * water setbacks, existing objects or protections. */
 export function districtRevision(project:Project,previous:DistrictCandidate,raw:unknown){
  const base=districtSpec(project,previous.spec)
+ if(base.street){
+  const input=fields(raw,['street','area'],'街道调整参数')
+  const patch=fields(input.street,[...streetKeys.split(' ').slice(1),'paving','pavingOnly'],'绿化重算')
+  const area=input.area===undefined?base.area:box(input.area,'重种范围')
+  for(const k of ['X','Y','Z'] as const)if(area[`min${k}`]<base.area[`min${k}`]||area[`max${k}`]>base.area[`max${k}`])
+   throw Error('重种范围超出原选区')
+  const spec=districtSpec(project,{area,street:{...base.street,...patch}})
+  return {edit:{area,street:patch} as DistrictRevision,spec}
+ }
  if(base.estate){
   const input=fields(raw,['estate'],'小区重算参数')
   const estate=moveGate(base.estate,input.estate)

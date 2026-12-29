@@ -1,5 +1,6 @@
 import {bundle} from '../bundle.mjs'
-const {fresh,makeRoad,SceneIndex}=bundle(`
+const {fresh,makeRoad,SceneIndex,objectDigest}=bundle(`
+ export {objectDigest} from './src/city/revisit'
  export {fresh} from './src/model'
  export {makeRoad} from './engine/index.ts'
  export {SceneIndex} from './src/spatial'
@@ -17,4 +18,19 @@ export function estateSite(n=6){
   gates:[{key:'south-main',side:'south',offset:w/2,width:7,targetRoadIds:[road.id]}]}}
  const project={...fresh('青荫里'),objects:[road]}
  return {project,spec,road,ctx:context(project)}
+}
+
+// Only for the synthetic one-road, one-courtyard fixture before planting.
+// Preserve names across independent builds without changing editor IDs.
+export function stableExample(p){
+ const [r]=p.estates
+ const names=new Map(Object.entries(r.ids).map(([key,id])=>[id,key]))
+ const key=id=>names.get(id)
+ for(const o of p.objects)if(names.has(o.id))o.id=key(o.id)
+ r.groups=r.groups.map(g=>g.map(key))
+ r.wallIds=r.wallIds.map(key)
+ r.pathIds=r.pathIds.map(key)
+ r.ids=Object.fromEntries([...names.values()].map(k=>[k,k]))
+ r.digests=p.objects.slice(1).map(objectDigest)
+ return p
 }

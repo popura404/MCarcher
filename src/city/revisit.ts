@@ -61,15 +61,29 @@ export function savedCities(p:Project){
 }
 
 export function baseItems(p:Project,spec:DistrictSpec){
+ if(spec.street){
+  const id=spec.street.roadId,old=p.streets?.find(r=>r.spec.roadId===id)
+  const owned=new Set(old?.links.map(l=>l.id))
+  return p.objects.filter(o=>o.id!==id&&!owned.has(o.id))
+ }
  if(!spec.revisit)return p.objects
  const ids=new Set(spec.estate?Object.values(findEstate(p,spec.revisit).ids):findPlan(p,spec.revisit).links.map(l=>l.id))
  return p.objects.filter(o=>!ids.has(o.id))
 }
+export function proposedStreet(p:Project,items:Item[],deleted:string[]){
+  const next=new Map(items.map(o=>[o.id,o])),removed=new Set(deleted)
+  const result:Item[]=[]
+  for(const o of p.objects){
+   if(!removed.has(o.id))result.push(next.get(o.id)??o)
+   next.delete(o.id)
+  }
+  return [...result,...next.values()]
+}
 export function proposedItems(p:Project,c:DistrictCandidate,items=c.items){
+ if(c.street)return proposedStreet(p,items,c.street.removed)
  if(!c.spec.revisit)return [...p.objects,...items]
  if(c.spec.estate){
-  const next=new Map(items.map(o=>[o.id,o]))
-  return p.objects.map(o=>next.get(o.id)??o)
+  return proposedStreet(p,items,c.estate?.plants?.removed??[])
  }
  const plan=findPlan(p,c.spec.revisit)
  const ids=new Set(plan.links.map(l=>l.id))

@@ -2,7 +2,7 @@ import {$,escapeHtml as esc,errorText} from '../api'
 import type {Bounds,Point,Project} from '../model'
 import {itemsBounds} from '../assembly'
 import {previewProposal} from '../proposal-preview'
-import {btn,close,dialog,icon,modal,toast} from '../ui'
+import {btn,close,dialog,get,icon,modal,toast} from '../ui'
 import {proposedItems} from '../city/revisit'
 import {estateId} from '../estate/spec'
 import {districtSpec} from '../urban/spec'
@@ -135,6 +135,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    status.textContent='已填入建议，请核对后试算'
   }
  },session,carryPrompt)
+ for(const field of ['estate.enabled','street.enabled'])get(field).addEventListener('change',assistant.hint)
  function write(spec:DistrictSpec){
   form.write(spec)
   assistant.hint()
@@ -142,7 +143,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   buttons()
  }
  function buttons(){
-  adjust.disabled=!origin()||!!origin()?.spec.shaded
+  adjust.disabled=!origin()||!!origin()?.spec.shaded||!!origin()?.spec.street
   adjust.title=origin()?.spec.shaded?'林荫商住街可排除地块或整片重排':adjust.disabled?'请先试算出可用的整片方案':'锁定满意区域，只重算指定范围和用途'
   back.hidden=!previous&&!dirty
   back.textContent=dirty?'放弃调整':'恢复上个方案'
@@ -160,7 +161,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  }
  function mode(edit:boolean){
   const c=origin()
-  if(edit&&(!c||c.spec.shaded))return
+  if(edit&&(!c||c.spec.shaded||c.spec.street))return
   local=edit;dirty=false
   assistant.mode(edit)
   $('planFull').hidden=edit;$('planRevision').hidden=!edit
@@ -319,7 +320,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    check()
    publish(districtProject(project,c),c.items[0].id,itemsBounds(c.items))
    close()
-   toast((c.spec.revisit?'已复核更新 ':'已加入 ')+c.items.length+' 个对象，按 Ctrl+Z 可整片撤销。')
+   toast(c.street?'已更新街道绿化与人行道，按 Ctrl+Z 可撤销。':(c.spec.revisit?'已复核更新 ':'已加入 ')+c.items.length+' 个对象，按 Ctrl+Z 可整片撤销。')
   }catch(e){
    if(task.active()){if(local)mode(false);invalidate();fail(e)}
   }finally{task.release()}

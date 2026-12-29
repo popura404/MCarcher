@@ -8,6 +8,7 @@ import type {Viewport} from '../viewport'
 import {pinName,planningMap} from './map'
 import {preservation,preserveFields} from './preserve'
 import {estateFields,estateForm} from './estate-form'
+import {streetFields,streetForm} from './street-form'
 
 const axes=['X','Y','Z'] as const
 const num=(key:string)=>get(key).valueAsNumber
@@ -30,7 +31,7 @@ export function planFields(area:Bounds,choices:string){
   <div id="planRegion">${region(area)}</div><p id="planHeightHint" class="warn" hidden>当前高度范围较窄，建议使用全高。</p>
   <button id="planUseBounds" type="button" class="bordered" hidden>使用此范围理解需求</button>
  </div>
- ${estateFields()}
+ ${streetFields()}<div id="districtOptions">${estateFields()}
  <div id="ordinarySettings"><div class="planGroup">
   <div class="planRow"><b>接入道路</b><button id="autoConnection" type="button">自动选点</button><button id="addConnection" type="button">${icon('Plus')}添加接点</button></div>
   <div id="planConnections"></div>
@@ -51,7 +52,7 @@ export function planFields(area:Bounds,choices:string){
   ${pair(setting('maxSlope','每升一格水平距离',2,32),setting('waterBuffer','水岸退避',0,32))}
   ${field('随机种子',number('seed',DISTRICT_DEFAULTS.seed,0,2147483647))}
   <button type="button" class="bordered" id="planNetwork" title="带入范围、接点、间距、保留项、种子和风格，单独规划道路">${icon('Route')}转到分级路网</button>
- </div></div>${preserveFields}`
+ </div></div>${preserveFields}</div>`
 }
 export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof planningMap>,invalidate:()=>void,
  palette:ReturnType<typeof planChoices>,hasArea:boolean,city:ReturnType<typeof import('./city-form').cityForm>){
@@ -89,6 +90,12 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  confirm.onclick=()=>{confirm.hidden=true;invalidate()}
  const points:Connection[]=[],options:{label:string,p:Connection}[]=[]
  const estate=estateForm(vp.project,readBox,active=>map.pins(active?[]:points),invalidate)
+ const street=streetForm(vp.project,display)
+ function display(){
+  estate.display()
+  street.display()
+  if(street.active)map.pins([])
+ }
  const list=$('planConnections'),add=$<HTMLButtonElement>('addConnection')
  function freePoint(x:number,z:number):Connection{
   return {x,y:limit(vp.at(x,z)??vp.project.ground,area.minY,area.maxY),z}
@@ -116,7 +123,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    </div>
    ${pair(field('X',number('connection'+i+'X',p.x)),field('Y',number('connection'+i+'Y',p.y,-2048,2047)),field('Z',number('connection'+i+'Z',p.z)))}
   </div>`).join('')||'<p>未指定接点，将自动选择主路走向。</p>'
-  map.pins(estate.active?[]:points)
+  map.pins(estate.active||street.active?[]:points)
  }
  function move(i:number,q:Connection){
   manual=true
@@ -196,6 +203,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  }
  refresh(area)
  function read(excludedLotIds:string[]){
+   if(street.active)return districtSpec(vp.project,{area:readBox(),street:street.read()})
    if(estate.active)return districtSpec(vp.project,{area:readBox(),...estate.read(),...preserve.read()})
    const connections=points.map(({roadId},i)=>{
     const [x,y,z]=axes.map(a=>num('connection'+i+a))
@@ -214,7 +222,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    })
  }
  return {
-  move,read,block:preserve.block,display:estate.display,
+  move,read,block:preserve.block,display,
   base(excludedLotIds:string[]){
    const spec:Partial<DistrictSpec>=read(excludedLotIds)
    if(!manual)delete spec.connections
@@ -236,6 +244,8 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    refresh(spec.area)
    city.write(spec.city)
    estate.write(spec)
+   street.write(spec.street)
+   display()
    preserve.write(spec.noBuild,spec.keepIds)
   }
  }

@@ -14,7 +14,8 @@ const num=(n:number)=>n.toLocaleString('zh-CN')
 const categories={affected:'受影响',changed:'修改',added:'新增',removed:'移除',retained:'保留'}
 const compared=(c:DistrictCandidate)=>{
  const d=c.diff!
- if(c.spec.estate)return '移门 · 修改 '+d.changed.length+' 项　保留 '+d.retained.length+' 项　可达 '+change(d.accessBefore,c.access.passed)
+ if(c.spec.street)return '街道 · 新增 '+d.added.length+'　修改 '+d.changed.length+'　移除 '+d.removed.length+'　保留 '+d.retained.length
+ if(c.spec.estate)return '移门 · 修改 '+d.changed.length+' 项'+(d.removed.length?'　移除 '+d.removed.length+' 项':'')+'　保留 '+d.retained.length+' 项　可达 '+change(d.accessBefore,c.access.passed)
  if(c.city&&!c.ready&&!c.items.length)return '试算未完成 · 受影响 '+d.affected.length+' 项 · 保留原方案'
  if(c.spec.revisit&&!d.accessBefore)return '原址复核 '+c.items.length+' 项　可达 '+c.access.passed+'　变化 '+(d.added.length+d.changed.length+d.removed.length)+' 项'
  const counts=purposes.filter(k=>c.placed[k]!==d.before[k]).map(k=>uses[k]+' '+change(d.before[k],c.placed[k]))
@@ -45,7 +46,11 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
    return '<details><summary>'+label+' '+ids.length+' 项</summary>'+ids.map(locate).join('')+'</details>'
   }).join(''):''
   const m=c.estate?.metrics
-  const goals=m&&c.estate?'组团 '+c.estate.record.groups.map(g=>g.length).join(' + ')+' 栋 · 主体覆盖 '+m.coverage.toFixed(2)+
+  const g=c.street
+  const goals=g?'乔木 '+g.trees+' / '+g.target+' 棵 · 灌木 '+g.shrubs+' 株 · 设施 '+g.furniture+' 处 · 净宽 '+g.width.minimum+' 格'+
+   (g.skippedCount?'</p><details><summary>跳过 '+g.skippedCount+' 处，显示前 '+g.skipped.length+' 处</summary>'+
+    g.skipped.map(s=>'<p>X '+s.x+'　Z '+s.z+' · '+esc(s.reason)+'</p>').join('')+'</details><p>':''):
+   m&&c.estate?'组团 '+c.estate.record.groups.map(g=>g.length).join(' + ')+' 栋 · 主体覆盖 '+m.coverage.toFixed(2)+
    '% · 含入口 '+m.builtCoverage.toFixed(2)+'% · 估算容积率 '+m.floorRatio.toFixed(2)+' · 最远 '+Math.max(0,...access.buildings.map(b=>b.distance??0))+
    ' 步 · 采样 '+num(c.estate.evidence.stats.samples)+' 格':c.spec.shaded?'商住楼 '+c.placed.residential+'/'+c.spec.counts.residential+' 栋　底商 '+c.placed.residential*4+
    ' 间　行道树 '+c.lots.reduce((n,l)=>n+(l.trees?.length??0),0)+' 株':

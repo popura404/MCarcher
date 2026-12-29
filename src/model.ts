@@ -9,6 +9,8 @@ import {emitNature,natureColumn} from './terrain/store'
 import type {NatureLayer} from './terrain/types'
 import {validateCityPlans} from './city/records'
 import {validateEstates} from './estate/records'
+import {validateStreets} from './streets/spec'
+import {box as streetBounds} from './urban/spec'
 import {readStylePresets} from './styles/data'
 import type {StylePreset} from './styles/types'
 import {validateTemplate} from '../engine/prefabs.ts'
@@ -26,6 +28,7 @@ export type ChangeSet={palette:string[],changes:number[][]}
 export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied',biomes?:ChangeSet}
 export type CatalogData={blocks:import('./registry').BlockInfo[],biomes?:string[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
 export interface Project{
+ streets?:import('./streets/types').StreetRecord[]
  estates?:import('./estate/types').EstateRecord[]
  cityPlans?:import('./city/types').CityRecord[]
  catalog?:CatalogData
@@ -144,6 +147,7 @@ function decode(str:string){
 export function serialize(p:Project,view:View){
  if(p.estates!==undefined)validateEstates(p.estates)
  if(p.cityPlans!==undefined)validateCityPlans(p.cityPlans)
+ if(p.streets!==undefined)validateStreets(p,streetBounds)
  const format=projectFormat(p.objects,p.patches)
  for(const o of p.objects)if(o.kind==='road'&&(o.network||o.sidewalkProfile!==undefined))valid(o)
  if(format!=='mc-map-studio-1')validateAssemblies(p.objects,format)
@@ -216,6 +220,7 @@ export function parseProject(text:string):Project&{view:View}{
  }
  delete p.assets;delete p.heightmaps
  if(p.estates!==undefined)validateEstates(p.estates)
+ if(p.streets!==undefined)validateStreets(p,streetBounds)
  validateAssemblies(p.objects,p.format)
  for(const z of p.zones){
   if(typeof z.name!=='string'||![z.minX,z.minY,z.minZ,z.maxX,z.maxY,z.maxZ].every(Number.isSafeInteger)||dims(z).some(x=>x<1))throw Error('保护区范围有误')

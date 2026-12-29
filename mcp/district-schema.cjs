@@ -35,7 +35,11 @@ const estate=obj({
  walk:obj({surface:one('plain'),mainWidth:int(3,3),branchWidth:int(3,3)}),
  gates:array(gate,4,1),greenReservePercent:int(0,100)
 },['boundary','gates'])
+const greenery={seed,spacing:int(7,14),setback:int(5,16),density:int(0,100),minimumTrees:int(0,512),clearWidth:int(1,64),
+ palette:one('mixed','camphor','banyan','flame'),yard:bool,furniture:bool,pavingOnly:bool,
+ paving:one('smooth_stone','stone_bricks','polished_andesite','bricks','sandstone','deepslate_tiles')}
 const parameters={
+ street:{...obj({roadId:id,...greenery},['roadId']),description:'Street planting on a flat ordinary road. Set area for whole-object replacement. Lock or edit a tree to retain it. Use pavingOnly with paving to preserve all trees.'},
  estate:{...estate,description:'Flat unlinked residential court. counts.residential defaults to 6 (1–32). Include connector in area. Target an existing visible ordinary road with a sidewalk. Offset from minimum X or Z. Use studio_status.estates to revisit.'},
  entranceDesign:{...obj({plinthHeight:int(0,4),porch:obj({width:int(3,9),depth:int(1,4),stairWidth:int(1,7),
   stairMaterial:id,thresholdMaterial:id})},['plinthHeight']),
@@ -55,6 +59,7 @@ const parameters={
 const intent={prompt:text(4096),base:obj(parameters),reply:text(16384)}
 const edit=obj({
  estate:obj({gateKey:id,gateOffset:int(0,1023)},['gateOffset']),
+ street:obj(greenery),
  city:cityEdit,
  area,uses:array(one('warehouse','residential','shop'),3,1),
  lockLotIds:array(id,512),lockAreas:array(area,64),removeRoadIds:array(id,512),

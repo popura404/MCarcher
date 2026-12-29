@@ -325,7 +325,7 @@ function inspector(){
   node=limit(node,0,o.points.length-1)
   const q=o.points[node],start=Math.max(0,node-60),end=Math.min(o.points.length,node+61)
   const profile=o.sidewalkProfile&&sidewalkProfiles[o.sidewalkProfile]
-  const choices=Object.fromEntries(Object.values(sidewalkProfiles).map(p=>[p.id,p.name+' · '+p.width+' 格']))
+  const choices=Object.fromEntries(Object.values(sidewalkProfiles).map(p=>[p.id,p.name+' · 建议 '+p.width+' 格']))
   s+=propertyGroup('横截面',field('人行道铺装',select('sidewalkProfile',o.sidewalkProfile??'',{'':'自定义单色',...choices}))+
    pair(fx('width','路宽',o.width,1,255),fx('sidewalk','单侧宽',o.sidewalk,profile?.min??0,profile?.max??64))+
    (profile?'<p>单侧 '+profile.min+'–'+profile.max+' 格 · 建议净走宽至少 '+profile.clear+' 格</p>':'')+
@@ -823,6 +823,7 @@ async function save(as=false){
  if(preserveOriginal){
   as=true
   const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+   features.street&&!savedFeatures.street?'首次保存街道绿化':
    features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
    features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
    features.shop&&!savedFeatures.shop?'首次保存联动商住楼':

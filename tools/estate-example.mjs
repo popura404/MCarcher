@@ -4,14 +4,13 @@ import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {bundle} from '../tests/bundle.mjs'
-import {estateSite,context} from '../tests/fixtures/estate.mjs'
+import {estateSite,context,stableExample} from '../tests/fixtures/estate.mjs'
 
-const {serialize,parseProject,initialView,planDistrict,replanDistrict,districtProject,savedEstates,objectDigest}=bundle(`
+const {serialize,parseProject,initialView,planDistrict,replanDistrict,districtProject,savedEstates}=bundle(`
  export {serialize,parseProject,initialView} from './src/model'
  export {planDistrict,replanDistrict} from './src/urban/plan'
  export {districtProject} from './src/urban/stage'
  export {savedEstates} from './src/estate/spec'
- export {objectDigest} from './src/city/revisit'
 `)
 const [dir,...extra]=process.argv.slice(2)
 assert.ok(!extra.length,'只需指定一个新的输出目录')
@@ -25,20 +24,6 @@ function pack(name,p,zoom){
  return saved
 }
 
-// Only for this one-courtyard example. Use the local keys as permanent
-// object names so two builds produce identical archives, even after a move.
-function stableExample(p){
- const [r]=p.estates
- const names=new Map(Object.entries(r.ids).map(([key,id])=>[id,key]))
- const key=id=>names.get(id)
- for(const o of p.objects)if(names.has(o.id))o.id=key(o.id)
- r.groups=r.groups.map(g=>g.map(key))
- r.wallIds=r.wallIds.map(key)
- r.pathIds=r.pathIds.map(key)
- r.ids=Object.fromEntries([...names.values()].map(k=>[k,k]))
- r.digests=p.objects.slice(1).map(objectDigest)
- return p
-}
 async function reopen(p){
  const [{area,revisit}]=savedEstates(p)
  const c=await planDistrict(context(p),{area,revisit})

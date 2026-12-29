@@ -49,6 +49,7 @@ export interface EstateRecord extends Omit<EstateLayout,'items'|'metrics'> {
  digests:string[]
 }
 export interface EstateReview {
+ plants?:import('../streets/gates').GatePlants
  retained:string[]
  record:EstateRecord
  metrics:EstateLayout['metrics']

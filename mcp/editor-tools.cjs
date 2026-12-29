@@ -39,7 +39,8 @@ const tools=[
   id:text(128,'可见参数化建筑编号，先用 list_objects 查找'),level:integer(0,47,'从 0 起的楼层编号，省略时只返回巡检概览')
  },['id']),
  tool('inspect_district','巡检街区通行','Check current visible entrances and routes to designed sidewalks. Supply ids OR area for nearby streets. For an applied courtyard supply mode=estateExit and estateKey alone to verify the designated gate and public road. The editor reviews candidates separately.',{
-  mode:choice(['estateExit'],'独立巡检小区出口，省略时检查附近人行道'),estateKey:text(128,'小区记录中的 estate.key'),
+  mode:choice(['estateExit','sidewalkWidth'],'小区出口或普通道路双侧连续净宽，省略时检查附近人行道'),estateKey:text(128,'小区记录中的 estate.key'),
+  roadId:text(128,'普通道路编号'),clearWidth:integer(1,64,'连续净宽下限'),
   revision,ids:{type:'array',minItems:1,maxItems:32,items:text(128,'可见对象编号')},
   area:object(districtBox,Object.keys(districtBox)),radius:integer(4,64,'搜索半径，默认 16 格'),includePath:{type:'boolean'}
  },['revision']),
