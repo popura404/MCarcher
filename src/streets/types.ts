@@ -1,5 +1,4 @@
 import type {Bounds,Item} from '../model'
-import type {DistrictSpec} from '../urban/types'
 
 export interface StreetSpec {
  roadId:string
@@ -25,7 +24,22 @@ export interface StreetInput extends StreetSpec {
  paving?:string
  pavingOnly?:boolean
 }
-export type StreetDistrict=DistrictSpec&{street:StreetInput}
+export interface LandscapeSpec extends Omit<StreetSpec,'roadId'|'yard'> {
+ kind:'median'|'park'|'waterfront'
+ targetId:string
+ key:string
+}
+export interface LandscapeRecord {
+ version:1
+ spec:LandscapeSpec
+ area:Bounds
+ links:StreetLink[]
+}
+export interface LandscapeReview extends Omit<StreetReview,'record'|'width'> {
+ record:LandscapeRecord
+ paths:number
+ width?:StreetReview['width']
+}
 export type StreetLink={key:string,id:string,digest:string}
 export interface StreetRecord {
  version:1

@@ -824,6 +824,7 @@ async function save(as=false){
   as=true
   const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
    features.street&&!savedFeatures.street?'首次保存街道绿化':
+   features.landscape&&!savedFeatures.landscape?'首次保存公共绿化':
    features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
    features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
    features.shop&&!savedFeatures.shop?'首次保存联动商住楼':

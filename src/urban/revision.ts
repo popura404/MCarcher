@@ -10,7 +10,7 @@ const contains=(outer:Bounds,b:Bounds)=>outer.minX<=b.minX&&outer.maxX>=b.maxX&&
 const overlap=(a:Bounds,b:Bounds)=>a.minX<=b.maxX&&a.maxX>=b.minX&&a.minZ<=b.maxZ&&a.maxZ>=b.minZ
 
 export function assertPrevious(project:Project,c:DistrictCandidate){
- if(!c.ready||!c.items.length||c.issues.some(i=>i.level==='error')||c.reviewKey!==reviewKey(project,c))
+ if(!c.ready||!c.items.length&&!c.landscape?.removed.length||c.issues.some(i=>i.level==='error')||c.reviewKey!==reviewKey(project,c))
   throw Error('原街区方案尚未通过复核或已经变化，请重新试算')
 }
 

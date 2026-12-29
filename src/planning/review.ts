@@ -1,6 +1,7 @@
 import {$,escapeHtml as esc} from '../api'
 import {bounds,center,lengthOf,type Point} from '../model'
 import {icon} from '../ui'
+import {landscapeNames} from '../streets/spec'
 import type {DistrictCandidate,DistrictLot,Street} from '../urban/types'
 import {frontage,lotLabel,uses,xyz,type Stage,stages,titles,lastStage} from './diagram'
 import type {planningMap} from './map'
@@ -89,20 +90,21 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   omit.disabled=lastValid||locked||!controls.canAccept()
   omit.textContent=lot?.status==='excluded'?'恢复并重算':'排除并重算'
   accept.disabled=!c?.ready||!controls.canAccept()
-  preview.disabled=!c?.items.length&&(!c?.city||!c.ready)||!controls.canAccept()
+  preview.disabled=!c?.items.length&&!c?.landscape?.removed.length&&(!c?.city||!c.ready)||!controls.canAccept()
  }
  function detail(){
   const c=current
   if(!c)return
   const i=target.selectedIndex-1,s=c.network.roads[i],lot=c.lots[i]
-  if(c.spec.street){
+  if(c.spec.street||c.spec.landscape){
    buttons()
-   const r=c.street,link=r?.record.links[i],o=link&&c.items.find(v=>v.id===link.id)
-   focus=o?center(bounds(o)):r?.width.sides.find(side=>!side.passed)?.point
+   const r=c.street??c.landscape,link=r?.record.links[i],o=link&&c.items.find(v=>v.id===link.id)
+   focus=o?center(bounds(o)):r?.width?.sides.find(side=>!side.passed)?.point
    locate.hidden=!focus
    map.show(c,step,o?.id)
    text.textContent=o?o.name+(o.locked?' · 已锁定':'')+' · '+xyz(focus!):
-    r?r.width.sides.map(a=>(a.side==='left'?'左':'右')+'侧净宽 '+a.minimum+' 格').join('　')+'　要求 '+r.width.required+' 格':'请检查下方冲突提示'
+    !r?'请检查下方冲突提示':r.width?r.width.sides.map(a=>(a.side==='left'?'左':'右')+'侧净宽 '+a.minimum+' 格').join('　')+'　要求 '+r.width.required+' 格':
+    (c.spec.landscape?.kind==='median'?'中央绿带 · 路口退让 ':'沿岸绿化 · 岸线退让 ')+c.spec.landscape!.setback+' 格　跳过或降级 '+r.skippedCount+' 处'
    text.title=text.textContent
    return
   }
@@ -136,7 +138,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  }
  function pick(id:string){
   if(!current)return
-  const index=(current.street?.record.links??(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots)).findIndex(o=>o.id===id)
+  const index=(current.street?.record.links??current.landscape?.record.links??(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots)).findIndex(o=>o.id===id)
   if(index<0)return
   target.selectedIndex=index+1
   detail()
@@ -151,7 +153,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const lot=current?.lots[target.selectedIndex-1]
   if(lot&&!lock.hidden)controls.lock(lot.id)
  }
- const sequence=():Stage[]=>current?.spec.estate||current?.spec.street?['buildings']:current?.city?stages:classic
+ const sequence=():Stage[]=>current?.spec.estate||current?.spec.street||current?.spec.landscape?['buildings']:current?.city?stages:classic
  function stage(s:Stage){
   const c=current
   const steps=sequence()
@@ -179,16 +181,16 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   run.className=c?'bordered':'primary'
   issueVisibility(!!c&&(c.city?!c.issues.some(i=>i.level==='error'):end&&!c.issues.some(i=>i.level!=='info')))
   if(!c)return
-  if(c.spec.street){
-   const r=c.street
-   $('planStages').querySelector('button')!.textContent='绿化与铺装'
-   status.textContent=c.ready?'双侧通行已复核':'请先解决街道冲突'
+  if(c.spec.street||c.spec.landscape){
+   const r=c.street??c.landscape,land=c.spec.landscape
+   $('planStages').querySelector('button')!.textContent=land?landscapeNames[land.kind]:'绿化与铺装'
+   status.textContent=!c.ready?'请先解决规划冲突':land?land.kind==='park'?'园路与入口可达':'已复核绿化范围':'双侧通行已复核'
    counts.textContent=r?'乔木 '+r.trees+' 棵 · 灌木 '+r.shrubs+' 株 · 设施 '+r.furniture+' 处':''
    key.textContent='乔木 · 灌木 · 设施'
    target.hidden=false
    const names=new Map(c.items.map(o=>[o.id,o.name]))
-   target.innerHTML='<option>整条街道</option>'+(r?.record.links.map(l=>'<option>'+esc(names.get(l.id)??l.key)+'</option>').join('')??'')
-   accept.textContent='确认更新街道'
+   target.innerHTML='<option>'+(land?'整个分区':'整条街道')+'</option>'+(r?.record.links.map(l=>'<option>'+esc(names.get(l.id)??l.key)+'</option>').join('')??'')
+   accept.textContent=land?'确认更新绿化':'确认更新街道'
    detail()
    return
   }

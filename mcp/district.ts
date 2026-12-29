@@ -33,6 +33,10 @@ function report(c:DistrictCandidate,districtId:string){
  const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
  const {buildings,...counts}=access
  return structuredClone({
+  ...(c.landscape?{landscape:{kind:c.landscape.record.spec.kind,key:c.landscape.record.spec.key,trees:c.landscape.trees,
+   shrubs:c.landscape.shrubs,paths:c.landscape.paths,furniture:c.landscape.furniture,target:c.landscape.target,
+   skippedCount:c.landscape.skippedCount,skipped:c.landscape.skipped,truncated:c.landscape.skippedCount>c.landscape.skipped.length,
+   width:c.landscape.width,objects:c.landscape.record.links.map(({key,id})=>({key,id}))}}:{}),
   ...(c.street?{street:{trees:c.street.trees,shrubs:c.street.shrubs,furniture:c.street.furniture,target:c.street.target,
    skippedCount:c.street.skippedCount,skipped:c.street.skipped,truncated:c.street.skippedCount>c.street.skipped.length,
    width:c.street.width,objects:c.street.record.links.map(({key,id})=>({key,id}))}}:{}),
@@ -126,6 +130,6 @@ export class DistrictReviews {
   const ids=new Set(next.objects.map(o=>o.id))
   return {next,result:{applied:true,districtId:id,
    objectIds:c.items.map(o=>o.id),added:c.items.filter(o=>!existing.has(o.id)).length,
-   ...(c.spec.revisit||c.street?{reviewed:c.items.length,removed:ctx.project.objects.filter(o=>!ids.has(o.id)).length}:{}),placed:c.placed,batches:c.batches.length,saveRequired:true}}
+   ...(c.spec.revisit||c.street||c.landscape?{reviewed:c.items.length,removed:ctx.project.objects.filter(o=>!ids.has(o.id)).length}:{}),placed:c.placed,batches:c.batches.length,saveRequired:true}}
  }
 }

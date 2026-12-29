@@ -22,7 +22,8 @@ export function terrainMask(area:Bounds,mask:Uint8Array){
  canvas.width=w;canvas.height=h
  const ctx=canvas.getContext('2d')!
  const image=ctx.createImageData(w,h)
- const colors=[[0,0,0,0],[18,20,24,255],[36,105,164,255],[47,87,90,255],[89,70,72,190]]
+ const colors=[[0,0,0,0],[18,20,24,255],[36,105,164,255],[47,87,90,255],[89,70,72,190],
+  [52,103,76,255],[57,73,91,255],[107,137,150,255],[206,216,214,255]]
  for(let i=0;i<mask.length;i++)if(mask[i])image.data.set(colors[mask[i]],i*4)
  ctx.putImageData(image,0,0)
  return '<image style="image-rendering:pixelated" '+boxSize(area)+' href="'+canvas.toDataURL()+'"/>'
@@ -81,15 +82,22 @@ function estateLayer(c:DistrictCandidate,k:number,selected:string){
 /** The diagram keeps candidate-local keys. Use the ID table to locate the
  * exact reviewed footprint, including rotation, for the last stage. */
 export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',showLots=true){
- if(c.street){
+ const planting=c.street??c.landscape
+ if(planting){
   const objects=new Map(c.items.map(o=>[o.id,o]))
-  return c.street.record.links.map(({id,key})=>{
+  return planting.record.links.slice().sort((a,b)=>Number(b.key.startsWith('path-'))-Number(a.key.startsWith('path-'))).map(({id,key})=>{
    const item=objects.get(id)
    if(!item||item.hidden)return ''
    const b=bounds(item),p=center(b),tree=key.startsWith('tree-'),bush=key.startsWith('bush-')
    const color=tree?'#66bf82':bush?'#b2cf72':key.startsWith('lamp-')?'#fff0ab':'#dba572'
    const radius=tree?Math.max(1.5,Math.min(5,(b.maxX-b.minX+b.maxZ-b.minZ)/4)):.95
    const title=esc(item.name)+(item.locked?' · 已锁定':'')+' · '+p.x+', '+p.z
+   if(key.startsWith('path-')&&item.kind==='prefab'){
+    let d=''
+    generate([item],(x,y,z)=>{if(y===item.y)d+='M'+x+' '+z+'h1v1h-1Z'})
+    return '<path data-lot="'+esc(id)+'" fill="'+(selected===id?'#fff':key.startsWith('path-park-')?'#d6c7a9':'#417459')+
+     '" d="'+d+'"><title>'+title+'</title></path>'
+   }
    return '<g data-lot="'+esc(id)+'"><title>'+title+'</title><circle '+point(p)+' r="'+radius+
     '" fill="'+color+'" fill-opacity=".83" stroke="'+(selected===id?'white':'#112f2b')+'" stroke-width="'+
     (selected===id?2.5:1)+'" vector-effect="non-scaling-stroke"/>'+

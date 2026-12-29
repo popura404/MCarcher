@@ -24,7 +24,7 @@ import {TerrainReviews} from './terrain'
 import {NetworkReviews} from './network'
 import {proposedItems,savedCities} from '../src/city/revisit'
 import {savedEstates} from '../src/estate/spec'
-import {savedStreets} from '../src/streets/spec'
+import {savedLandscapes,savedStreets} from '../src/streets/spec'
 import {DistrictReviews} from './district'
 import {changePreset,stylePage,StyleReviews} from './styles'
 
@@ -103,7 +103,7 @@ export async function createSession(opts:Options){
  function status(){
   const info=world?.info
   return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,format:projectFormat(project.objects,project.patches),
-   cityPlans:savedCities(project),estates:savedEstates(project),streets:savedStreets(project),chunkEdits:opts.chunkEdits??'copy',
+   cityPlans:savedCities(project),estates:savedEstates(project),streets:savedStreets(project),landscapes:savedLandscapes(project),chunkEdits:opts.chunkEdits??'copy',
    ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
    pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
    world:info?{name:cleanName(info.name),dimension:info.dimension,spawn:info.spawn,dataVersion:info.dataVersion,
@@ -340,6 +340,7 @@ export async function createSession(opts:Options){
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
      const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
       features.street&&!savedFeatures.street?'首次保存街道绿化':
+      features.landscape&&!savedFeatures.landscape?'首次保存公共绿化':
       features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
       features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
       features.shop&&!savedFeatures.shop?'首次使用商住楼联动':

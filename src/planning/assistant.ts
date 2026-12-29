@@ -42,6 +42,7 @@ function details(project:Project,answer:DistrictUnderstanding){
  if(spec){
   const {connections,mainWidth,branchWidth,spacing}=spec
   if(spec.street)result.push('净宽至少 '+spec.street.clearWidth+' 格 · '+(spec.street.pavingOnly?'保留全部绿植':'株距 '+spec.street.spacing+' 格'))
+  else if(spec.landscape)result.push('株距 '+spec.landscape.spacing+' 格 · 最低树数 '+spec.landscape.minimumTrees+' 棵')
   else if(spec.estate)result.push('院门 '+spec.estate.gates.length+' 处 · 步道宽 3 格')
   else if(spec.city)result.push((spec.city.water==='none'?'大道 ':'滨河大道 ')+spec.city.boulevard+' · 街道 '+spec.city.street+
    (spec.city.water==='new'?' · 水位 Y'+spec.city.waterY:spec.city.water==='existing'?' · 保留现有水位':''))
@@ -68,9 +69,14 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  function estatePrompt(){
   return index?'只把主门往'+(['south','north'].includes(get('estate.side').value)?'东':'北')+'挪 8 格':'建一个 6 栋 7 层的小区，地基高两格'
  }
+ function greenPrompt(){
+  const k=get('street.kind')?.value
+  return k==='median'?'中央隔离带种香樟，株距 9 格':k==='park'?'独立公园种凤凰木，密度 70%':
+   k==='waterfront'?'滨水绿化用榕树，岸线退让 6 格':'只换人行道的铺砖，不能砍树'
+ }
  function hint(){
   const estate=get('estate.enabled').checked,street=get('street.enabled').checked
-  input.placeholder='例如　'+(street?'只换人行道的铺砖，不能砍树':estate?estatePrompt():index?sparse:'沿河建九十年代工业区，仓库靠西，住宅靠东')
+  input.placeholder='例如　'+(street?greenPrompt():estate?estatePrompt():index?sparse:'沿河建九十年代工业区，仓库靠西，住宅靠东')
   service.hidden=estate||street
   if(service.hidden)expanded(false)
  }
@@ -161,7 +167,7 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  $('planAssistant').oninput=()=>clear()
  $('planExample').onclick=()=>{
   clear()
-  input.value=get('street.enabled').checked?'街道绿化用香樟，株距 9 格，密度 70%':get('estate.enabled').checked?estatePrompt():
+  input.value=get('street.enabled').checked?greenPrompt():get('estate.enabled').checked?estatePrompt():
    index?sparse:get('shaded').checked?'规划林荫商住街，沿主路建 12 栋商住楼，楼间距 1 格。':
    get('city.water').value==='new'?channel:normal
   input.focus()

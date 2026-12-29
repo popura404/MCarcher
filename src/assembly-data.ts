@@ -132,6 +132,7 @@ export function fileFeatures(p?:Project){
  return {
   sidewalkProfile:!!p?.objects.some(o=>o.kind==='road'&&o.sidewalkProfile),
   street:!!p?.streets?.length,
+  landscape:!!p?.landscapes?.length,
   entrance:!!p?.objects.some(o=>o.kind==='building'&&o.entranceDesign)||!!p?.cityPlans?.some(r=>r.spec.entranceDesign),
   estate:!!p?.estates?.length,
   shop:!!p?.objects.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house'),
@@ -141,7 +142,7 @@ export function fileFeatures(p?:Project){
 export function requiresNewFile(before:Project['format']|undefined,after:Project['format'],prior=fileFeatures(),next=fileFeatures()){
  return !!before&&(after>before&&after>='mc-map-studio-3'||!prior.shop&&next.shop||!prior.frontage&&next.frontage||
   !prior.entrance&&next.entrance||!prior.estate&&next.estate||!prior.sidewalkProfile&&next.sidewalkProfile||
-  !prior.street&&next.street)
+  !prior.street&&next.street||!prior.landscape&&next.landscape)
 }
 // Check both directions *after* unpacking and validating the assets. Never
 // repair a stale snapshot on load: it could have been deliberately edited.

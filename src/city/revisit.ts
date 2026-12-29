@@ -61,6 +61,11 @@ export function savedCities(p:Project){
 }
 
 export function baseItems(p:Project,spec:DistrictSpec){
+ if(spec.landscape){
+  const record=p.landscapes?.find(r=>r.spec.key===spec.landscape!.key)
+  const owned=new Set(record?.links.map(l=>l.id))
+  return p.objects.filter(o=>!owned.has(o.id))
+ }
  if(spec.street){
   const id=spec.street.roadId,old=p.streets?.find(r=>r.spec.roadId===id)
   const owned=new Set(old?.links.map(l=>l.id))
@@ -80,6 +85,7 @@ export function proposedStreet(p:Project,items:Item[],deleted:string[]){
   return [...result,...next.values()]
 }
 export function proposedItems(p:Project,c:DistrictCandidate,items=c.items){
+ if(c.landscape)return proposedStreet(p,items,c.landscape.removed)
  if(c.street)return proposedStreet(p,items,c.street.removed)
  if(!c.spec.revisit)return [...p.objects,...items]
  if(c.spec.estate){

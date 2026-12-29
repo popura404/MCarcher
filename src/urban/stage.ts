@@ -126,7 +126,7 @@ export async function stageBatches(ctx:SamplingContext,spec:DistrictSpec,raw:Ite
 // Both hosts check the session version and the source chunks. Also compare
 // the reviewed values after transferring a structured clone from the worker.
 export function reviewKey(project:Project,c:DistrictCandidate,stamp=sourceStamp(project)){
- if(c.estate||c.street){
+ if(c.estate||c.street||c.landscape){
   const {items,reviewKey,...review}=c
   return sourceStamp({...project,objects:items,patches:[],catalog:undefined,cityPlans:undefined,estates:undefined},[stamp,review])
  }
@@ -140,7 +140,7 @@ export function reviewKey(project:Project,c:DistrictCandidate,stamp=sourceStamp(
 // Callers bind candidates to an editor session/revision and verify the linked
 // world immediately before this synchronous all-or-nothing publication.
 export function districtProject(project:Project,candidate:DistrictCandidate):Project{
- if(!candidate.ready||!candidate.items.length||candidate.issues.some(i=>i.level==='error'))throw Error('街区方案未通过复核，请修正问题后重试')
+ if(!candidate.ready||!candidate.items.length&&!candidate.landscape?.removed.length||candidate.issues.some(i=>i.level==='error'))throw Error('街区方案未通过复核，请修正问题后重试')
  const original=baseItems(project,candidate.spec)
  const ids=new Set(original.map(o=>o.id))
  for(const id of candidate.estate?.plants?.changed??[])ids.delete(id)
@@ -151,13 +151,12 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
  districtSpec(project,candidate.spec)
  if(candidate.reviewKey!==reviewKey(project,candidate))throw Error('工程或规划内容已变化，请重新试算街区')
  const record=candidate.city&&saveRecord(candidate,project)
- const retained=new Set(candidate.street?.retained??candidate.estate?.retained)
+ const retained=new Set(candidate.street?.retained??candidate.landscape?.retained??candidate.estate?.retained)
  const checked=retained.size?{...candidate,items:candidate.items.filter(o=>!retained.has(o.id))}:candidate
  if(!reviewedItems(checked)||
     candidate.batches.some(b=>!b.ids.length||b.ids.length>MAX_OPS||b.estimated>MAX_CELLS||b.writes>MAX_TRIAL_WRITES))
   throw Error('街区批次与复核结果不一致，请重新规划')
- if(candidate.street){
-  const {record}=candidate.street,id=record.spec.roadId
+ if(candidate.street||candidate.landscape){
   const byId=new Map(project.objects.map(o=>[o.id,o]))
   const items=candidate.items.map(o=>{
    if(!retained.has(o.id))return o
@@ -165,6 +164,12 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
    if(!old||objectDigest(old)!==objectDigest(o))throw Error('保留的街道对象发生变化，请重新规划')
    return old
   })
+  if(candidate.landscape){
+   const {record}=candidate.landscape
+   const landscapes=[...project.landscapes?.filter(r=>r.spec.key!==record.spec.key)??[],record]
+   return {...project,landscapes,objects:proposedItems(project,candidate,items)}
+  }
+  const {record}=candidate.street!,id=record.spec.roadId
   const streets=[...project.streets?.filter(r=>r.spec.roadId!==id)??[],record]
   return {...project,streets,objects:proposedItems(project,candidate,items)}
  }

@@ -20,6 +20,7 @@
     "planning:city": "node tools/city-example.mjs",
     "planning:estate": "node tools/estate-example.mjs",
     "planning:street": "node tools/street-example.mjs",
+    "planning:landscape": "node tools/landscape-example.mjs",
     "planning:audit": "node tools/city-audit.mjs",
     "planning:bench": "node tools/city-bench.mjs",
     "desktop:check": "tsc --noEmit -p desktop/tsconfig.json",

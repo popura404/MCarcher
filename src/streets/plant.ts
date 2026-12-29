@@ -9,7 +9,7 @@ import {bounds,hit,touches,type Bounds,type Item,type Project,type Road} from '.
 import {compileBoxes} from '../structure'
 import {facing,streetSlots,type Slot} from './slots'
 import {slotKey} from './spec'
-import type {PlantResult,StreetSpec} from './types'
+import type {LandscapeSpec,PlantResult,StreetSpec} from './types'
 
 export {slotKey}
 
@@ -41,6 +41,8 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
    (1<<(Math.min(clip.maxY,b.maxY)-y0+1))-(1<<(Math.max(y0,b.minY)-y0)),protectedY)
  }
  project.zones.forEach(protect)
+ for(const r of project.cityPlans??[])r.spec.noBuild.forEach(protect)
+ for(const r of project.landscapes??[])if(r.spec.kind==='park')protect(r.area)
  const walls=new Set<string>(),paths=new Set<string>()
  const visible=new Map(project.objects.filter(o=>!o.hidden).map(o=>[o.id,o]))
  const yards:EstateRecord[]=[]
@@ -119,7 +121,8 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
 
 const species:TreeForm[]=['camphor','banyan','flame']
 const names={camphor:'香樟',banyan:'榕树',flame:'凤凰木'}
-function template(p:Slot,s:StreetSpec,level:number){
+function feature(p:Pick<Slot,'key'|'role'|'rotation'|'seed'>,s:Pick<StreetSpec,'palette'>,level:number,
+ x:number,y:number,z:number,aboveOnly=false){
  const a=new Layer().at(0,0,p.rotation)
  let name:string
  if(p.role==='seat'){
@@ -156,7 +159,18 @@ function template(p:Slot,s:StreetSpec,level:number){
  }
  for(const box of a.boxes)box[6]=canonicalState(box[6])
  const id=level===2?p.key.replace(/^tree-/,'bush-'):p.key
- const o=compileBoxes(id,{x:0,y:0,z:0},name,a.boxes,{cells:0,volume:0,writes:0})
+ // A median or existing bank keeps its original support and ownership.
+ const boxes=aboveOnly?a.boxes.filter(b=>b[4]>0):a.boxes
+ if(aboveOnly)for(const b of boxes)b[1]=Math.max(1,b[1])
+ return compileBoxes(id,{x,y,z},name,boxes,{cells:0,volume:0,writes:0})
+}
+
+export function landscapeItem(s:LandscapeSpec,key:string,role:Slot['role'],seed:number,rotation:number,
+ level:number,x:number,y:number,z:number,aboveOnly=false){
+ return feature({key,role,seed,rotation},s,level,x,y,z,aboveOnly)
+}
+function template(p:Slot,s:StreetSpec,level:number){
+ const o=feature(p,s,level,0,0,0)
  const cells:{x:number,z:number,bit:number}[]=[]
  generate([o],(x,y,z)=>cells.push({x,z,bit:1<<y}))
  return {o,b:bounds(o),cells}

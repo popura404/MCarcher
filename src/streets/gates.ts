@@ -8,7 +8,7 @@ import {bounds,touches,type Item,type Project,type Road} from '../model'
 import {stageBatches} from '../urban/stage'
 import type {DistrictCandidate,PlanOptions} from '../urban/types'
 import {plantStreet,slotKey} from './plant'
-import {plantDigest,protectedPlant} from './plan'
+import {plantDigest,protectedPlant,visibleTree} from './plan'
 import type {StreetRecord} from './types'
 import {auditWalkWidth} from './width'
 import {profileClear} from './spec'
@@ -69,7 +69,7 @@ export async function clearGate(source:SamplingContext,project:Project,old:Estat
  })
  const trees=links.filter(l=>{
   const o=next.get(l.id)??byId.get(l.id)
-  return l.key.startsWith('tree-')&&o?.kind==='prefab'&&!o.hidden
+  return l.key.startsWith('tree-')&&visibleTree(o,street.area)
  })
  if(trees.length<street.spec.minimumTrees)
   throw Error('移门后无法满足绿化最低树数，请调整门位')

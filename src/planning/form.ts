@@ -90,7 +90,10 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  confirm.onclick=()=>{confirm.hidden=true;invalidate()}
  const points:Connection[]=[],options:{label:string,p:Connection}[]=[]
  const estate=estateForm(vp.project,readBox,active=>map.pins(active?[]:points),invalidate)
- const street=streetForm(vp.project,display)
+ const street=streetForm(vp.project,display,b=>{
+  for(const [k,value] of Object.entries(b))get(k).value=String(value)
+  updateBox()
+ })
  function display(){
   estate.display()
   street.display()
@@ -203,7 +206,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  }
  refresh(area)
  function read(excludedLotIds:string[]){
-   if(street.active)return districtSpec(vp.project,{area:readBox(),street:street.read()})
+   if(street.active)return districtSpec(vp.project,{area:readBox(),...street.read()})
    if(estate.active)return districtSpec(vp.project,{area:readBox(),...estate.read(),...preserve.read()})
    const connections=points.map(({roadId},i)=>{
     const [x,y,z]=axes.map(a=>num('connection'+i+a))
@@ -244,7 +247,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    refresh(spec.area)
    city.write(spec.city)
    estate.write(spec)
-   street.write(spec.street)
+   street.write(spec.street??spec.landscape)
    display()
    preserve.write(spec.noBuild,spec.keepIds)
   }

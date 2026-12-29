@@ -107,12 +107,22 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   view()
   let lines='',solids='',zones=''
   const reviewed=candidate?.spec.revisit
-  const hidden=candidate?.street?new Set([...candidate.items.map(o=>o.id),...candidate.street.removed]):
+  const zone=candidate?.spec.landscape
+  if(zone?.kind==='park'&&!local.some(o=>o.id===zone.targetId)){
+   const road=vp.project.objects.find(o=>o.id===zone.targetId)
+   if(road?.kind==='road'&&!road.hidden)lines+=roadLine(road,'main')
+  }
+  const planting=candidate?.street??candidate?.landscape
+  const hidden=candidate&&planting?new Set([...candidate.items.map(o=>o.id),...planting.removed]):
    reviewed?new Set(candidate?.spec.estate?[...candidate.items.map(o=>o.id),...candidate.estate?.plants?.removed??[]]:
    vp.project.cityPlans?.find(r=>r.links[0].id===reviewed)?.links.map(l=>l.id)):undefined
   for(const o of local){
    if(hidden?.has(o.id))continue
-   if(o.kind==='road'){lines+=roadLine(o,'old');continue}
+   if(o.kind==='road'){
+    if(zone?.kind!=='median'||o.id!==zone.targetId||!mask)
+     lines+=roadLine(o,zone?.targetId===o.id?'main':'old')
+    continue
+   }
    if(o.kind==='terrain')continue
    const b=bounds(o)
    solids+='<g fill="#bdccdd"><title>'+esc(o.name)+'</title><rect '+size(b)+' fill="#435269" stroke="#95a9c3" vector-effect="non-scaling-stroke"/>'+
@@ -217,7 +227,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
    mask=data?terrainMask(area,data):'';paint()
   },
   show(c?:DistrictCandidate,step:Stage='roads',id=''){
-   const update=!!c?.city||!!candidate?.city||!!c?.spec.estate||!!candidate?.spec.estate||!!c?.street||!!candidate?.street
+   const update=!!c?.city||!!candidate?.city||!!c?.spec.estate||!!candidate?.spec.estate||!!c?.street||!!candidate?.street||!!c?.landscape||!!candidate?.landscape
    candidate=c;stage=step;selected=id
    legend.hidden=!c?.city
    if(update){

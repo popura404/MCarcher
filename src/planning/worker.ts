@@ -1,4 +1,5 @@
-import type {SamplingContext} from '../agent-sample'
+import {roadBudget,type SamplingContext} from '../agent-sample'
+import {gradedCells} from '../../engine/index.ts'
 import {indexHistory,restorePreview} from '../baseline'
 import {previewNature,inspectNature,previewRasters} from '../terrain/plan'
 import {key} from '../model'
@@ -66,12 +67,27 @@ async function plan({project,world,op}:Start){
   relief:true,
   onProgress,
   onSurvey(survey){
-   const {minX,minZ,maxX,maxZ}=(op.kind==='plan'?op.spec:op.previous.spec).area
+   const {area,landscape}=op.kind==='plan'?op.spec:op.previous.spec
+   const {minX,minZ,maxX,maxZ}=area
    const mask=new Uint8Array((maxX-minX+1)*(maxZ-minZ+1))
    let i=0
    for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++){
     const c=survey.at(x,z)
     mask[i++]=c.y===null?1:c.water?2:c.buffer?3:c.blocked?4:0
+   }
+   // The diagram should show the actual narrowing, interruption at
+   // crossings, and the two separate carriageways of a planted median.
+   if(landscape?.kind==='median'){
+    const road=project.objects.find(o=>o.id===landscape.targetId)
+    if(road?.kind==='road'&&road.network&&mask.length*road.network.crossings.length<=32_000_000){
+     const clip={...area,minY:project.ground,maxY:project.ground}
+     roadBudget(8_000_000)([road],clip)
+     for(const c of gradedCells([road],clip)){
+      const j=(c.z-minZ)*(maxX-minX+1)+c.x-minX
+      if(mask[j]!==4)mask[j]=c.crossing?c.state.includes('white')?8:6:
+       c.kind==='green'?5:c.kind==='sidewalk'||c.kind==='path'?7:6
+     }
+    }
    }
    send({kind:'survey',mask})
   }
