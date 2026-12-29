@@ -103,6 +103,8 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  confirm.onclick=()=>{confirm.hidden=true;invalidate()}
  const points:Connection[]=[],options:{label:string,p:Connection}[]=[]
  const estate=estateForm(vp.project,readBox,active=>map.pins(active?[]:points),invalidate)
+ $('drawEstate').onclick=()=>preserve.drawBoundary(estate.boundary)
+ get('estate.enabled').addEventListener('change',preserve.cancelBoundary)
  const fill=get('fill.enabled'),road=get('fill.roadId') as unknown as HTMLSelectElement
  for(const o of vp.project.objects)if(o.kind==='road'&&!o.hidden&&!o.network&&o.sidewalk&&o.points.every(p=>p.y===vp.project.ground))
   road.add(new Option(o.name+' · '+o.id,o.id))
@@ -135,6 +137,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
   updateBox()
  })
  function display(){
+  if(street.active||fill.checked)preserve.cancelBoundary()
   estate.display()
   $('fillSettings').hidden=!fill.checked
   $('manualDistrict').hidden=fill.checked
@@ -272,6 +275,9 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  }
  return {
   move,read,block:preserve.block,display,
+  pickRoad(id:string){
+   if(estate.active&&!street.active&&!fill.checked)estate.pickRoad(id)
+  },
   base(excludedLotIds:string[]){
    const spec:Partial<DistrictSpec>=read(excludedLotIds)
    if(!manual)delete spec.connections
@@ -301,7 +307,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
     if(extra.length)$<HTMLDetailsElement>('fillRoads').open=!!additionalRoadIds
    }
    estate.write(spec)
-   street.write(spec.street??spec.landscape)
+   street.write(spec.street??spec.landscape,spec.tree)
    display()
    preserve.write(spec.noBuild,spec.keepIds)
   }

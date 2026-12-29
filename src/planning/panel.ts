@@ -5,6 +5,7 @@ import {previewProposal} from '../proposal-preview'
 import {btn,close,dialog,get,icon,modal,toast} from '../ui'
 import {proposedItems} from '../city/revisit'
 import {estateId} from '../estate/spec'
+import {treeSpecies} from '../streets/tree'
 import {districtSpec} from '../urban/spec'
 import {districtProject} from '../urban/stage'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec} from '../urban/types'
@@ -29,6 +30,7 @@ function shell(area:Bounds,choices:ReturnType<typeof planChoices>){
     <button type="button" id="planWhole" class="on">整片规划</button>
     <button type="button" id="planAdjust" disabled>局部重算</button>
    </div>
+   <button type="button" id="changeSelectedTree" class="bordered" hidden>单棵换种</button>
    <section class="planGroup" id="savedPlan" hidden>
     <div class="planRow"><b>已确认街区</b><button type="button" id="revisitPlan" class="bordered">重新勘测</button></div>
     <select id="savedPlanArea" aria-label="已确认街区"></select>
@@ -75,14 +77,38 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  const progress=$<HTMLProgressElement>('planProgress'),stop=$('planStop')
  let job:AbortController|undefined,candidate:DistrictCandidate|undefined,previous:DistrictCandidate|undefined
  let local=false,dirty=false,waiting=false
- const saved=[...project.cityPlans?.filter(r=>r.digests&&r.parcels).map(r=>({spec:r.spec,id:r.links[0].id,label:'街区'}))??[],
-  ...project.estates?.map(r=>({spec:r.spec,id:estateId(r),label:'小区 · '+r.spec.counts.residential+' 栋'}))??[]]
+ const selected=project.objects.find(o=>o.id===vp.view.selected)
+ const single=$<HTMLButtonElement>('changeSelectedTree')
+ const tree=selected&&!selected.hidden&&treeSpecies(selected)
+ const planting=tree&&[...project.streets??[],...project.landscapes??[]].find(r=>
+  r.links.some(l=>l.id===selected!.id&&l.key.startsWith('tree-')))
+ const saved=[...project.cityPlans?.filter(r=>r.digests&&r.parcels).map(r=>({spec:r.spec,id:r.links[0].id,label:'街区',
+   match:r.links.some(l=>l.id===selected?.id)}))??[],
+  ...project.estates?.map(r=>{
+   const match=!!selected&&Object.values(r.ids).includes(selected.id)
+   const group=r.groups.findIndex(g=>g.includes(selected?.id??''))
+   const label='小区 · '+r.spec.counts.residential+' 栋'+(match&&group>=0?' · 第 '+(group+1)+' 组':'')
+   return {spec:r.spec,id:estateId(r),label,match}
+  })??[]]
  const resume=$<HTMLButtonElement>('revisitPlan'),savedArea=$<HTMLSelectElement>('savedPlanArea')
  for(const {spec,label} of saved){
   const a=spec.area
   savedArea.add(new Option(label+' · '+(a.maxX-a.minX+1)+' × '+(a.maxZ-a.minZ+1)+' 格 · X '+a.minX+'　Z '+a.minZ))
  }
- savedArea.selectedIndex=saved.length-1
+ const owner=saved.findIndex(r=>r.match)
+ savedArea.selectedIndex=owner<0?saved.length-1:owner
+ single.onclick=()=>{
+  if(!selected||!planting||!tree||job||waiting||local||initial)return
+  try{
+   check()
+   const {spec,area}=planting
+   const next=districtSpec(project,{area,...('roadId' in spec?{street:spec}:{landscape:spec}),
+    tree:{id:selected.id,palette:tree==='camphor'?'banyan':'camphor'}})
+   invalidate();write(next)
+   get('street.species').focus()
+   status.textContent='已选中原树，请核对目标树种后试算'
+  }catch(e){invalidate();fail(e)}
+ }
  const external=provided?.revisit?provided:undefined
  const omitted=new Set<string>()
  const live=()=>host.isConnected&&modal.open
@@ -93,6 +119,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  const origin=()=>candidate?.ready?candidate:previous
  const fallback=()=>candidate?.city&&!candidate.ready&&!candidate.items.length?previous:undefined
  const map=planningMap(host,vp,{
+  pickRoad:id=>{if(!initial&&!local)form.pickRoad(id)},
   move:(i,p)=>form.move(i,p),
   moveRiver:(i,p)=>city.move(i,p),
   block:b=>local?revision.block(b):form.block(b),
@@ -153,6 +180,9 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   run.disabled=!!job||waiting
   network.disabled=!!job||waiting||!!initial
   resume.disabled=!!job||waiting
+  single.hidden=!!initial||local||!planting
+  single.disabled=!!job||waiting||!!selected?.locked
+  if(planting)single.textContent='单棵换种 · '+selected!.name+(selected!.locked?'（已锁定）':'')
   $('savedPlan').hidden=local||!!initial||!saved.length
   $('planFull').inert=$('cityControls').inert=$('planAssistant').inert=!!external&&!local
   run.innerHTML=local?icon('RefreshCw')+'局部试算':external?icon('RefreshCw')+'重新勘测':candidate?icon('RefreshCw')+'重新规划':icon('Route')+'试算街区'
@@ -222,6 +252,8 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  }
  function display(c:DistrictCandidate,step:Stage,id='',scope?:DistrictRevision){
   candidate=c;dirty=false
+  const offset=c.spec.estate?.gates[0]?.offset
+  if(!local&&offset!==undefined&&get('estate.autoGate').checked)get('estate.offset').value=String(offset)
   if(local){
    const source=origin()
    // A rejected water level or control line stays editable. Restoring the
@@ -286,7 +318,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    const r=saved[savedArea.selectedIndex]
    const spec=districtSpec(project,{area:r.spec.area,revisit:r.id})
    invalidate();write(spec)
-   void calculate('site','',spec)
+   void calculate('site',r.match&&spec.estate&&selected?.kind==='building'?selected.id:'',spec)
   }catch(e){invalidate();fail(e)}
  }
  back.onclick=restore

@@ -12,8 +12,9 @@ import {reviewKey,stageBatches} from '../urban/stage'
 import {surveySite} from '../urban/survey'
 import type {DistrictCandidate,PlanIssue,PlanOptions,Survey} from '../urban/types'
 import {auditEstate} from './audit'
-import {clearGate,type GatePlants} from '../streets/gates'
+import {clearGate,GateConflict,type GatePlants} from '../streets/gates'
 import {estateLayout} from './layout'
+import {preservedExit} from './perimeter'
 import {designRecord,validateEstates} from './records'
 import {findEstate} from './spec'
 import type {EstateDistrict,EstateEdit,EstateLayout,EstateRecord} from './types'
@@ -80,6 +81,19 @@ function siteCheck(ctx:SamplingContext,spec:EstateDistrict,layout:EstateLayout,s
  generate(roads,check,area)
 }
 
+// Newly added homes are appended after the original shared layer. A
+// reduction may remove a suffix of either run. Unrelated layers may sit
+// anywhere, but the surviving homes and shared objects keep their order.
+function checkLayerOrder(project:Project,r:EstateRecord){
+ const homes=r.groups.flat(),shared=[...r.wallIds,...r.pathIds]
+ const owned=new Set([...homes,...shared])
+ const order=project.objects.filter(o=>owned.has(o.id)).map(o=>o.id)
+ const cut=order.indexOf(shared[0])
+ const expected=[...homes.slice(0,cut),...shared,...homes.slice(cut)]
+ const changed=order.find((id,i)=>id!==expected[i])
+ if(cut<1||changed)throw Error('小区图层顺序已变化，请先核对住宅、围墙和步道 '+(changed??shared[0]))
+}
+
 // Compare the two generated layouts before considering live overrides.
 // Unchanged slots keep the original object, including hand-edited interiors.
 function retainedItems(project:Project,before:EstateLayout,layout:EstateLayout,r:EstateRecord,restyle:boolean,requested:Set<string>,issues:PlanIssue[]){
@@ -131,30 +145,42 @@ function retainedItems(project:Project,before:EstateLayout,layout:EstateLayout,r
   if(!changed)keep.set(local.id,old)
   else if(old.locked||r.spec.keepIds.includes(id))throw Error('需调整的住宅、院墙或步道已锁定 '+id)
  }
+ checkLayerOrder(project,r)
  return keep
 }
 
-// A change of era may relocate homes as well as the spine. Gate-only
-// replanting cannot silently authorise clearing the rest of a planted yard.
-function checkPlantings(project:Project,layout:EstateLayout,planted:Set<string>,spec:EstateDistrict){
- const volumes=layout.items.flatMap(o=>o.kind==='building'?buildingRegions(o,true):[])
-  .map(b=>({...b,maxY:b.maxY+2}))
- const fixed=new Set<number>(),{area,estate,counts}=spec,y=project.ground
+// Inspect both sides of a gate move after all street updates. The final
+// visible block alone cannot reveal a locked plant under the resealed wall.
+function checkPlantings(project:Project,record:EstateRecord,planted:Set<string>,signal?:AbortSignal){
+ const {area}=record.spec,y=project.ground,byId=new Map(project.objects.map(o=>[o.id,o]))
+ const volumes=record.groups.flat().flatMap(id=>{
+  const o=byId.get(id)
+  return o?.kind==='building'?buildingRegions(o,true):[]
+ }).map(b=>({...b,maxY:b.maxY+2}))
+ const fixed=new Map<number,number>()
  const index=(x:number,z:number)=>(z-area.minZ)*1024+x-area.minX
- for(const o of layout.items.slice(counts.residential))if(o.kind==='prefab'){
-  generate([o],(x,_,z)=>{fixed.add(index(x,z))})
+ for(const id of [...record.wallIds,...record.pathIds]){
+  const o=byId.get(id)
+  if(o?.kind!=='prefab')throw Error('院墙或步道已缺失 '+id)
+  generate([o],(x,h,z)=>{
+   const k=index(x,z)
+   fixed.set(k,Math.max(fixed.get(k)??y,h===y?y+2:h))
+  })
  }
  let blocks=0
- for(const o of project.objects){
-  if(!planted.has(o.id)||o.kind!=='prefab')continue
+ for(const id of planted){
+  signal?.throwIfAborted()
+  const o=byId.get(id)
+  if(o?.kind!=='prefab')continue
   const box=bounds(o)
   if(!touches(area,box))continue
   const nearby=volumes.filter(b=>touches(b,box))
   if((blocks+=o.template.blocks.length)>4000000)throw Error('院内绿化过多，无法确认新楼位净空')
   generate([o],(x,h,z)=>{
-   if(h<=y+Math.max(3,estate.wall.height)&&fixed.has(index(x,z))||
+   const top=fixed.get(index(x,z))
+   if(top!==undefined&&h>=y-1&&h<=top||
      nearby.some(b=>hit(b,x,z)&&h>=b.minY&&h<=b.maxY))
-    throw Error('新楼位、围墙或园路与已有绿化冲突，请先调整绿化 '+o.id)
+    throw new OccupiedSite(o.id,{x,y:h,z},'住宅、围墙或园路与已有绿化冲突，请先核对 '+o.id+' ('+[x,h,z].join(', ')+')')
   },area)
  }
 }
@@ -182,7 +208,7 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  if(world||project.world)throw Error('住宅小区 v1 仅支持未关联存档的平地工程')
  if(!spec.revisit&&(project.estates?.length??0)>=1024)throw Error('小区记录数已达上限')
  const original=spec.revisit?findEstate(project,spec.revisit):undefined
- const gate=spec.estate.gates[0]
+ const gate=spec.estate.gates.find(g=>g.required&&g.use!=='vehicle')!
  const links=new Set(spec.estate.gates.map(g=>g.targetRoadIds[0]))
  const streets=original?project.streets?.filter(s=>links.has(s.spec.roadId))??[]:[]
  const planted=new Set(streets.flatMap(s=>s.links.map(l=>l.id)))
@@ -210,14 +236,14 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  try{
   onProgress?.('核对院界、楼位与公共道路',0,1)
   if(original)validateEstates([original])
-  layout=estateLayout(spec,ground,road,roads)
+  layout=estateLayout(spec,ground,road,roads,original)
   // Local revisions can replace slots with live, hand-edited homes below.
   // Always retain the reproducible design for the next review.
   design=layout.items.slice()
   const restyle=!!original&&geometry(spec)!==geometry(original.spec)
   let before=layout
   if(original){
-   if(restyle||JSON.stringify(original.spec.estate)!==JSON.stringify(spec.estate))before=estateLayout(original.spec,ground,road,roads)
+   if(restyle||JSON.stringify(original.spec.estate)!==JSON.stringify(spec.estate))before=estateLayout(original.spec,ground,road,roads,original)
    if(original.groundY!==ground||before.targets.some(({x,y,z},i)=>{
     const t=original.targets[i]
     return x!==t.x||y!==t.y||z!==t.z
@@ -229,8 +255,6 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
   // replaying every saved facade override on a fresh inspection.
   if(original&&edit&&'facade' in edit&&original.ids['home-'+edit.home])requested.add(original.ids['home-'+edit.home])
   keep=original?retainedItems(project,before,layout,original,restyle,requested,c.issues):new Map()
-  if(original&&planted.size&&(restyle||JSON.stringify(original.spec.estate.plinths)!==JSON.stringify(spec.estate.plinths)))
-   checkPlantings(project,layout,planted,spec)
   onProgress?.('核对院界、楼位与公共道路',1,1)
  }catch(e){
   c.issues.push({level:'error',code:'ESTATE_SITE',message:e instanceof Error?e.message:'小区排布失败',
@@ -257,13 +281,20 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
  check()
  onProgress?.('逐门复核到公共人行道的路线',0,1)
  let plants:GatePlants|undefined
- if(original)try{
-  for(const street of streets){
+ const proposed=()=>{
+  const removed=new Set(plants?.removed)
+  return {...project,objects:proposedItems(project,c).filter(o=>!removed.has(o.id))}
+ }
+ let scene:Project
+ const beforeStreets=c.issues.length
+ try{
+  if(original)for(const street of streets){
    const target=roads.find(r=>r.id===street.spec.roadId)
-   if(!target)throw Error('请恢复小区指定的公共道路')
-   const removed=new Set(plants?.removed)
-   const scene={...project,objects:proposedItems(project,c).filter(o=>!removed.has(o.id))}
-   const patch=await clearGate(source,scene,original,record,street,target,c,options)
+   if(!target||target.network||!target.sidewalk){
+    if(spec.estate.gates.every((g,i)=>g.targetRoadIds[0]!==street.spec.roadId||preservedExit(original,spec.estate,i)))continue
+    throw Error('请恢复小区指定的公共道路')
+   }
+   const patch=await clearGate(source,proposed(),original,record,street,target,c,options)
    if(!patch)continue
    if(!plants)plants=patch
    else{
@@ -272,13 +303,17 @@ export async function computeEstate(source:SamplingContext,spec:EstateDistrict,o
     plants.removed.push(...patch.removed)
    }
   }
+  scene=proposed()
+  if(planted.size)checkPlantings(scene,record,planted,signal)
  }catch(e){
   signal?.throwIfAborted()
-  c.issues.push({level:'error',code:'GATE_PLANTS',message:e instanceof Error?e.message:'绿化冲突'})
+  c.items=[];c.batches=[];c.ids={};c.placed=zero;c.shortfall={...spec.counts}
+  delete c.construction
+  c.issues=c.issues.filter((issue,i)=>i<beforeStreets||issue.level==='error')
+  c.issues.push({level:'error',code:'GATE_PLANTS',message:e instanceof Error?e.message:'绿化冲突',
+   ...(e instanceof OccupiedSite||e instanceof GateConflict?{id:e.id,point:e.point}:{})})
   return finish()
  }
- const removed=new Set(plants?.removed)
- const scene={...project,objects:proposedItems(project,c).filter(o=>!removed.has(o.id))}
  const {access,issues,...evidence}=await auditEstate(scene,record,signal)
  const withdrawn=withdrawnHomes(project,spec)
  c.estate={record,metrics:layout.metrics,evidence,retained:[...keep.values()].map(o=>o.id),...(plants?{plants}:{}),

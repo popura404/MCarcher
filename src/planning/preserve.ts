@@ -22,8 +22,13 @@ export function preservation(project:Project,map:ReturnType<typeof planningMap>,
  const select=$<HTMLSelectElement>('planKeepObject')
  const areas:Bounds[]=[],kept:Item[]=[]
  let drawing=false,items:Item[]=[],description=''
+ let boundary:((box:Bounds)=>void)|undefined
+ const court=$<HTMLButtonElement>('drawEstate')
  function display(){
-  map.blockMode(drawing)
+  map.blockMode(drawing||!!boundary,boundary?'#66d6ac':'')
+  court.classList.toggle('on',!!boundary)
+  court.textContent=boundary?'取消框选':'框选院界'
+  $('estateDrawing').textContent=boundary?'请在俯视图上拖出院界，偏移将重置到所选边的中点。':'可在俯视图点选普通道路，或框选矩形院界。'
   draw.classList.toggle('on',drawing)
   draw.innerHTML=icon(drawing?'X':'SquareDashed')+(drawing?'结束框选':'框选禁建范围')
   draw.disabled=areas.length>=64
@@ -41,7 +46,7 @@ export function preservation(project:Project,map:ReturnType<typeof planningMap>,
   const o=items.find(o=>o.id===select.value)
   if(o){kept.push(o);invalidate();display()}
  }
- draw.onclick=()=>{drawing=!drawing;if(drawing)invalidate();display()}
+ draw.onclick=()=>{boundary=undefined;drawing=!drawing;if(drawing)invalidate();display()}
  $('planRegions').onclick=e=>{
   const b=(e.target as Element).closest('button')
   if(!b)return
@@ -57,7 +62,16 @@ export function preservation(project:Project,map:ReturnType<typeof planningMap>,
   }else if(b.dataset.remove){kept.splice(Number(b.dataset.remove),1);invalidate();display()}
  }
  return {
+  drawBoundary(apply:(b:Bounds)=>void){
+   drawing=false
+   boundary=boundary?undefined:apply
+   invalidate();display()
+  },
+  cancelBoundary(){
+   if(boundary){boundary=undefined;display()}
+  },
   write(boxes:Bounds[],ids:string[]){
+   boundary=undefined
    areas.splice(0,areas.length,...boxes)
    const selected=new Set(ids)
    kept.splice(0,kept.length,...project.objects.filter(o=>selected.has(o.id)))
@@ -70,14 +84,20 @@ export function preservation(project:Project,map:ReturnType<typeof planningMap>,
    items=local.filter(o=>(!o.locked||o.kind==='building')&&!(o.kind==='prefab'&&o.binding))
    const zones=project.zones.filter(z=>touches(z,area)).length,locked=local.filter(o=>o.locked).length
    description=zones+' 处保护区 · '+locked+' 个可见锁定对象'
-   drawing=false;display()
+   drawing=false;boundary=undefined;display()
   },
   block(b:Bounds){
+   if(boundary){
+    boundary(b);boundary=undefined
+    invalidate();display()
+    return
+   }
    if(!drawing||areas.length>=64)return
    drawing=false;areas.push(b)
    invalidate();map.noBuild(areas);display()
   },
   read(){
+   if(boundary)throw Error('请在图上框选院界，或点击「取消框选」')
    if(drawing)throw Error('请先在图上框选禁建范围，或点击「结束框选」')
    return {noBuild:areas,keepIds:kept.map(o=>o.id)}
   }

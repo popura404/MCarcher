@@ -25,7 +25,7 @@ const city={
 }
 const cityEdit=obj({params:obj(city),lockIds:array(id,4096),unlockIds:array(id,4096),
  grades:array(obj({id,grade:one('L1','L2','L3','L4','L5','L6','L7')},['id','grade']),128)})
-const gate=obj({key:id,side:one('south','north','west','east'),offset:int(0,1023),width:int(3,15),
+const gate=obj({key:id,side:one('south','north','west','east','auto'),use:one('pedestrian','mixed','vehicle'),offset:int(0,1023),width:int(3,15),
  required:bool,targetRoadIds:array(id,1,1)},['targetRoadIds'])
 const era=one('factory','nineties','garden','tower','renewal')
 const facade=one('classic','frame','ribbon','masonry','loggia'),home=int(1,32)
@@ -38,7 +38,7 @@ const estate=obj({
  version:int(1,1),key:id,boundary:obj({minX:x,maxX:x,minZ:z,maxZ:z},['minX','maxX','minZ','maxZ']),
  layout:one('rows','staggered'),grouping:one('balanced'),crowding:int(0,100),minGap:gap,
  building:obj({width:int(11,31),depth:int(11,31),floors:int(1,48),plinthHeight:int(0,4)}),
- wall:obj({height:int(2,12),postEvery:int(3,12),style:wallStyle,thickness:int(1,3)}),
+ wall:obj({plaques:bool,height:int(2,12),postEvery:int(3,12),style:wallStyle,thickness:int(1,3)}),
  walk:obj({surface,mainWidth:{...int(3,7),enum:[3,5,7]},branchWidth:int(2,5)}),
  gates:array(gate,4,1),greenReservePercent:int(0,100)
 },['boundary','gates'])
@@ -50,12 +50,14 @@ const greenery={...canopy,streetscape:one('none','auto','arcade','shelter','rail
 const landscape={seed,spacing:int(7,14),setback:int(1,16),density:int(0,100),minimumTrees:int(0,512),clearWidth:int(2,4),
  ...canopy,railing:bool,palette:greenery.palette,furniture:bool}
 const parameters={
+ tree:{...obj({id,palette:one('camphor','banyan','flame')},['id','palette']),
+  description:'Change the species of one saved tree. Supply the original area and street or landscape settings. Keep all other objects, tree shape and position. Start a fresh plan to change the target.'},
  fill:{...obj({roadId:id,additionalRoadIds:array(id,7,1),era,maxEstates:int(0,4),homesPerEstate:int(2,8),maxFrontages:int(0,12),planting:bool},['roadId','era']),
   description:'Fill vacant land along up to eight ordinary roads with sidewalks. Limits are shared. Supply area and optionally seed, noBuild and keepIds. Review fill.estimate and fill.parcels before confirming. Revisit individual estates after approval.'},
  landscape:{...obj({kind:one('median','park','waterfront'),key:id,targetId:id,...landscape},['kind','key','targetId']),
   description:'Use a unique key. Target a graded road with central green, a public sidewalk road for a park, or a water layer. Reuse the original key and a contained area to replant. Median requires setback >=5 and no furniture. clearWidth applies to park paths and bank buffers.'},
  street:{...obj({roadId:id,...greenery},['roadId']),description:'Street planting on a flat ordinary road. Set area for whole-object replacement. Lock or edit a tree to retain it. Use pavingOnly with paving to preserve all trees.'},
- estate:{...estate,description:'Flat unlinked residential court. counts.residential defaults to 6 (1–32). Include connector in area. Target an existing visible ordinary road with a sidewalk. Offset from minimum X or Z. Use studio_status.estates to revisit.'},
+ estate:{...estate,description:'Flat unlinked residential court. counts.residential defaults to 6 (1–32). Include connector in area. Target an existing visible ordinary road with a sidewalk. Offset from minimum X or Z. Omit offset to search near the center, use side=auto to search all sides on creation. A vehicle-only gate never serves a pedestrian route. Optional wall.plaques marks solid posts in gate order. Use studio_status.estates to revisit.'},
  entranceDesign:{...obj({plinthHeight:int(0,4),porch:obj({width:int(3,9),depth:int(1,4),stairWidth:int(1,7),
   stairMaterial:id,thresholdMaterial:id})},['plinthHeight']),
   description:'Flat residential frontage only. Odd porch and stair widths. Leave setback unset for automatic clearance.'},
@@ -74,8 +76,8 @@ const parameters={
 const intent={prompt:text(4096),base:obj(parameters),reply:text(16384)}
 const edit=obj({
  estate:{...obj({gateKey:id,gateOffset:int(0,1023),era,home,facade,plinthHeight:int(0,4),count:int(1,32),crowding:int(0,100),
-  wall:obj({style:wallStyle},['style']),walk:obj({surface},['surface'])}),
-  description:'Choose one edit: gateOffset with optional gateKey, era, count and/or crowding, wall.style and/or walk.surface, or home (1-based) with facade or plinthHeight. Review removals and locked objects before approval.'},
+  wall:obj({style:wallStyle,plaques:bool}),walk:obj({surface},['surface'])}),
+  description:'Choose one edit: gateOffset with optional gateKey, era, count and/or crowding, wall.style, wall.plaques and/or walk.surface, or home (1-based) with facade or plinthHeight. Review removals and locked objects before approval.'},
  street:obj(greenery),
  landscape:obj(landscape),
  city:cityEdit,

@@ -3,7 +3,7 @@ import {checkLane,entryGroups} from '../district-entry'
 import {districtSampler,SearchLimit,type DistrictGrid} from '../district-sample'
 import {normals,uncertain,walkers,type Obstruction} from '../district-walk'
 import type {DistrictBuilding} from '../district-audit'
-import type {Point,Project} from '../model'
+import {bounds,type Point,type Project} from '../model'
 import {stateResolver} from '../registry'
 import {SceneIndex} from '../spatial'
 import type {DistrictAccess,PlanIssue} from '../urban/types'
@@ -19,12 +19,19 @@ interface Exit {
  targetRoadId:string
  targetFoot:Point
 }
-type GateResult=Exit&{required:boolean,status:'pass'|'fail'|'unknown',buildingIds:string[]}
-type Home=DistrictBuilding&Partial<Pick<Exit,'gateKey'|'gateInsideFoot'|'gateOutsideFoot'>>
+type GateResult=Exit&{required:boolean,use?:'mixed'|'vehicle',status:'pass'|'fail'|'unknown',buildingIds:string[]}
+type Home=DistrictBuilding&{entryKey:'main'}&Partial<Pick<Exit,'gateKey'|'gateInsideFoot'|'gateOutsideFoot'>>
+type EstateIssue=PlanIssue&{
+ cause:Obstruction['code']|'NO_ENTRY_METADATA'|'NO_SIDEWALK_TARGET'|'NO_WALKABLE_PATH'|'WALL_CROSSING'
+ blockerId?:string
+ entryKey?:'main'
+ entryDistance?:number
+ roadId?:string
+}
 export interface EstateAudit extends Exit {
  gates:GateResult[]
  access:Omit<DistrictAccess,'buildings'>&{buildings:Home[]}
- issues:PlanIssue[]
+ issues:EstateIssue[]
  issueCount:number
  truncated:boolean
  complete:boolean
@@ -33,6 +40,7 @@ export interface EstateAudit extends Exit {
 
 const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y&&a.z===b.z
 const below=({x,y,z}:Point)=>({x,y:y-1,z})
+const overwritten=(at:Point):Obstruction=>({code:'OBJECT_OVERWRITE',at})
 const labels={
  BOUNDARY_LEAK:'院墙有缺口或被覆盖，请检查该处墙体和支撑。',
  GATE_NO_FRONTAGE:'接驳处须由指定道路的同高人行道连续覆盖主路全宽。',
@@ -82,7 +90,7 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
  })
  const access:EstateAudit['access']={buildings:[],checked:0,passed:0,failed:0,unknown:0,incomplete:0,notApplicable:0}
  const report:EstateAudit={access,issues:[],issueCount:0,truncated:false,complete:true,...exits[0],
-  gates:exits.map((e,i)=>({...e,required:gates[i].required,status:'unknown',buildingIds:[]})),
+  gates:exits.map((e,i)=>({...e,required:gates[i].required,...(gates[i].use?{use:gates[i].use}:{}),status:'unknown',buildingIds:[]})),
   stats:{samples:0,writes:0,visited:0,candidates:0,chunks:0,missingChunks:0}}
  const ids=record.groups.flat()
  const heights=ids.map((_,i)=>estatePlinth(estate,i+1))
@@ -91,12 +99,20 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
  const box={minX:Math.min(b.minX,...xs),maxX:Math.max(b.maxX,...xs),
   minZ:Math.min(b.minZ,...zs),maxZ:Math.max(b.maxZ,...zs),minY:groundY-1,
   maxY:groundY+Math.max(3,estate.wall.height,Math.max(...heights)+2)}
- function failure(code:keyof typeof labels,point:Point,why?:Obstruction,id=report.gateKey,required=true){
+ let grid:DistrictGrid|undefined
+ function failure(code:keyof typeof labels,point:Point,why?:Obstruction,id=report.gateKey,required=true,entryDistance?:number){
   if(why&&uncertain(why))code='ESTATE_AUDIT_INCOMPLETE'
   if(required&&code==='ESTATE_AUDIT_INCOMPLETE')report.complete=false
-  const message=labels[code]+(why?' ('+why.code+')':'')
+  const cause=why?.code??(code==='ENTRY_RUN_BLOCKED'?'NO_ENTRY_METADATA':code==='GATE_NO_FRONTAGE'?'NO_SIDEWALK_TARGET':'NO_WALKABLE_PATH')
+  const where=entryDistance===undefined?'':entryDistance===0?'主门处，':
+   '主门向'+(entryDistance<0?'内':'外')+'第 '+Math.abs(entryDistance)+' 格，'
+  const message=where+labels[code]+' ('+cause+')'
   const {x,y,z}=why?.at??point
-  report.issues.push({level:required?'error':'warning',code,point:{x,y,z},message,id})
+  const blockerId=why&&why.code!=='SEARCH_LIMIT'&&grid?.get(x,y,z).objectId
+  const roadId=why?.roadId??(code==='GATE_NO_FRONTAGE'?report.gates.find(t=>t.gateKey===id)?.targetRoadId:undefined)
+  report.issues.push({level:required?'error':'warning',code,point:{x,y,z},message,id,cause,
+   ...(ids.includes(id)?{entryKey:'main'}:{}),...(entryDistance!==undefined?{entryDistance}:{}),
+   ...(blockerId?{blockerId}:{}),...(roadId?{roadId}:{})})
   return code==='ESTATE_AUDIT_INCOMPLETE'?'unknown':'fail'
  }
  function verdict(row:Home,status:'pass'|'fail'|'unknown'){
@@ -108,7 +124,7 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
   else{access.unknown++;access.incomplete++;report.complete=false}
  }
  function row(id:string):Home{
-  return {id,status:'unknown',bounds:box,entryWidth:1,openWidth:0,entry:null,start:null,target:null,roadId:null,distance:null}
+  return {id,entryKey:'main',status:'unknown',bounds:box,entryWidth:1,openWidth:0,entry:null,start:null,target:null,roadId:null,distance:null}
  }
  function finish(){
   report.issueCount=report.issues.length
@@ -131,8 +147,9 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
  const [g]=await sampler.sample([box])
  try{
   if(!g)throw new SearchLimit()
-  await sampler.overlay(g)
+  grid=g
   const walk=walkers(g),wall=new Set(record.wallIds),paths=new Set(record.pathIds)
+  const footprint=await sampler.overlay(g,paths)
   const resolve=stateResolver(project.catalog?.blocks)
   const rails=['minecraft:iron_bars[east=true,west=true]','minecraft:iron_bars[north=true,south=true]'].map(s=>resolve(s))
   const hedge=resolve('minecraft:oak_leaves[persistent=true]')
@@ -169,16 +186,25 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
      const infill=estate.wall.style==='rail'&&h>=Math.floor(estate.wall.height/2)&&rails.includes(state??'')||
       estate.wall.style==='hedge'&&h>=1&&state===hedge
      const why=infill?undefined:check(p,'solid')
-     if(why||!wall.has(get(p).objectId!))return stop(failure('BOUNDARY_LEAK',p,why))
+     if(why||!wall.has(get(p).objectId!))return stop(failure('BOUNDARY_LEAK',p,why??overwritten(p)))
     }
+   }
+  }
+  if(estate.wall.style!=='openHedge'){
+   const crossing=await overWall(project,sampler,b,thickness,groundY+estate.wall.height,
+    (x,z)=>openings.has(g.index(x,y,z)))
+   if(crossing){
+    report.issues.push({level:'error',code:'BOUNDARY_LEAK',cause:'WALL_CROSSING',...crossing,
+     message:'院墙内外有可步行的越墙通路，请检查贴墙台阶或搭桥。'})
+    return stop('fail')
    }
   }
   const sidewalks=new Map(g.sidewalks.filter(s=>s.y===groundY).map(s=>[index({...s,y}),s.roadId]))
   const clear=(p:Point):Obstruction|undefined=>{
    const standing=walk.stand(p)
    if('code' in standing)return standing
-   if(standing.stairs>=0||g.interior[index(p)]||get(below(p)).protected)
-    return {code:'ENTRY_BLOCKED',at:p}
+   if(standing.stairs>=0||get(below(p)).protected)return {code:'ENTRY_BLOCKED',at:below(p)}
+   if(g.interior[index(p)])return {code:'ENTRY_BLOCKED',at:p}
    return check(p,'air')??check({...p,y:y+1},'air')??check(below(below(p)),'solid')
   }
   const owner=(p:Point)=>paths.has(get(below(p)).objectId!)
@@ -188,16 +214,21 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
   const relay=(p:Point)=>{
    if(owner(p))return true
    const id=sidewalks.get(index(p)),o=id&&byId.get(id)
-   return !!o&&o.kind==='road'&&o.network?.grade==='L7'&&get(below(p)).objectId===id
+   if(o&&o.kind==='road'&&o.network?.grade==='L7')return get(below(p)).objectId===id
+   // False is a lost path surface. Undefined is ordinary unpaved land,
+   // never a reason to report a failure on the paved network.
+   return footprint.has(index(below(p)))?false:undefined
   }
   const interior={minX:b.minX+thickness,maxX:b.maxX-thickness,minZ:b.minZ+thickness,maxZ:b.maxZ-thickness}
   const trees:{gate:GateResult,exit:Point[],tree:Awaited<ReturnType<typeof routes>>}[]=[]
+  let unresolved:Obstruction|undefined
   gateLoop:for(const [i,gate] of report.gates.entries()){
    const {offset,width}=gates[i],half=Math.floor(width/2)
    const {foot,outward,reach,inside}=axes[i]
    const {targetFoot:t,targetRoadId:road}=gate,end=outward(t.x,t.z)
    const reject=(code:keyof typeof labels,p:Point,why?:Obstruction)=>{
     gate.status=failure(code,p,why,gate.gateKey,gate.required)
+    if(why&&uncertain(why))unresolved??=why
    }
    const frontage=byId.get(road)
    if(frontage?.kind!=='road'||frontage.hidden||frontage.network||end<reach||!same(t,foot(offset,end))){
@@ -219,11 +250,11 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
      const p=foot(u,v),why=clear(p)
      if(v===end){
       if(why||sidewalks.get(index(p))!==road||get(below(p)).objectId!==road){
-       reject('GATE_NO_FRONTAGE',p,why)
+       reject('GATE_NO_FRONTAGE',below(p),why??(get(below(p)).objectId===road?undefined:overwritten(below(p))))
        continue gateLoop
       }
      }else if(why||!owner(p)){
-      reject('NO_ESTATE_EXIT',p,why)
+      reject('NO_ESTATE_EXIT',p,why??overwritten(below(p)))
       continue gateLoop
      }
     }
@@ -235,9 +266,10 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
     continue
    }
    gate.status='pass'
-   trees.push({tree,exit,gate})
+   // Check the pavement and gate even when reserved for vehicles, but
+   // never use this exit as evidence for a pedestrian route.
+   if(gate.use!=='vehicle')trees.push({tree,exit,gate})
   }
-  const unresolved=report.gates.find(e=>e.status==='unknown')
   if(!trees.length)return stop(unresolved?'unknown':'fail')
   for(const [i,id] of ids.entries()){
    await sampler.pause()
@@ -246,7 +278,8 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
    // silently accept a replacement with more or fewer required entrances.
    if(!o||o.hidden||o.kind!=='building'||o.style!=='residential'||buildingGroundY(o)!==groundY||
      !o.entranceDesign||o.y!==groundY+heights[i]){
-    verdict(r,failure('ENTRY_RUN_BLOCKED',report.gateInsideFoot,undefined,id));continue
+    if(o?.kind==='building')r.entry=entryGroups(o)[0]?.lanes[0]?.door??null
+    verdict(r,failure('ENTRY_RUN_BLOCKED',r.entry??report.gateInsideFoot,undefined,id));continue
    }
    const entries=entryGroups(o),lane=entries[0]?.lanes[0]
    if(!lane||entries.length!==1||entries[0].lanes.length!==1){
@@ -254,7 +287,11 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
    }
    r.entry=lane.door
    const blocked=checkLane(g,walk,o,lane)
-   if(blocked){verdict(r,failure('ENTRY_RUN_BLOCKED',lane.door,blocked,id));continue}
+   if(blocked){
+    const {door,outside}=lane
+    const d=(blocked.at.x-door.x)*(outside.x-door.x)+(blocked.at.z-door.z)*(outside.z-door.z)
+    verdict(r,failure('ENTRY_RUN_BLOCKED',lane.door,blocked,id,true,d));continue
+   }
    r.openWidth=1
    r.start=lane.outside
    const landing=lane.run.at(-1)!
@@ -264,7 +301,7 @@ export async function auditEstate(project:Project,record:EstateRecord,signal?:Ab
    const best=choices.sort((a,b)=>distance(a)-distance(b))[0]
    if(!best){
     const why=trees.find(t=>t.tree.doubt)?.tree.doubt??trees.find(t=>t.tree.obstacle)?.tree.obstacle
-    if(unresolved)verdict(r,failure('ESTATE_AUDIT_INCOMPLETE',unresolved.gateInsideFoot,undefined,id))
+    if(unresolved)verdict(r,failure('ESTATE_AUDIT_INCOMPLETE',unresolved.at,unresolved,id))
     else verdict(r,failure('NO_ESTATE_EXIT',landing,why,id))
     continue
    }
@@ -290,9 +327,77 @@ async function visit(sampler:Sampler){
  if(!(sampler.stats.visited++%256))await sampler.pause()
 }
 
+// A continuous wall can still be crossed via a pair of stairs or a deck.
+// Require an actual walk from an inside landing to an outside landing.
+// Sample only the four strips above the wall, including one neighbour on
+// each side so every step (even around a corner) uses a single grid.
+async function overWall(project:Project,sampler:Sampler,b:RectXZ,t:number,top:number,
+ opening:(x:number,z:number)=>boolean){
+ const {minX,maxX,minZ,maxZ}=b
+ let inside=false,outside=false,highest=top
+ for(const [i,o] of project.objects.entries()){
+  if(!(i%256))await sampler.pause()
+  if(o.hidden)continue
+  const a=bounds(o)
+  if(a.maxY<top)continue
+  const intersects=(d:number)=>a.maxX>=minX+d&&a.minX<=maxX-d&&a.maxZ>=minZ+d&&a.minZ<=maxZ-d
+  const reaches=(d:number)=>a.minX<=minX+d||a.maxX>=maxX-d||a.minZ<=minZ+d||a.maxZ>=maxZ-d
+  if(intersects(t)&&reaches(t))inside=true
+  if(intersects(-1)&&reaches(-1))outside=true
+  if(intersects(0)&&reaches(t-1))highest=Math.max(highest,a.maxY)
+ }
+ if(!inside||!outside)return
+ // The last stair can rise one block higher than the deck. Include both
+ // body cells at that landing. All work shares the normal audit limits.
+ const box={minX:minX-1,maxX:maxX+1,minZ:minZ-1,maxZ:maxZ+1,minY:top,maxY:highest+3}
+ const strips=await sampler.sample([{...box,maxZ:minZ+t},{...box,minX:maxX-t},
+  {...box,minZ:maxZ-t},{...box,maxX:minX+t}])
+ const sides:{g:DistrictGrid,walk:ReturnType<typeof walkers>}[]=[]
+ for(const g of strips){
+  if(!g)throw new SearchLimit()
+  await sampler.overlay(g)
+  sides.push({g,walk:walkers(g)})
+ }
+ const queue:Point[]=[],seen=new Set<string>()
+ const interior=(x:number,z:number)=>x>=minX+t&&x<=maxX-t&&z>=minZ+t&&z<=maxZ-t
+ function step(side:typeof sides[number],from:Point,dir:number){
+  const {g,walk}=side
+  const [dx,dz]=normals[dir],x=from.x+dx,z=from.z+dz
+  const beyond=x<minX||x>maxX||z<minZ||z>maxZ
+  if(interior(x,z)||!beyond&&opening(x,z))return
+  const standing=walk.stand(from)
+  if('code' in standing||g.interior[g.index(from.x,from.y,from.z)])return
+  const next=walk.step(from,standing,dir)
+  if('code' in next||'code' in walk.arrival(next,dir,from)||g.interior[g.index(x,next.y,z)])return
+  if(beyond){
+   const point=below(next)
+   return {point,blockerId:g.get(x,point.y,z).objectId}
+  }
+  const key=x+','+next.y+','+z
+  if(!seen.has(key)){seen.add(key);queue.push(next)}
+ }
+ for(const [dir,side] of sides.entries()){
+  const alongX=dir%2===0
+  for(let u=(alongX?minX:minZ)+t;u<=(alongX?maxX:maxZ)-t;u++){
+   if(!(u%64))await sampler.pause()
+   const x=alongX?u:dir===1?maxX-t:minX+t,z=!alongX?u:dir===2?maxZ-t:minZ+t
+   for(let y=top+1;y<=highest+2;y++)step(side,{x,y,z},dir)
+  }
+ }
+ for(const point of queue){
+  await visit(sampler)
+  const {x,z}=point
+  const side=sides[z<minZ+t?0:x>maxX-t?1:z>maxZ-t?2:3]
+  for(let dir=0;dir<4;dir++){
+   const crossing=step(side,point,dir)
+   if(crossing)return crossing
+  }
+ }
+}
+
 /** Reverse the flat paved network. All accepted cells have a solid floor,
  * no door or stair and two clear body cells, hence edges are symmetric. */
-async function routes(g:DistrictGrid,sampler:Sampler,inside:Point,owner:(p:Point)=>boolean,
+async function routes(g:DistrictGrid,sampler:Sampler,inside:Point,owner:(p:Point)=>boolean|undefined,
  clear:(p:Point)=>Obstruction|undefined,b:RectXZ,core:string){
  const parent=new Map<number,{next:Point|null,distance:number}>([[g.index(inside.x,inside.y,inside.z),{next:null,distance:0}]])
  const queue=[inside]
@@ -307,8 +412,10 @@ async function routes(g:DistrictGrid,sampler:Sampler,inside:Point,owner:(p:Point
    const x=p.x+dx,z=p.z+dz,y=p.y
    if(x<b.minX||x>b.maxX||z<b.minZ||z>b.maxZ)continue
    const key=g.index(x,y,z),q={x,y,z}
-   if(parent.has(key)||!owner(q))continue
-   const issue=clear(q)
+   if(parent.has(key))continue
+   const surface=owner(q)
+   if(surface===undefined)continue
+   const issue=clear(q)??(!surface?overwritten(below(q)):undefined)
    if(issue){
     if(uncertain(issue))doubt??=issue
     else obstacle??=issue

@@ -101,7 +101,10 @@ test('A05 商住联动楼整体抬高后五门分别取证，未知碰撞或预�
  const limited=await near(homes,{ids:homes.filter(o=>o.kind==='building').map(o=>o.id),radius:64},false)
  assert.equal(limited.complete,false)
  assert.ok(limited.issues.some(i=>i.code==='SEARCH_LIMIT'))
- assert.equal(limited.buildings.at(-1).entries.filter(e=>e.status==='unknown').length,5)
+ const last=limited.buildings.at(-1)
+ assert.equal(last.entries.filter(e=>e.status==='unknown').length,5)
+ assert.deepEqual(limited.issues.filter(i=>i.buildingId===last.id).map(i=>[i.code,i.entryKey,i.at]),
+  last.entries.map(e=>['SEARCH_LIMIT',e.key,e.entry]))
 })
 
 test('A05 同一宽门只算一处入口，按连续可用宽度而非总数判定',async()=>{
@@ -282,8 +285,10 @@ test('B10/B11/B12 32 栋以一个预算过门，超限或取消不会给出成�
  assert.equal(limited.access.unknown,6)
  assert.equal(limited.complete,false)
  assert.match(limited.issues[0].message,/SEARCH_LIMIT/)
+ assert.equal(limited.issues[0].cause,'SEARCH_LIMIT')
  const offline=await auditEstate({...project,world:{path:'private-path'}},record)
  assert.equal(offline.access.unknown,32)
+ assert.equal(offline.issues[0].cause,'UNKNOWN_CHUNK')
  assert.doesNotMatch(JSON.stringify(offline),/private-path/)
 })
 
@@ -298,6 +303,7 @@ test('B11 四门不能重置搜索预算，错误总数和楼栋结论不随展�
  assert.equal(over.complete,false)
  assert.equal(over.access.unknown,32)
  assert.match(over.issues.at(-1).message,/SEARCH_LIMIT/)
+ assert.equal(over.issues.at(-1).cause,'SEARCH_LIMIT')
  const boxes=project.objects.filter(o=>o.kind==='building').map(o=>{
   const {x,y,z}=entryGroups(o)[0].lanes[0].door
   return [x,y,z,x,y,z,'bricks']
@@ -344,6 +350,8 @@ test('T05 只读巡检按小区键引用已复核数据，独立候选、确认�
  assert.equal(sealed.scope,'candidate')
  assert.equal(sealed.access.failed,6)
  assert.equal(sealed.issues[0].code,'NO_ESTATE_EXIT')
+ assert.equal(sealed.issues[0].cause,'ENTRY_BLOCKED')
+ assert.deepEqual(sealed.issues[0].point,p(-3,65,35))
  for(const host of [cli,desktop]){
   const {revision}=await host.call('studio_status')
   const inspect=args=>host.call('inspect_district',{revision,...query,...args})

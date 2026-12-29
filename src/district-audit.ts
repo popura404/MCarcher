@@ -3,7 +3,7 @@ import {bounds,dims,touches,type Bounds,type Building,type Item,type Point} from
 import type {SamplingContext} from './agent-sample'
 import {districtSampler,SearchLimit,type DistrictCell,type DistrictGrid} from './district-sample'
 import {turns,uncertain,walkers,type Obstruction} from './district-walk'
-import {checkLane,entryGroups,type EntryGroup} from './district-entry'
+import {checkLane,entryGroups,measureLanes,type EntryGroup} from './district-entry'
 export {districtEntries,entryGroups} from './district-entry'
 
 const hints={
@@ -133,30 +133,10 @@ type AddIssue=(code:Code,at:Point|null,severity?:DistrictIssue['severity'],roadI
 async function inspect(g:DistrictGrid,b:Building,entry:EntryGroup,result:EntryResult,
  report:DistrictReport,includePath:boolean,add:AddIssue,pause:()=>Promise<void>):Promise<Status>{
  const walk=walkers(g),{stand,search}=walk
- const {lanes,minWidth}=entry
- const checks=lanes.map(l=>checkLane(g,walk,b,l))
+ const checks=entry.lanes.map(l=>checkLane(g,walk,b,l))
  const blocked=checks.find(f=>f&&!uncertain(f)),doubt=checks.find(f=>f&&uncertain(f))
- // Keep runs separate. Multiple leaves can converge on a single narrow
- // stair, so a two-lane claim also needs two distinct landing cells.
- function measure(allowUnknown:boolean){
-  const open:EntryGroup['lanes']=[]
-  let max=0,start=0
-  for(let i=0;i<=lanes.length;i++){
-   const issue=checks[i]
-   if(i<lanes.length&&(!issue||allowUnknown&&uncertain(issue)))continue
-   const run=lanes.slice(start,i)
-   const width=b.entranceDesign?new Set(run.map(l=>{
-    const p=l.run.at(-1)!
-    return p.x+','+p.z
-   })).size:run.length
-   max=Math.max(max,width)
-   if(width>=minWidth)open.push(...run)
-   start=i+1
-  }
-  return {max,open}
- }
- const {max,open}=measure(false)
- const maxPotential=doubt?measure(true).max:max
+ const {max,open}=measureLanes(entry,checks)
+ const maxPotential=doubt?measureLanes(entry,checks,true).max:max
  result.openWidth=max
  if(blocked){
   const {at,code,roadId}=blocked
@@ -204,7 +184,8 @@ async function inspect(g:DistrictGrid,b:Building,entry:EntryGroup,result:EntryRe
   add('SIDEWALK_OCCUPIED',at,'warning',roadId)
  }
  if(!surfaces){add('NO_SIDEWALK_TARGET',result.start,'info');return 'not_applicable'}
- const path=await search(open.map(l=>l.outside),goals,report.stats,pause,result.bounds!)
+ const runs=open.map(l=>l.run).sort((a,b)=>a.length-b.length)
+ const path=await search(runs,goals,report.stats,pause,result.bounds!,b.entranceDesign?b.id:undefined)
  if(path.found){
   const corners=turns(path.found),start=corners[0]
   result.entry=open.find(l=>l.outside===start)!.door
@@ -260,17 +241,33 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
     key,role,required,minWidth,status:'unknown',entry:lanes[0]?.door??null,entryWidth:lanes.length,
     openWidth:0,start:null,target:null,roadId:null,distance:null,bounds:g?windowFor(lanes,radius,entryOnly,o):null
    }))
+   let checked=0
    try{
     if(!g)throw new SearchLimit()
     await sampler.overlay(g)
     for(const [index,group] of groups[i].entries()){
      current=group
      entries[index].status=await inspect(g,o,group,entries[index],report,includePath,add,sampler.pause)
+     checked++
     }
-    if(g.incomplete)report.complete=false
+    // A fully proven path may coexist with an incomplete surrounding
+    // sample. Explain the gap without blaming the last door inspected.
+    if(g.incomplete){
+     report.complete=false
+     current=undefined
+     const reported=(code:Code)=>report.issues.some(i=>i.buildingId===o.id&&i.code===code)
+     if(g.missingAt&&!reported('UNKNOWN_CHUNK'))add('UNKNOWN_CHUNK',g.missingAt)
+     if(g.unverifiedRoads.length&&!reported('UNKNOWN_ROAD')){
+      const {x,y,z,roadId}=g.unverifiedRoads[0]
+      add('UNKNOWN_ROAD',{x,y,z},'warning',g.restricted.get(g.index(x,y,z))?.id??roadId)
+     }
+    }
    }catch(e){
     if(!(e instanceof SearchLimit))throw e
-    add('SEARCH_LIMIT',current?.lanes[0]?.door??result.entry)
+    for(const group of groups[i].slice(checked)){
+     current=group
+     add('SEARCH_LIMIT',group.lanes[0]?.door??result.entry)
+    }
    }
    const required=entries.filter(e=>e.required)
    if(required.some(e=>e.status==='unknown'))report.complete=false

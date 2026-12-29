@@ -8,6 +8,7 @@ import {changedItems} from './assembly'
 import {cleanName,proposal} from './planner'
 import {inspectDistrict} from './district-inspect'
 import {entryReview} from './district-plan'
+import {roadReviewError} from './estate/road-review'
 import {districtCandidate} from './district-candidate'
 import {isPreset} from './skill-presets'
 import {availableSkills,resetSharedSkills,sharingCounts} from './skill-ui'
@@ -24,7 +25,7 @@ import {showPlanning} from './planning/panel'
 import {interpretDistrictAt} from './urban/intent'
 import {savedCities} from './city/revisit'
 import {savedEstates} from './estate/spec'
-import {landscapeNames,savedLandscapes,savedStreets} from './streets/spec'
+import {landscapeNames,palettes,savedLandscapes,savedStreets} from './streets/spec'
 import {districtSpec} from './urban/spec'
 import type {DistrictSpec} from './urban/types'
 import {isPreviewing} from './proposal-preview'
@@ -220,7 +221,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(prev)return receipt(prev)
    if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
    const {warehouse,residential,shop}=spec.counts
-   const summary=(spec.fill?'自动填充 · '+eraNames[spec.fill.era]+' · 最多 '+spec.fill.maxEstates+' 院、'+spec.fill.maxFrontages+' 栋沿街楼':
+   const summary=(spec.tree?'单棵换种 · '+spec.tree.id+' → '+palettes[spec.tree.palette]+' · 保留原树形与位置':
+    spec.fill?'自动填充 · '+eraNames[spec.fill.era]+' · 最多 '+spec.fill.maxEstates+' 院、'+spec.fill.maxFrontages+' 栋沿街楼':
     spec.landscape?landscapeNames[spec.landscape.kind]+' · '+spec.landscape.key+' · 密度 '+spec.landscape.density+'%':
     spec.street?'街道绿化 · '+(spec.street.pavingOnly?'仅更换人行道铺装':'密度 '+spec.street.density+'%')+' · 净宽至少 '+spec.street.clearWidth+' 格':
     spec.estate?(spec.estate.era?eraNames[spec.estate.era]:'住宅小区')+' · '+residential+' 栋 · '+spec.estate.building.floors+' 层 · 台基 '+spec.estate.building.plinthHeight+' 格'+
@@ -262,6 +264,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     const changes=candidate&&changedItems(p.objects,candidate.objects)
     const districtAudit=candidate?await entryReview(districtCandidate(vp,candidate.objects),p.objects,signal):undefined
     const report={...checked,districtAudit,changed:checked.changed.map((o,i)=>({...o,id:changes?.[i]?.id}))}
+    const blocked=roadReviewError(districtAudit?.estateRoads)
+    if(blocked){report.valid=false;report.issues=[...report.issues,blocked]}
     checkCurrent()
     if(vp.project!==p||vp.original||isPreviewing())throw Error(stale)
     // A user may revoke or replace a shared template during a long trial.

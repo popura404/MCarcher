@@ -6,6 +6,7 @@ import {buildingOutline,attachmentColumns,drawAttachment} from './building-outli
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
 import {sample} from './sample'
 import {mapAgent} from './agent'
+import {assertEstateRoads,needsEstateRoadReview} from './estate/road-review'
 import {visibleRuns} from './path-overlay'
 import {Viewport} from './viewport'
 import {$,escapeHtml as esc,invoke,readChunks,errorText} from './api'
@@ -129,6 +130,25 @@ function commit(next:Project,label:string,id=selected){
  undos.push({p,selected,label});if(undos.length>80)undos.shift()
  redos.length=0;p=next;selected=id;version++;mark();vp.update(p);render()
 }
+// Hand edits use the same courtyard check as proposals. Keep unrelated
+// edits synchronous and never put a rejected road in the undo history.
+function editObjects(objects:Item[],label:string,id=selected){
+ if(!needsEstateRoadReview(p,objects))return commit({...p,objects},label,id)
+ if(busy)throw Error('正在处理工程，请稍后再编辑')
+ const revision=version,project=p
+ busy=true
+ void assertEstateRoads(project,objects).finally(()=>{busy=false}).then(()=>{
+  if(revision!==version||p!==project)throw Error('审查期间工程已变化，请重新编辑道路')
+  commit({...project,objects},label,id)
+ }).catch(e=>{
+  if(revision===version){
+   const o=current()
+   if(o?.kind==='road')node=Math.min(node,o.points.length-1)
+   render();vp.invalidate(false,false)
+  }
+  fail(e)
+ })
+}
 function step(back:boolean){
  const a=back?undos:redos,c=back?redos:undos,s=a.pop()
  if(!s)return
@@ -174,7 +194,7 @@ function update(o:Item,label='调整对象'){
  if(!prev)return
  const objects=updateGroup(p,o)
  if(linked(o)&&o.locked===prev.locked&&o.hidden===prev.hidden)checkLinkedPlacement(p,groupItems(objects,o),vp.world)
- commit({...p,objects},label)
+ editObjects(objects,label)
 }
 function setSelected(id='',focus=false){
  selected=id?rootAt(id)?.id??'':'';node=0;const o=current()
@@ -413,7 +433,7 @@ $('inspector').addEventListener('change',e=>{
   }
   if(k==='syncRoads'){syncRoads=!!data;return}
   if(k==='node'||k==='jump'){node=Number(data)-(k==='jump'?1:0);render();vp.invalidate(false,false);return}
-  if(o.kind==='road'&&['px','py','pz'].includes(k))commit({...p,objects:moveJunction(p.objects,o,node,{...o.points[node],[k[1]]:data},syncRoads)},'调整路点')
+  if(o.kind==='road'&&['px','py','pz'].includes(k))editObjects(moveJunction(p.objects,o,node,{...o.points[node],[k[1]]:data},syncRoads),'调整路点')
   else update({...o,[k]:data||data===false||data===0?data:'未命名'} as Item)
  }catch(e){fail(e);render()}
 })
@@ -576,7 +596,7 @@ layer.onpointerup=e=>{
   if(d.type==='select'&&d.ghost){
    if(d.o?.kind==='road'&&d.ghost.kind==='road'&&d.handle!>=0){
     const moved=moveJunction(p.objects,d.o,d.handle!,d.ghost.points[d.handle!],syncRoads&&!e.altKey)
-    commit({...p,objects:d.join?connect(moved,[d.join]):moved},d.join?'接入路口':'移动路点')
+    editObjects(d.join?connect(moved,[d.join]):moved,d.join?'接入路口':'移动路点')
    }
    else update(d.ghost,'移动 '+d.ghost.name)
   }
@@ -647,7 +667,7 @@ function finishRoad(){
  const existing=prev?.kind==='road'
  const road=existing?{...prev,points:[...prev.points.slice(0,-1),...draft]}:makeRoad(uid(),draft,{name:'新建道路',clearance:4,foundation:1})
  valid(road);tool='select';extending='';draft=[];node=0;tab='objects'
- commit({...p,objects:existing?objects.map(o=>o===prev?road:o):[...objects,road]},existing?'延长道路':'新增道路',road.id)
+ editObjects(existing?objects.map(o=>o===prev?road:o):[...objects,road],existing?'延长道路':'新增道路',road.id)
 }
 function move(time:number){
  const dt=Math.min(.05,(time-previousTime)/1000);previousTime=time
@@ -1472,11 +1492,11 @@ async function act(command:string){
   const copies=copyGroup(p,o)
   checkLinkedPlacement(p,copies,vp.world)
   tab='objects';node=0;tool='select';area=undefined;draft=[];anchor=undefined
-  commit({...p,objects:[...p.objects,...copies]},'复制 '+o.name,copies[0].id)
+ editObjects([...p.objects,...copies],'复制 '+o.name,copies[0].id)
   return
  }
  if(o.locked)throw Error('请先解锁对象')
- if(cmd==='delete'){commit({...p,objects:removeGroup(p,o)},'删除 '+o.name,'');return}
+ if(cmd==='delete'){editObjects(removeGroup(p,o),'删除 '+o.name,'');return}
  if(cmd==='detachGroup'){
   dialog('解除整组关联','<p>将 '+esc(o.name)+' 的联动构件保留为独立投影。当前位置和材质不变，以后调整楼层或位置只改变主体。可用 Ctrl+Z 撤销。</p>','解除关联',()=>commit({...p,objects:detachGroup(p,o)},'解除整组关联'))
   return
@@ -1506,7 +1526,7 @@ async function act(command:string){
  if(cmd==='splitRoad'){
   if(node===0||node===ps.length-1)throw Error('请先选中道路中间的节点')
   const other={...o,id:uid(),points:ps.slice(node),name:o.name+' · 后段'}
-  commit({...p,objects:p.objects.flatMap(t=>t===o?[{...o,points:ps.slice(0,node+1)},other]:[t])},'拆分道路',other.id)
+  editObjects(p.objects.flatMap(t=>t===o?[{...o,points:ps.slice(0,node+1)},other]:[t]),'拆分道路',other.id)
  }
 }
 function slice(y:number|null){if(y===null)levelId='';v().cut=y;vp.update(p,true);render()}

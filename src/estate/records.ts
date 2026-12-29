@@ -17,7 +17,7 @@ const same=(v:unknown,expected:unknown):boolean=>{
 }
 
 function gateBindings(e:EstateSpec){
- return e.gates.map(({key,targetRoadIds:[roadId],required})=>({key,roadId,required}))
+ return e.gates.map(({key,targetRoadIds:[roadId],required,use})=>({key,roadId,required,...(use?{use}:{})}))
 }
 
 // An unchanged review of a legacy record must not force a new save format
@@ -44,8 +44,8 @@ export function validateEstates(records:EstateRecord[]){
   const e=estateSpec(s.estate,a),g=e.gates[0]
   valid(same(s.estate,e)&&!names.has(e.key))
   if(r.gateBindings!==undefined)valid(same(r.gateBindings,gateBindings(e)))
-  else valid(!e.plinths&&e.wall.style!=='openHedge'&&e.gates.every(other=>
-   other.side===g.side&&other.targetRoadIds[0]===g.targetRoadIds[0]))
+  else valid(!e.wall.plaques&&!e.plinths&&e.wall.style!=='openHedge'&&e.gates.every(other=>
+   !other.use&&other.side===g.side&&other.targetRoadIds[0]===g.targetRoadIds[0]))
   names.add(e.key)
   valid(same(s.connections,[])&&same(s.excludedLotIds,[]))
   valid(Array.isArray(s.noBuild)&&s.noBuild.length<=64&&Array.isArray(s.keepIds)&&s.keepIds.length<=512&&s.keepIds.every(id))

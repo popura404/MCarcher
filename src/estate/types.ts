@@ -7,11 +7,12 @@ export type WallStyle='brick'|'rail'|'hedge'|'openHedge'
 export type WalkSurface='plain'|'brick'|'stone'
 export type EstateEdit={gateOffset:number,gateKey?:string}|{era:EstateEra}|
  {count?:number,crowding?:number}|{home:number,plinthHeight:number}|
- {wall?:{style:WallStyle},walk?:{surface:WalkSurface}}|{home:number,facade:Facade}
+ {wall?:{style?:WallStyle,plaques?:boolean},walk?:{surface:WalkSurface}}|{home:number,facade:Facade}
 
 export type RectXZ=Omit<Bounds,'minY'|'maxY'>
 export interface EstateGate {
  key:string
+ use?:'mixed'|'vehicle'
  required:boolean
  side:'north'|'east'|'south'|'west'
  offset:number
@@ -30,7 +31,7 @@ export interface EstateSpec {
  crowding:number
  minGap?:number
  building:{width:number,depth:number,floors:number,plinthHeight:number}
- wall:{height:number,postEvery:number,thickness:number,style?:WallStyle}
+ wall:{height:number,postEvery:number,thickness:number,style?:WallStyle,plaques?:boolean}
  walk?:{mainWidth:number,branchWidth:number,surface:WalkSurface}
  gates:EstateGate[]
  greenReservePercent:number
@@ -57,7 +58,7 @@ export interface EstateLayout {
 export interface EstateRecord extends Omit<EstateLayout,'items'|'metrics'> {
  algorithm:'estate-1'
  spec:EstateDistrict
- gateBindings?:{key:string,roadId:string,required:boolean}[]
+ gateBindings?:{key:string,roadId:string,required:boolean,use?:EstateGate['use']}[]
  ids:Record<string,string>
  groundY:number
  digests:string[]

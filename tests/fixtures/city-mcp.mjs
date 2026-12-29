@@ -5,9 +5,11 @@ import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {createProtocol} from '../../mcp/protocol.cjs'
 import {planningContext} from './planning.mjs'
+import {bundle} from '../bundle.mjs'
 
 const root=fileURLToPath(new URL('../..',import.meta.url))
 const require=createRequire(import.meta.url)
+let design
 
 /** Use the same JSON-RPC validation and text/structured results as both
  * transports. Keep the process boundary out so no installed build is needed. */
@@ -72,6 +74,10 @@ export async function districtEditor(site,view){
  }
  const ui={
   $:element,get:element,modal,escapeHtml:String,fail(e){throw e},
+  async checkDesign(...args){
+   design??=bundle("export {trial} from './src/agent-plan'")
+   return design.trial(...args)
+  },
   check:()=>'',btn:()=>'',icon:()=>'',select:()=>'<select ></select>',toast(){},
   dialog(){modal.open=true},sharingCounts:()=>({presets:0,personal:0}),
   resetSharedSkills(){},resetDesignCheck(){},isPreviewing:()=>false,

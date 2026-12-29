@@ -36,6 +36,7 @@ export function revisionFields(choices:ReturnType<typeof planChoices>){
   <p>按年代重新布置楼栋和院路。试算后请核对变化清单与各楼出口。</p>
   </div><div id="editEstateFinish" hidden>
   ${field('围墙',select('newWall','',{'':'保留原围墙',...wallNames}))}
+  ${field('门牌',select('newPlaques','',{'':'保留原门牌',yes:'彩色门牌',no:'取消门牌'}))}
   ${field('铺装',select('newSurface','',{'':'保留原铺装',...surfaceNames}))}
   </div><div id="editEstateFacade" hidden>
   ${field('楼号',number('editHome',1,1,32))}
@@ -145,6 +146,8 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    get('resizeCrowding').value=String((change&&'crowding' in change?change.crowding:undefined)??spec.estate.crowding)
    get('newEra').value=change&&'era' in change?change.era:spec.estate.era??'garden'
    get('newWall').value=change&&'wall' in change?change.wall?.style??'':''
+   const plaques=change&&'wall' in change?change.wall?.plaques:undefined
+   get('newPlaques').value=plaques===undefined?'':plaques?'yes':'no'
    get('newSurface').value=change&&'walk' in change?change.walk?.surface??'':''
    get('editHome').max=String(spec.counts.residential)
    get('editHome').value=String(change&&'home' in change?change.home:1)
@@ -252,7 +255,9 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
     if(mode==='facade')return {estate:{home:get('editHome').valueAsNumber,facade:get('newFacade').value as Facade}}
     if(mode==='finish'){
      const style=get('newWall').value as WallStyle,surface=get('newSurface').value as WalkSurface
-     const estate:EstateEdit={...(style?{wall:{style}}:{}),...(surface?{walk:{surface}}:{})}
+     const plaques=get('newPlaques').value
+     const wall={...(style?{style}:{}),...(plaques?{plaques:plaques==='yes'}:{})}
+     const estate:EstateEdit={...(style||plaques?{wall}:{}),...(surface?{walk:{surface}}:{})}
      return {estate}
     }
     return {estate:{gateKey:get('editGateKey').value,gateOffset:get('newGateOffset').valueAsNumber}}

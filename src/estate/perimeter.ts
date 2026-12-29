@@ -3,7 +3,7 @@ import {isAir} from '../../engine/states.ts'
 import {roadBudget} from '../agent-sample'
 import {EDGE} from '../design-limits'
 import {compileBoxes} from '../structure'
-import type {EstateDistrict,EstateGate,EstateSpec} from './types'
+import type {EstateDistrict,EstateGate,EstateRecord,EstateSpec} from './types'
 
 // u follows the gate offset (always +X or +Z), v increases towards the
 // street. Keep the offset convention even when the facade is reversed.
@@ -18,11 +18,28 @@ export function estateAxes({boundary:b,gates,wall:{thickness=1}}:EstateSpec,gate
   span:across?width:depth,reach:across?depth:width}
 }
 
+// A lost optional frontage does not move the existing pavement. The saved
+// endpoint describes geometry only. The final scene still determines access.
+export function preservedExit(prior:EstateRecord|undefined,e:EstateSpec,i:number){
+ const old=prior?.spec.estate,gate=e.gates[i],prev=old?.gates[i]
+ if(!old||!prev||prev.required||gate.required||old.key!==e.key||
+  gate.key!==prev.key||gate.use!==prev.use||gate.side!==prev.side||gate.offset!==prev.offset||
+  gate.width!==prev.width||gate.targetRoadIds[0]!==prev.targetRoadIds[0]||
+  e.wall.thickness!==old.wall.thickness||(e.walk?.mainWidth??3)!==(old.walk?.mainWidth??3)||
+  (e.walk?.surface??'plain')!==(old.walk?.surface??'plain')||
+  JSON.stringify(e.boundary)!==JSON.stringify(old.boundary))return
+ return prior?.targets[i]
+}
+
 /** Stop the connector *before* the first road surface, including rounded
  * end caps. A guessed centreline distance can overwrite lanes on bends. */
-export function publicWalks(spec:EstateDistrict,groundY:number,road:Road,roads:Road[]=[road]){
+export function publicWalks(spec:EstateDistrict,groundY:number,road:Road,roads:Road[]=[road],prior?:EstateRecord){
  const charge=roadBudget()
- return spec.estate.gates.map(gate=>publicWalk(spec,groundY,roads.find(r=>r.id===gate.targetRoadIds[0])??road,gate,charge))
+ return spec.estate.gates.map((gate,i)=>{
+  const target=preservedExit(prior,spec.estate,i)
+  if(target)return {target:{...target},stop:estateAxes(spec.estate,gate).outward(target.x,target.z)}
+  return publicWalk(spec,groundY,roads.find(r=>r.id===gate.targetRoadIds[0])??road,gate,charge)
+ })
 }
 
 function publicWalk({estate,area}:EstateDistrict,groundY:number,road:Road,gate:EstateGate,charge:ReturnType<typeof roadBudget>){
@@ -59,9 +76,12 @@ export function feature(id:string,name:string,y:number,boxes:DetailBox[]){
  return compileBoxes(id,{x:0,y,z:0},name,boxes,{cells:0,volume:0,writes:0})
 }
 
+export const gatePlaques=['minecraft:red_concrete','minecraft:blue_concrete',
+ 'minecraft:yellow_concrete','minecraft:green_concrete'] as const
+
 /** Horizontal edges own both corners. Each wall is a separate object,
  * so moving a gate leaves the other three objects unchanged. */
-export function estateWalls({boundary:b,wall:{height,postEvery,thickness=1,style='brick'},gates}:EstateSpec,y:number){
+export function estateWalls({boundary:b,wall:{height,postEvery,thickness=1,style='brick',plaques},gates}:EstateSpec,y:number){
  const names={north:'北',south:'南',west:'西',east:'东'}
  return (['north','south','west','east'] as const).map(side=>{
   const horizontal=side==='north'||side==='south'
@@ -78,6 +98,15 @@ export function estateWalls({boundary:b,wall:{height,postEvery,thickness=1,style
    const post=i%postEvery===0||i<thickness||i>end-thickness||distance===1
    if(style==='openHedge'){
     if(i%6!==4&&i%6!==5)boxes.push([x,1,z,X,1,Z,'minecraft:oak_leaves[persistent=true]'])
+   }else if(plaques&&distance===1){
+    // Replace exactly one block on the outer face. Leave the rest of a
+    // thick post intact. No overlapping writes or additional footprint.
+    const gate=gates.findIndex(g=>g.side===side&&Math.abs(i-g.offset)===Math.floor(g.width/2)+1)
+    const px=side==='east'?X:x,pz=side==='south'?Z:z,stone='minecraft:stone_bricks'
+    boxes.push([x,1,z,X,1,Z,stone],[px,2,pz,px,2,pz,gatePlaques[gate]])
+    if(thickness>1)boxes.push([x+Number(side==='west'),2,z+Number(side==='north'),
+     X-Number(side==='east'),2,Z-Number(side==='south'),stone])
+    if(height>2)boxes.push([x,3,z,X,height,Z,stone])
    }else if(post||style==='brick'){
     if(!post)boxes.push([x,1,z,X,height-1,Z,'minecraft:bricks'])
     boxes.push([x,post?1:height,z,X,height,Z,'minecraft:stone_bricks'])

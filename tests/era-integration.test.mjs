@@ -8,7 +8,7 @@ import {join} from 'node:path'
 import {gzipSync,gunzipSync} from 'node:zlib'
 import {tools} from '../mcp/tools.cjs'
 import {tools as editorTools} from '../mcp/editor-tools.cjs'
-import {readPack,installPack,manifestZip} from '../world/pack-files.cjs'
+import {readPack,installPack,removePack,manifestZip} from '../world/pack-files.cjs'
 import {validateGeneratorDefaults} from '../world/packs.cjs'
 import {temporary} from '../world/test/fixtures.cjs'
 import {verifyUrbanWorld} from '../tools/urban-example.mjs'
@@ -16,6 +16,7 @@ import {bundle} from './bundle.mjs'
 import {districtClient,districtEditor} from './fixtures/city-mcp.mjs'
 import {context,estateSite} from './fixtures/estate.mjs'
 import {infillSite} from './fixtures/infill.mjs'
+import {crossing} from './fixtures/neighborhood.mjs'
 
 const {setPacks,planDistrict,replanDistrict,districtProject,generatorSnapshot,districtSpec,
  initialView,parseProject,serialize,interpretDistrict,districtModelRequest}=bundle(`
@@ -33,6 +34,27 @@ const ref='qingyin-residential/work-unit-1990s@1'
 const view=initialView()
 const ready=c=>assert.ok(c.ready,JSON.stringify(c.issues))
 const raw=({spec:{area,estate}})=>({area,estate:{...estate,generator:{ref}}})
+
+test('D01 · 工作线程快照仅来自选中的有效版本，双向隔离生成器参数与同名冲突包',t=>{
+ t.after(()=>setPacks([]))
+ const active=structuredClone(pack),conflict=structuredClone(pack)
+ conflict.conflict=true
+ conflict.manifest.version='0.1'
+ conflict.digest='c'.repeat(64)
+ const site=estateSite(),read=()=>districtSpec(site.project,raw(site)).estate
+ setPacks([conflict,active])
+ const expected=read(),snapshot=generatorSnapshot(ref)
+ assert.equal(snapshot.length,1)
+ const [copy]=snapshot
+ assert.equal(copy.manifest.version,expected.generator.version)
+ assert.equal(copy.digest,expected.generator.digest)
+ copy.manifest.generators[0].defaults.estate.crowding=88
+ assert.deepEqual(read(),expected)
+ const next=generatorSnapshot(ref)
+ active.manifest.generators[0].defaults.estate.building.floors=9
+ setPacks(next)
+ assert.deepEqual(read(),expected)
+})
 
 test('建筑包只指定支路时，按所选年代的默认主路核对宽度',()=>{
  const estate={walk:{branchWidth:4}}
@@ -84,6 +106,21 @@ test('D01 · 参数优先级、工作线程快照、包切换与缺包时已展�
  const restored=await planDistrict(context(parseProject(data)),{area:spec.area,revisit:c.estate.record.groups[0][0]})
  ready(restored)
  assert.deepEqual(restored.batches,[])
+ const previous=parseProject(data)
+ const changed=await replanDistrict(context(previous),restored,{estate:{era:'tower'}})
+ ready(changed)
+ assert.deepEqual(changed.spec.estate.generator,e.generator)
+ assert.equal(changed.spec.estate.building.floors,12)
+ setPacks([{...pack,digest:'c'.repeat(64)}])
+ assert.throws(()=>districtProject(previous,changed),/版本或内容已变化/)
+ assert.equal(serialize(previous,view),data)
+ setPacks([pack])
+ const revised=await replanDistrict(context(previous),restored,{estate:{era:'tower'}})
+ ready(revised)
+ const final=districtProject(previous,revised)
+ assert.deepEqual(final.estates[0].spec.estate.generator,e.generator)
+ assert.deepEqual(final.estates[0].ids,planted.estates[0].ids)
+ assert.ok(final.objects.filter(o=>o.kind==='building').every(o=>o.floors===12))
 })
 
 test('E01 · 两端明确范围与保留项，逐块预审后一次提交，两院重访互不影响',async t=>{
@@ -145,7 +182,7 @@ for(const mode of ['pack','fill'])test(mode+' · 独立 MCP 试算、另存、�
   cli?.close()
   try{await session?.close()}finally{await cleanup()}
  })
- const isPack=mode==='pack',site=isPack?estateSite():infillSite()
+ const isPack=mode==='pack',site=isPack?estateSite():crossing()
  if(isPack){
   const zip=join(dir,'sample.zip')
   await writeFile(zip,manifestZip(example.manifest))
@@ -157,10 +194,13 @@ for(const mode of ['pack','fill'])test(mode+' · 独立 MCP 试算、另存、�
  // Run the actual Node host so pack discovery resolves its own install root.
  const require=createRequire(import.meta.url)
  const host=require.resolve('../dist/session.cjs')
- delete require.cache[host]
- const {createSession}=require(host)
- session=await createSession({root,project:'site.mcs'})
- cli=await districtClient(tools,session.call)
+ async function start(){
+  delete require.cache[host]
+  const {createSession}=require(host)
+  session=await createSession({root,project:'site.mcs'})
+  cli=await districtClient(tools,session.call)
+ }
+ await start()
  const status=()=>cli.call('studio_status')
  const first=await status()
  let revision=first.revision
@@ -201,8 +241,46 @@ for(const mode of ['pack','fill'])test(mode+' · 独立 MCP 试算、另存、�
  const data=gunzipSync(await readFile(join(root,'final.mcs'))).toString('utf8')
  assert.ok(!data.includes(preview.districtId)&&!data.includes(dir))
  const p=parseProject(data)
+ if(isPack){
+  // Start a fresh host with no cached generator. Existing geometry must
+  // remain exportable even when the recipe can no longer be recomputed.
+  cli.close()
+  await session.close()
+  await removePack(home,pack.manifest.id)
+  await start()
+  const cold=await status()
+  assert.ok(!cold.generators.some(g=>g.ref===ref))
+  revision=cold.revision
+ }
  await send('open_project',{mode:'open',path:'final.mcs'})
  assert.deepEqual((await status()).estates,checkpoint.estates)
+ if(isPack){
+  const current=await status()
+  await assert.rejects(send('plan_district',{area:spec.area,revisit:p.estates[0].groups[0][0]}),/小区生成器|建筑包/)
+  assert.deepEqual(await status(),current)
+ }else{
+  const [a,b]=p.estates,home=a.groups[0][0],other=b.groups[0][0]
+  assert.notEqual(a.spec.estate.gates[0].targetRoadIds[0],b.spec.estate.gates[0].targetRoadIds[0])
+  const read=async id=>{
+   const {revision,...item}=await cli.call('read_object',{id})
+   return item
+  }
+  const left=await read(home),right=await read(other)
+  const current=await send('plan_district',{area:a.spec.area,revisit:home})
+  ready(current)
+  const next=await send('replan_district',{districtId:current.districtId,edit:{estate:{era:'factory'}}})
+  ready(next)
+  await send('apply_district',{districtId:next.districtId,confirm:true})
+  const changed=await read(home)
+  assert.deepEqual([left.floors,changed.floors],[6,5])
+  assert.deepEqual(await read(other),right)
+  for(const [action,expected] of [['undo',left],['redo',changed],['undo',left]]){
+   await send('manage_design',{action})
+   assert.deepEqual(await read(home),expected)
+   assert.deepEqual(await read(other),right)
+  }
+  assert.deepEqual((await status()).estates,checkpoint.estates)
+ }
  const result=await send('export_design',{format:'world',path:'world',spawn:{x:0,z:isPack?41:7}})
  assert.ok(result.valid,JSON.stringify(result.issues))
  const checked=await verifyUrbanWorld(p,join(root,'world'))

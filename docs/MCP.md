@@ -250,6 +250,95 @@
 - 放弃时调用 `cancel_district` 并提供 `revision`、`districtId`。接受时调用 `apply_district`，除上述两个参数外还必须明确传入 `confirm: true`。每个会话最多暂存 4 个街区候选，满额时优先移除最早未通过复核的一份，否则移除最早的一份。版本变化或重启后候选失效。普通设计的 `planId` 不可混用。
 - 确认时重读参与分析的原始区块，数据变化则重新试算。整片只产生一条撤销记录。用 `manage_design` 的 `undo` 或 `redo` 回退或恢复，`save_project` 另行保存。对关联世界仍需独立预检、导出施工包及游戏内确认。
 
+### 新建小区时自动避障
+
+在未关联存档的平地上，先准备一条可见的普通道路。下例沿用[青荫里](住宅小区.md)的场地，南路 `public-south` 从 (−45, 64, 46) 到 (45, 64, 46)，车道宽 7 格、单侧人行道宽 3 格、无路灯。向独立服务的 `plan_district` 提交以下参数。门前中线有一小块禁建区，主门省略 `offset` 让规划器另选门位。
+
+```json
+{
+  "revision":"<revision>",
+  "area":{"minX":-56,"maxX":55,"minY":-64,"maxY":319,"minZ":-42,"maxZ":54},
+  "noBuild":[{"minX":-3,"maxX":3,"minY":64,"maxY":66,"minZ":37,"maxZ":38}],
+  "counts":{"residential":6},
+  "estate":{
+    "key":"qingyin-01",
+    "boundary":{"minX":-48,"maxX":47,"minZ":-36,"maxZ":35},
+    "gates":[{"key":"south-main","side":"south","width":7,"targetRoadIds":["public-south"]}]
+  }
+}
+```
+
+- 一院可设 1–4 扇门，第一扇是主门。每门指定一条目标道路。净宽为 3–15 的奇数且不窄于院内主路。`use` 可选 `pedestrian` 步行门（默认）、`mixed` 混合门或 `vehicle` 车行门。车行门也检查门洞和接驳，但不计为楼栋步行出口。`required` 默认为 `true`，全院至少有一扇必达的步行门或混合门。
+- 仅新建时自动选位。省略 `offset` 时在指定侧靠近中线搜索，省略 `side` 时默认南侧。若要一并搜索四个方向，将 `side` 设为 `auto`，优先选院外接驳较短的可用门位。显式填写的偏移保持固定，南北侧从院界最小 X 起算，东西侧从最小 Z 起算。
+- 搜索会避开保护区、禁建区、已有障碍和其他门柱，核对连接带能否直达指定道路的同高人行道。`area` 要包含院外新铺的接驳段。
+- 在 `spec.estate.gates` 读取实际偏移，再查 `estate.exit.gates` 中各门的 `status`、`targetRoadId`、`targetFoot` 和 `buildingIds`。自动选位仍需通过逐楼通行复核。未找到可行位置时，检查禁建区、门距、选区和指定路缘。
+
+### 原位增删彩色门牌
+
+已确认的小区从 `studio_status.estates` 取同一条记录的 `area` 和 `revisit`，只附当前 `revision` 调用 `plan_district`。重勘沿用已保存的门位。取得通过复核的候选后，以下列参数调用 `replan_district`。
+
+```json
+{
+  "revision":"<revision>",
+  "districtId":"<重勘返回的 districtId>",
+  "edit":{"estate":{"wall":{"plaques":true}}}
+}
+```
+
+`plaques` 默认关闭，传 `false` 可撤下门牌。门牌是两侧实心门柱外表面的混凝土色块，按 `gates` 顺序使用红、蓝、黄、绿。启用时可一并修改 `wall.style` 和 `walk.surface`。改用敞开矮绿篱时传 `{"estate":{"wall":{"style":"openHedge","plaques":false}}}` 作为 `edit`。若要移门，另用 `{"estate":{"gateKey":"south-main","gateOffset":56}}`，省略 `gateKey` 即选主门。复核新候选的 `ready`、`diff` 和 `estate.exit`，确认时用最新的 `districtId`。
+
+### 单棵换种
+
+两端的 `studio_status.streets` 和 `studio_status.landscapes` 各列出最近 16 条已确认记录。其中 `objects` 是数量。要查对象编号，可在独立服务原方案试算结果的 `street.objects` 或 `landscape.objects` 中找到 `key` 以 `tree-` 开头的目标条目，取该条目的 `id`。请把下例中的编号换成当前工程的值。
+
+每次换种都重新调用 `plan_district`。将同一条已确认记录的完整 `area` 和原 `street` 或 `landscape` 参数原样传回，顶层另加 `tree`。以下两例分别适用于[青荫里行道树和花荫园](城市绿化与人行道.md)的原始绿化方案。
+
+```json
+{
+  "revision":"<revision>",
+  "area":{"minX":-80,"maxX":80,"minY":-64,"maxY":319,"minZ":-55,"maxZ":85},
+  "street":{
+    "roadId":"public-south","density":85,"spacing":9,"setback":5,
+    "seed":1997,"palette":"mixed","clearWidth":3,"minimumTrees":0,
+    "furniture":true,"yard":true
+  },
+  "tree":{"id":"<街道乔木对象编号>","palette":"banyan"}
+}
+```
+
+```json
+{
+  "revision":"<revision>",
+  "area":{"minX":-36,"maxX":35,"minY":-64,"maxY":319,"minZ":-28,"maxZ":27},
+  "landscape":{
+    "kind":"park","targetId":"park-avenue","key":"grove-01",
+    "seed":1997,"density":82,"spacing":9,"setback":3,"palette":"mixed",
+    "furniture":true,"minimumTrees":2,"clearWidth":2
+  },
+  "tree":{"id":"<公园乔木对象编号>","palette":"flame"}
+}
+```
+
+`tree.palette` 选不同于现状的 `camphor`、`banyan` 或 `flame`。仅替换目标树的树种材料，保留原编号、位置和树形。锁定、隐藏或另有手工修改的树受保护。后续整片重种会保留单独换过种的树。不能同时调整范围、铺装或全局参数，也不能用 `replan_district` 追加或继续修改单棵换种。桌面端调用 `submit_district` 时将 `area`、`street` 或 `landscape` 以及 `tree` 一起放进 `spec`，外层传 `revision` 和 `title`。
+
+确认前核对 `ready`、`issues` 和 `diff`，应仅有目标编号出现在 `diff.changed`，`added` 和 `removed` 均为空。独立服务确认后另用 `save_project` 保存。
+
+### 核对证据是否截断
+
+| 返回位置 | 如何读取 |
+| --- | --- |
+| `plan_district` 和 `replan_district` 顶层 | `issueCount` 为问题总数，`issues` 优先列出错误，最多 128 条。`issuesTruncated` 表示还有未列出的问题 |
+| `street` 或 `landscape` | `skippedCount` 为跳过的点位总数，`skipped` 最多列出 32 条。`truncated` 只描述这份点位清单 |
+| 联合规划的 `city` | `routeCount` 和 `dependencyCount` 为完整数量，`routesTruncated` 和 `dependenciesTruncated` 分别对应 256 条路线和 512 条依赖的返回上限。路线超过 64 条道路时另带 `roadCount` 和 `roadsTruncated:true`。每项依赖的 `total` 可与最多 32 个 `needs` 对照 |
+| 试算的 `estate.exit` | `issueCount` 单独统计院落巡检的问题，最多将其中 32 条合入顶层 `issues`。`truncated` 也会标记超长路径。试算的顶层 `access.buildings` 仅给摘要 |
+| `inspect_district` 的 `estateExit` 结果 | `issues` 最多 32 条。开启 `includePath` 后，`access.buildings[]` 的路径最多保留 64 个端点或转折点，超长时 `pathTruncated=true`，仅展示前 60 点和末 4 点。列表或任一路径被截短时 `truncated=true` |
+
+`truncated` 表示返回内容受限，`complete` 表示巡检是否完成。遇到截短路径，不要直连中间缺失的两段。可用 `{"revision":"<revision>","mode":"estateExit","estateKey":"qingyin-01","includePath":true}` 调用 `inspect_district` 核对已确认小区。独立服务另附 `districtId` 可检查对应候选。逐楼对照 `gateKey`、`gateInsideFoot`、`gateOutsideFoot`、`target` 和 `distance`，路径点数不能用作步行距离。
+
+通过 `validate_design` 检查道路变更时，`districtAudit.estateRoads` 列出受影响院落数量、复核结果和问题点。改路、移除道路或叠加同层新路都可能改变院门通行。必达出口失效或证据不足时，先修复道路再提交。
+
+封闭院墙即使墙体完好，也可能有台阶或搭桥形成绕行。若 `issues` 出现 `code="BOUNDARY_LEAK"` 且 `cause="WALL_CROSSING"`，可按 `point` 和 `blockerId` 定位院墙外侧的落脚支撑。敞开矮绿篱不做封闭性检查。
+
 ## 自然语言与局部重算
 
 复制[合成河岸工程](examples/v0.6-site.mcs)到 MCP 工作区，打开后读取 `studio_status` 的工程版本。每一步均使用当前版本。可先通过 `interpret_district` 查看中文理解结果。

@@ -37,6 +37,7 @@ function roadLine(o:Road,role:'main'|'branch'|'old'){
   (o.markings?path+' stroke-dasharray="3 3" stroke="'+(role==='old'?'#8298ab':'#ffdc8e')+'" stroke-width=".75"/>':'')+'</g>'
 }
 interface Actions {
+ pickRoad(id:string):void
  move(i:number,p:Connection):void
  pick(id:string):void
  moveRiver(i:number,p:XZ):void
@@ -82,6 +83,27 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   pins.innerHTML=points.map((p,i)=>'<g transform="translate('+(p.x+.5)+' '+(p.z+.5)+') scale('+1/k+')" data-pin="'+i+'"><title>接点 '+pinName(i)+'　'+[p.x,p.y,p.z].join(', ')+'</title>'+
     '<circle r="11" fill="#1c3152" stroke="#b7d7ff" stroke-width="2"/><text y=".4" text-anchor="middle" dominant-baseline="central" fill="#fff" font-size="13" font-weight="600">'+pinName(i)+'</text></g>').join('')
  }
+ function widthLabel(){
+  const w=(candidate?.street??candidate?.landscape)?.width
+  if(!diagram.widths||!w||!candidate)return ''
+  const id=candidate.spec.street?.roadId??candidate.spec.landscape?.targetId
+  const road=local.find(o=>o.id===id)
+  if(road?.kind!=='road')return ''
+  // Label the audited segment nearest to the selection centre. Left and
+  // right follow the road's point order, even on a reversed street.
+  const target=center(area)
+  let x=target.x,z=target.z,distance=Infinity
+  for(let i=1;i<road.points.length;i++){
+   const a=road.points[i-1],b=road.points[i],dx=b.x-a.x,dz=b.z-a.z
+   const t=limit(((target.x-a.x)*dx+(target.z-a.z)*dz)/(dx*dx+dz*dz||1),0,1)
+   const u=a.x+t*dx,v=a.z+t*dz,d=Math.hypot(u-target.x,v-target.z)
+   if(d<distance){distance=d;x=u;z=v}
+  }
+  const text=w.complete?w.sides.map(s=>(s.side==='left'?'左 ':'右 ')+s.minimum+' 格').join('  ·  '):'净宽未确认'
+  return '<text data-clear-width="" x="'+(x+.5)+'" y="'+(z+.5)+'" pointer-events="none" text-anchor="middle" dominant-baseline="central" '+
+   'paint-order="stroke" stroke="#11263b" stroke-linejoin="round" stroke-width="'+4/k+'" fill="'+(w.passed?'#bcffdd':'#ffb890')+
+   '" font-size="'+13/k+'">步行净宽  '+text+'</text>'
+ }
  function drawProposal(){
   const view=layers(),city=candidate?.city,at=stages.indexOf(stage)
   const roads=!city||at>=3&&view.roads
@@ -92,7 +114,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
     Math.max(1.5,9/k)+'" fill="#e03624" fill-opacity=".65" stroke="white" stroke-width="2" vector-effect="non-scaling-stroke"/>'
   }
   proposal.innerHTML=candidate?(roads?candidate.network.roads.map(s=>roadLine(s.road,s.role)).join('')+junctions(candidate,k):'')+
-   (!city||at>=4&&(lots==='lots'?view.lots:view.buildings)?lotLayer(candidate,lots,k,selected,!city||view.lots,diagram):'')+conflicts:''
+   (!city||at>=4&&(lots==='lots'?view.lots:view.buildings)?lotLayer(candidate,lots,k,selected,!city||view.lots,diagram):'')+widthLabel()+conflicts:''
   drawChanges()
  }
  function drawChanges(){
@@ -116,7 +138,9 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   const reviewed=candidate?.spec.revisit
   const saved=reviewed&&candidate?.spec.estate&&!candidate.estate?
    vp.project.estates?.find(r=>r.groups[0][0]===reviewed):undefined
-  const homes=new Set(saved?.groups.flat())
+  const records=saved?[saved]:candidate?.spec.street||candidate?.spec.landscape?vp.project.estates??[]:[]
+  const homes=new Set(records.flatMap(r=>r.groups.flat()))
+  const paths=new Set(records.flatMap(r=>r.pathIds)),walls=new Set(records.flatMap(r=>r.wallIds))
   const zone=candidate?.spec.landscape
   if(zone?.kind==='park'&&!local.some(o=>o.id===zone.targetId)){
    const road=vp.project.objects.find(o=>o.id===zone.targetId)
@@ -134,9 +158,9 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
     continue
    }
    if(o.kind==='terrain')continue
-   if(saved&&o.kind==='prefab'&&(saved.pathIds.includes(o.id)||saved.wallIds.includes(o.id))){
-    const path=saved.pathIds.includes(o.id)
-    if(path?diagram.walks:diagram.walls)solids+='<path data-saved-strip="" '+(path?'data-walk=""':'data-wall=""')+
+   if(o.kind==='prefab'&&(paths.has(o.id)||walls.has(o.id))){
+    const path=paths.has(o.id)
+    if(!saved||(path?diagram.walks:diagram.walls))solids+='<path data-saved-strip="" '+(path?'data-walk=""':'data-wall=""')+
      ' fill="'+(path?'#97aaa8':'#c68d72')+'" d="'+groundColumns(o)+'"/>'
     continue
    }
@@ -173,7 +197,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   if(mode==='fit')fit()
   else zoom(mode==='in'?1.5:1/1.5)
  }
- let drag:{id:number,i:number,x:number,z:number,u:number,v:number,object?:string,start?:Point,handle?:number}|undefined
+ let drag:{id:number,i:number,x:number,z:number,u:number,v:number,object?:string,road?:string,start?:Point,handle?:number}|undefined
  const worldPoint=(e:PointerEvent,y:number)=>({
   x:limit(Math.floor(X(e.clientX)),area.minX,area.maxX),y,z:limit(Math.floor(Z(e.clientY)),area.minZ,area.maxZ)
  })
@@ -184,7 +208,8 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   const key=target.closest<SVGGElement>('[data-road],[data-lot],[data-gate]')?.dataset
   const object=key?.gate??key?.lot??(key?.role!=='old'?key?.road:undefined)
   const node=target.closest<SVGGElement>('[data-handle]')
-  drag={handle:node?Number(node.dataset.handle):undefined,id:e.pointerId,i:adjustment?-1:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,start:drawing?worldPoint(e,area.minY):undefined}
+  const road=!candidate&&key?.role==='old'?key.road:undefined
+  drag={handle:node?Number(node.dataset.handle):undefined,id:e.pointerId,i:adjustment?-1:Number(pin?.dataset.pin??-1),x,z,u:e.clientX,v:e.clientY,object,road,start:drawing?worldPoint(e,area.minY):undefined}
   guides.replaceChildren()
   svg.setPointerCapture(e.pointerId)
  }
@@ -210,9 +235,10 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
  }
  svg.onpointerup=e=>{
   if(!drag||drag.id!==e.pointerId)return
-  const {start,object,u,v}=drag
+  const {start,object,road,u,v}=drag
   drag=undefined
   if(start&&drawing)actions.block(span(start,worldPoint(e,area.maxY)))
+  else if(road&&Math.hypot(e.clientX-u,e.clientY-v)<=4)actions.pickRoad(road)
   else if(object&&Math.hypot(e.clientX-u,e.clientY-v)<=4)actions.pick(object)
  }
  svg.onlostpointercapture=()=>{drag=undefined}

@@ -4,7 +4,7 @@ import {proposedStreet} from '../city/revisit'
 import {districtCandidate} from '../district-candidate'
 import {estateAxes} from '../estate/perimeter'
 import type {EstateRecord} from '../estate/types'
-import {bounds,touches,type Item,type Project,type Road} from '../model'
+import {bounds,touches,type Item,type Point,type Project,type Road} from '../model'
 import {stageBatches} from '../urban/stage'
 import type {DistrictCandidate,PlanOptions} from '../urban/types'
 import {plantStreet,slotKey} from './plant'
@@ -14,6 +14,12 @@ import {auditWalkWidth} from './width'
 import {profileClear} from './spec'
 
 export type GatePlants={street:StreetRecord,others?:StreetRecord[],changed:string[],removed:string[]}
+
+export class GateConflict extends Error{
+ constructor(readonly id:string,readonly point:Point){
+  super('新门位与锁定、手改或跨界绿化冲突，请另选门位 · '+id+' ('+[point.x,point.y,point.z].join(', ')+')')
+ }
+}
 
 /** A gate edit owns only its immediate clearance and its connector.
  * Check actual occupied cells, never the bounding box of a whole tree. */
@@ -43,15 +49,15 @@ export async function clearGate(source:SamplingContext,project:Project,old:Estat
  for(const l of street.links){
   const o=byId.get(l.id)
   if(!o||o.kind!=='prefab')continue
-  let conflict=false
+  let conflict:Point|undefined
   const box=bounds(o)
   for(const b of [...changed,path])if(touches(b,box)){
    if((budget+=o.template.blocks.length)>4000000)throw Error('院门附近构件过多，无法复核绿化')
-   generate([o],(x,_,z)=>{if(b!==path||approach.has(x+','+z))conflict=true},b)
+   generate([o],(x,y,z)=>{if(b!==path||approach.has(x+','+z))conflict??={x,y,z}},b)
    if(conflict)break
   }
   if(!conflict){keep.set(l.key,o);continue}
-  if(protectedPlant(project,l,o,area))throw Error('新门位与锁定、手改或跨界绿化冲突，请另选门位 · '+o.id)
+  if(protectedPlant(project,l,o,area))throw new GateConflict(o.id,conflict)
   affected.set(slotKey(l.key),o.id)
  }
  const relink=new Set(affected.values())

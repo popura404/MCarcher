@@ -8,6 +8,7 @@ export type DistrictStyles=Partial<Record<Use|'road',StyleRef>>
 export type Zoning=Partial<Record<Use,'any'|'west'|'east'|'north'|'south'|'main'>>
 export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
+ tree?:{id:string,palette:'camphor'|'banyan'|'flame'}
  fill?:import('../infill/types').FillSpec
  landscape?:import('../streets/types').LandscapeSpec
  street?:import('../streets/types').StreetInput

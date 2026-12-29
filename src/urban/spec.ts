@@ -1,5 +1,7 @@
 import {entranceDesign} from '../../engine/index.ts'
 import {estateSpec,estateId,estateRevision,type EstateEdit} from '../estate/spec'
+import {preservedExit} from '../estate/perimeter'
+import {chooseGates} from '../estate/auto-gates'
 import {applyGenerator} from '../estate/generators'
 import {fillSpec} from '../infill/spec'
 import {landscapeSpec,landscapeEdits,streetSpec,streetKeys} from '../streets/spec'
@@ -81,7 +83,8 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate','street','landscape','fill',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate','street','landscape','fill','tree',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ if(a.tree!==undefined&&a.street===undefined&&a.landscape===undefined)throw Error('单棵换种需要原街道或公共绿化方案')
  if(a.fill!==undefined){
   const {fill,area,seed,noBuild,keepIds,...other}=a
   const base=districtSpec(project,{area,seed,noBuild,keepIds,counts:{}})
@@ -96,11 +99,16 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
   const green=mode==='street'?{street:streetSpec(project,a.street)}:{landscape:landscapeSpec(project,a.landscape)}
   const basic=districtSpec(project,{area:a.area,counts:{},seed:(green.street??green.landscape).seed})
   for(const [k,v] of Object.entries(a)){
-   if(k==='area'||k===mode)continue
+   if(k==='area'||k===mode||k==='tree')continue
    if(!Object.hasOwn(basic,k)||JSON.stringify(v)!==JSON.stringify(Reflect.get(basic,k)))
     throw Error('绿化只接受规划范围与 '+mode+' 参数，不能混用其他用途')
   }
-  return {...basic,...green}
+  if(a.tree===undefined)return {...basic,...green}
+  const {id,palette}=fields(a.tree,['id','palette'],'单棵换种')
+  if(typeof id!=='string'||!/^[-.\w]{1,128}$/.test(id)||palette!=='camphor'&&palette!=='banyan'&&palette!=='flame')
+   throw Error('单棵换种需要明确的乔木编号和目标树种')
+  if(green.street?.paving!==undefined||green.street?.pavingOnly)throw Error('单棵换种不能同时修改铺装')
+  return {...basic,...green,tree:{id,palette}}
  }
  if(a.shaded!==undefined&&typeof a.shaded!=='boolean')throw Error('请明确是否使用林荫商住街')
  if(a.shaded){
@@ -163,13 +171,17 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  })
  if(new Set(connections.map(p=>[p.x,p.y,p.z].join())).size!==connections.length)throw Error('道路接点重复，请选不同位置')
  const keepIds=ids(a.keepIds,'保留对象')
- const estate=a.estate===undefined?undefined:estateSpec(a.estate,area,counts.residential)
+ const noBuild=array(a.noBuild,64,'禁建范围').map((v,i)=>box(v,'禁建范围 '+(i+1)))
+ const estate=a.estate===undefined?undefined:estateSpec(a.estate,area,counts.residential,
+  revisit?undefined:(e,indices,autoSides)=>chooseGates(project,area,noBuild,e,indices,autoSides))
  if(estate){
   if(counts.warehouse||counts.shop||counts.residential<1||counts.residential>32)
    throw Error('每个小区仅支持 1–32 栋住宅，超过 32 栋请分院规划，例如 33 栋可拆成 17 + 16 栋')
   if(connections.length||ids(a.excludedLotIds,'排除地块').length)throw Error('请在院门指定公共道路，无需提供沿街接点或地块')
-  for(const gate of estate.gates){
+  const prior=revisit?project.estates?.find(r=>estateId(r)===revisit):undefined
+  for(const [i,gate] of estate.gates.entries()){
    const road=objects.get(gate.targetRoadIds[0])
+   if((!road||road.kind==='road')&&preservedExit(prior,estate,i))continue
    if(road?.kind!=='road'||road.hidden||road.network||!road.sidewalk)throw Error('请指定一条可见、有公共人行道的普通道路 · '+gate.key)
   }
   if(project.estates?.some(r=>r.spec.estate.key===estate.key&&estateId(r)!==revisit))throw Error('小区编号重复，请重新勘测原小区或更换编号')
@@ -196,7 +208,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
   area,connections,counts,seed:n('seed',0,2147483647,'随机种子'),mainWidth,branchWidth,spacing,
   sidewalk:n('sidewalk',1,6,'人行道宽度'),maxSlope:n('maxSlope',2,32,'每升降一格的水平距离'),
   setback:n('setback',1,14,'退距'),gap:n('gap',1,32,'楼距'),waterBuffer:n('waterBuffer',0,32,'水岸退避距离'),
-  noBuild:array(a.noBuild,64,'禁建范围').map((v,i)=>box(v,'禁建范围 '+(i+1))),keepIds,
+  noBuild,keepIds,
   excludedLotIds:ids(a.excludedLotIds,'排除地块'),
   ...(a.zoning===undefined?{}:{zoning:zoning(a.zoning)}),
   ...(a.styles===undefined?{}:{styles:styles(project,a.styles)})
@@ -208,6 +220,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
 export function districtRevision(project:Project,previous:DistrictCandidate,raw:unknown){
  const base=districtSpec(project,previous.spec)
  if(base.fill)throw Error('自动填充请调整上限重新试算。确认后可单独重勘小区或重种公园')
+ if(base.tree)throw Error('单棵换种请从原工程重新选择乔木与目标树种')
  if(base.street||base.landscape){
   const mode=base.street?'street':'landscape'
   const input=fields(raw,[mode,'area'],'绿化调整参数')

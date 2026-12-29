@@ -3,6 +3,8 @@ import {$} from '../api'
 import type {Bounds,Project} from '../model'
 import {landscapeNames,landscapeSpec,palettes,pavingNames,profileClear,streetRecord,streetSpec,streetscapes} from '../streets/spec'
 import type {LandscapeSpec,StreetInput} from '../streets/types'
+import {treeName,treeSpecies} from '../streets/tree'
+import type {DistrictSpec} from '../urban/types'
 import {isWaterfront} from '../streets/waterfront'
 import {check,field,get,input,number,pair,select} from '../ui'
 
@@ -21,6 +23,15 @@ export function streetFields(){
     <button id="landscapeRegion" class="bordered" type="button" hidden>恢复原规划范围</button>
    </div>
    <p id="streetHint"></p>
+   <div id="treeChoice" hidden>
+    <label class="planRow">${check('street.one',false)}单棵换种</label>
+    <div id="treeSettings" hidden>
+     ${field('目标乔木',select('street.tree','',{}),true)}
+     ${field('换成',select('street.species','',treeName),true)}
+     <p>沿用原规划范围，只替换所选树种。保留树形、位置与树池。整片重种会保留这棵树，换回原种后恢复自动管理。</p>
+    </div>
+   </div>
+   <div id="greenSettings">
    <div id="streetSurface">
     ${field('人行道主铺面',select('street.paving','',{'':'沿用原铺装',...pavingNames}),true)}
     <label class="planRow">${check('street.pavingOnly',false)}只换铺装，保留全部树木和设施</label>
@@ -44,6 +55,7 @@ export function streetFields(){
     </details>
    </div>
    <p>按上方范围重种。保留跨界、锁定和手改的物件。</p>
+   </div>
   </div></div>`
 }
 const prompt={
@@ -59,6 +71,45 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
  const enabled=v('enabled'),kind=()=>v('kind').value as Kind
  const list=v('roadId') as unknown as HTMLSelectElement,records=v('record') as unknown as HTMLSelectElement
  const current=()=>p.landscapes?.find(r=>r.spec.key===records.value)
+ const saved=()=>kind()==='street'?streetRecord(p,list.value):current()
+ const single=v('one'),trees=v('tree') as unknown as HTMLSelectElement
+ const species=v('species') as unknown as HTMLSelectElement
+ const objects=new Map(p.objects.map(o=>[o.id,o]))
+ function chooseTree(){
+  const o=objects.get(trees.value),prior=o&&treeSpecies(o)
+  for(const option of Array.from(species.options))option.disabled=option.value===prior
+  if(!species.value||species.value===prior)species.value=Array.from(species.options).find(o=>!o.disabled)!.value
+ }
+ function treeMode(){
+  $('treeSettings').hidden=!single.checked
+  $('greenSettings').hidden=single.checked
+  if(single.checked)chooseTree()
+ }
+ function treeOptions(request?:DistrictSpec['tree']){
+  trees.replaceChildren()
+  for(const link of saved()?.links??[]){
+   if(!link.key.startsWith('tree-'))continue
+   const o=objects.get(link.id)
+   if(o?.kind!=='prefab'||o.hidden||!treeSpecies(o))continue
+   const label=o.name+' · X '+o.x+'　Z '+o.z+(o.locked?' · 已锁定':'')
+   trees.add(new Option(label,o.id))
+  }
+  if(request){
+   trees.value=request.id
+   if(trees.value!==request.id)throw Error('选中的乔木已变化，请重新核对原绿化方案')
+   species.value=request.palette
+   if(!species.value||treeSpecies(objects.get(trees.value)!)===request.palette)
+    throw Error('换种目标必须是另一种可用的树种')
+  }
+  $('treeChoice').hidden=!trees.length
+  single.checked=!!request
+  treeMode()
+ }
+ trees.onchange=chooseTree
+ single.onchange=()=>{
+  treeMode()
+  if(single.checked&&saved())restore(saved()!.area)
+ }
  function hint(){
   const k=kind(),ordinary=k==='street',park=k==='park'
   const r=p.objects.find(o=>o.id===list.value),prior=current()
@@ -98,11 +149,12 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
   v('pavingOnly').checked='pavingOnly' in s&&!!s.pavingOnly
   v('paving').value='paving' in s?s.paving??'':''
   if('key' in s)v('key').value=s.key
+  treeOptions()
   hint()
  }
  function defaults(){
   const targetId=list.value,k=kind()
-  if(!targetId){hint();return}
+  if(!targetId){treeOptions();hint();return}
   if(k==='street'){
    const road=p.objects.find(o=>o.id===targetId)
    if(road?.kind!=='road')return
@@ -149,13 +201,18 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
    $('districtOptions').hidden=enabled.checked
    if(enabled.checked)$('cityControls').hidden=true
   },
-  write(s?:StreetInput|LandscapeSpec){
+  write(s?:StreetInput|LandscapeSpec,tree?:DistrictSpec['tree']){
    enabled.checked=!!s
-   if(s){v('kind').value='kind' in s?s.kind:'street';targets(s)}
+   if(s){v('kind').value='kind' in s?s.kind:'street';targets(s);if(tree)treeOptions(tree)}
   },
   read(){
    const k=kind()
    if(!list.value)throw Error('请先创建'+source[k])
+   if(single.checked){
+    const spec=saved()?.spec
+    if(!spec||!trees.value)throw Error('请先选择已确认的绿化方案和乔木')
+    return {...('roadId' in spec?{street:spec}:{landscape:spec}),tree:{id:trees.value,palette:species.value}}
+   }
    const numeric=Object.fromEntries(['seed','density','spacing','setback','minimumTrees','clearWidth'].map(k=>[k,v(k).valueAsNumber]))
    for(const key of ['crownRadius','coveragePercent'])if(v(key).value)numeric[key]=v(key).valueAsNumber
    const advanced:Record<string,unknown>={}

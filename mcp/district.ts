@@ -51,7 +51,10 @@ function report(c:DistrictCandidate,districtId:string){
    before:c.city.before,scores:c.city.scores,decisions:choiceNotes(c.city.scores),stages:['site','land','banks','network','lots','buildings','finish'],
    layers:c.city.layers.map(({id,stage,stats})=>({id,stage,columns:stats.columns,changed:stats.changed,
     biomes:stats.biomes,chunks:stats.chunks,batches:stats.batches.length})),
-   routes:c.city.routes.slice(0,256).map(r=>({...r,roads:r.roads.slice(0,64)})),
+   routeCount:c.city.routes.length,routesTruncated:c.city.routes.length>256,
+   routes:c.city.routes.slice(0,256).map(r=>r.roads.length>64?
+    {...r,roadCount:r.roads.length,roadsTruncated:true,roads:r.roads.slice(0,64)}:r),
+   dependencyCount:c.city.record.links.length,dependenciesTruncated:c.city.record.links.length>512,
    dependencies:c.city.record.links.slice(0,512).map(({id,needs,lot,stage})=>({id,lot,stage,needs:needs.slice(0,32),total:needs.length}))
   }}:{}),
   districtId,ready,spec,survey,placed,shortfall,batches,construction:c.construction,alternatives:c.alternatives,
@@ -69,7 +72,7 @@ function report(c:DistrictCandidate,districtId:string){
     rotation:o.rotation,assembly:o.assembly,wall:o.wall,roof:o.roof,floor:o.floor}:{...o,name:cleanName(o.name)}),
   access:{...counts,buildings:buildings.map(({id,status,entry,openWidth,entryWidth,target,roadId,distance})=>
    ({id,status,entry,openWidth,entryWidth,target,roadId,distance}))},
-  issueCount:issues.length,issues:issues.slice().sort((a,b)=>Number(b.level==='error')-Number(a.level==='error')).slice(0,128),
+  issueCount:issues.length,issuesTruncated:issues.length>128,issues:issues.slice().sort((a,b)=>Number(b.level==='error')-Number(a.level==='error')).slice(0,128),
   hint:'仅试算。确认前可用 inspect_district 按对象编号查看详细通路。应用只修改草稿，保存和导出须另行发起。'
  })
 }

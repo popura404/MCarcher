@@ -25,6 +25,7 @@ function reopen(p){
 
 test('B01 · 精确栋数与独立院界，不接受截断、旧用途混用、隐藏人行道或未支持参数',()=>{
  const {project,spec,road}=estateSite()
+ assert.equal(districtSpec(project,{area:spec.area,counts:{residential:33}}).counts.residential,33)
  for(const n of [0,33,6.5,-1,'6',null])assert.throws(()=>districtSpec(project,{...spec,counts:{residential:n}}))
  assert.throws(()=>districtSpec(project,{...spec,counts:{residential:33}}),/17 \+ 16/)
  assert.equal(districtSpec(project,{...spec,counts:undefined,city:{water:'none'}}).counts.residential,6)

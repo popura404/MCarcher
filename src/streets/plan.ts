@@ -12,6 +12,7 @@ import type {DistrictCandidate,DistrictSpec,PlanOptions} from '../urban/types'
 import {plantStreet,slotKey} from './plant'
 import {landscapeNames,profileClear,streetRoad,streetRecord} from './spec'
 import type {LandscapeSpec,PlantResult,StreetLink,StreetRecord} from './types'
+import {buildingConflict,changeTree,plantDigest,treeSite} from './tree'
 import {auditWalkWidth} from './width'
 import {plantMedian} from './median'
 import {plantPark,auditPark} from './park'
@@ -20,10 +21,7 @@ import {plantWaterfront} from './waterfront'
 export function containsBox(a:Bounds,b:Bounds){
  return a.minX<=b.minX&&a.minY<=b.minY&&a.minZ<=b.minZ&&a.maxX>=b.maxX&&a.maxY>=b.maxY&&a.maxZ>=b.maxZ
 }
-export function plantDigest(o:Item){
- const {hidden,locked,...body}=o
- return objectDigest(body)
-}
+export {plantDigest}
 // A saved slot survives manual edits. A moved tree outside the site,
 // hidden prefab or replacement without a trunk and leaves cannot meet a quota.
 export function visibleTree(o:Item|undefined,site:Bounds){
@@ -45,13 +43,21 @@ export function protectedPlant(p:Project,link:StreetLink,o:Item,area:Bounds){
 const roadKey='street-road'
 const plan={median:plantMedian,waterfront:plantWaterfront}
 function findRecord(p:Project,s:LandscapeSpec){return p.landscapes?.find(r=>r.spec.key===s.key)}
+function streetExtent(a:Bounds,b:Bounds){
+ const site={minX:Math.min(a.minX,b.minX),maxX:Math.max(a.maxX,b.maxX),
+  minY:Math.min(a.minY,b.minY),maxY:Math.max(a.maxY,b.maxY),
+  minZ:Math.min(a.minZ,b.minZ),maxZ:Math.max(a.maxZ,b.maxZ)}
+ const w=site.maxX-site.minX+1,d=site.maxZ-site.minZ+1
+ if(w>1024||d>1024||w*d>393216)throw Error('该道路累计绿化范围过大，请拆分道路后分别规划')
+ return site
+}
 
 export async function computeGreenery(source:SamplingContext,input:DistrictSpec,options:PlanOptions,previous?:DistrictCandidate){
  const {project}=source,{signal,onProgress}=options
  signal?.throwIfAborted()
  if(project.world||source.world)throw Error('街道绿化仅支持未关联存档的平地工程')
  const stamp=sourceStamp(project)
- const {area,street,landscape:s}=input
+ const {area,street,landscape:s,tree}=input
  const {roadId,paving,pavingOnly}=street??{}
  const spec={...input,area:previous?.spec.area??area}
  const published=s?findRecord(project,s):streetRecord(project,roadId!)
@@ -60,12 +66,19 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  // rest in a private scene. Re-stage its delta against the real project.
  const working=previous?districtProject(project,previous):project
  const prior=s?findRecord(working,s):streetRecord(working,roadId!)
- const site=prior&&(s||containsBox(prior.area,area))?prior.area:spec.area
+ const site=prior&&(s||containsBox(prior.area,area)||pavingOnly)?prior.area:
+  prior?.links.length?streetExtent(prior.area,spec.area):spec.area
  if(s&&!containsBox(site,area))throw Error('重种范围超出原绿化分区，请使用原范围或另设规划编号')
+ if(tree){
+  const config=street??s!
+  if(previous||!prior||!containsBox(area,prior.area)||!containsBox(prior.area,area)||
+   Object.keys(config).length!==Object.keys(prior.spec).length||
+   Object.keys(config).some(k=>JSON.stringify(Reflect.get(config,k))!==JSON.stringify(Reflect.get(prior.spec,k))))
+   throw Error('单树换种仅支持已保存的原范围与原方案，不能同时调整其他参数')
+  if(!prior.links.some(l=>l.id===tree.id&&l.key.startsWith('tree-')))throw Error('这棵树不属于所选绿化方案')
+ }
  const road=street?streetRoad(working,roadId):undefined
  if(road?.points.some(p=>p.y!==project.ground))throw Error('请选择与工程地面同高的普通道路')
- if(road&&!touches(area,bounds(road))&&!working.estates?.some(r=>r.spec.estate.gates[0].targetRoadIds[0]===roadId&&touches(r.spec.area,area)))
-  throw Error('范围内没有目标道路或相连的院落')
  const paved=paving&&road?{...road,sidewalkMaterial:'minecraft:'+paving}:road
  if(paved&&paved.sidewalkMaterial!==road?.sidewalkMaterial){
   if(paved.locked||paved.manual)throw Error('道路已锁定或拆分，不能更换人行道铺装')
@@ -83,19 +96,31 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  const before=new Map(project.objects.map(o=>[o.id,o])),objects=new Map(working.objects.map(o=>[o.id,o]))
  const priorIds=new Map(prior?.links.map(l=>[slotKey(l.key),l.id]))
  const keep=new Map<string,Item>(),saved=new Map<string,StreetLink>()
- const replace=new Set<string>()
+ const replace=new Set<string>(),replay=new Set<string>()
+ let claimed=false,single:Item|undefined
  for(const l of prior?.links??[]){
   const old=objects.get(l.id)
+  if(tree&&!old)throw Error('原方案物件已缺失，请先核对绿化记录')
   if(!old)continue
   if(old.kind!=='prefab'||old.binding)throw Error('绿化物件归属已变化，请核对 '+l.id)
-  if(pavingOnly||street&&!street.yard&&l.key.includes('-yard-')||protectedPlant(working,l,old,area)){
+  if(containsBox(area,bounds(old)))claimed=true
+  if(tree?.id===l.id){
+   if(!visibleTree(old,area))throw Error('目标树木已隐藏、移出范围或缺少树干和树冠')
+   checkRange(old,project,area)
+   single=changeTree(old,l,tree.palette)
+   saved.set(l.key,l)
+   replace.add(l.id)
+  }else if(tree||pavingOnly||street&&!street.yard&&l.key.includes('-yard-')||protectedPlant(working,l,old,area)){
    keep.set(l.key,old)
    saved.set(l.key,l)
   }else{
    checkRange(old,project,area)
    replace.add(l.id)
+   replay.add(slotKey(l.key))
   }
  }
+ if(road&&!claimed&&!touches(area,bounds(road))&&!working.estates?.some(r=>r.spec.estate.gates[0].targetRoadIds[0]===roadId&&touches(r.spec.area,area)))
+  throw Error('范围内没有目标道路、已登记物件或相连的院落')
  const fixed=working.objects.filter(o=>!replace.has(o.id))
  const scene={...working,objects:fixed.map(o=>paved&&o.id===roadId?paved:o)}
  const survey=await surveySite(districtCandidate(source,scene.objects),input,options)
@@ -106,12 +131,14 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  onProgress?.(task,0,1)
  let result:PlantResult
  try{
-  if(s){
+  if(single){
+   result={items:[single],trees:1,shrubs:0,target:1,furniture:0,skipped:[]}
+  }else if(s){
    // Park paths use the original boundary. Apply the edit limit while
    // trying each individual shape, before accepting or moving a slot.
    result=s.kind==='park'?plantPark(scene,s,site,keep,signal,area):plan[s.kind](scene,s,area,keep,signal)
    if(result.items.some(o=>!containsBox(area,bounds(o))))throw Error('新增物件超过重种范围，请扩大选区')
-  }else result=pavingOnly?{items:[],trees:0,shrubs:0,target:0,furniture:0,skipped:[]}:plantStreet(scene,paved!,street!,area,keep,signal)
+  }else result=pavingOnly?{items:[],trees:0,shrubs:0,target:0,furniture:0,skipped:[]}:plantStreet(scene,paved!,street!,area,keep,signal,replay)
  }catch(e){
   check()
   if(!s)throw e
@@ -143,7 +170,7 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  c.items=[...trial.items,...retained]
  const next=new Map(c.items.map(o=>[o.id,o]))
  const links:StreetLink[]=Array.from(saved.values())
- for(const {id:key} of result.items){
+ if(!single)for(const {id:key} of result.items){
   const id=c.ids[key]
   links.push({key,id,digest:plantDigest(next.get(id)!)})
  }
@@ -161,6 +188,9 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   c.issues.push({code:'STREET_BUDGET',level:'error',message:'已达本轮绿化数量上限。请缩小范围分区重种，避免遗漏旧物件'})
  const target=result.target+totals.trees-result.trees
  const proposal={...project,objects:proposedStreet(project,c.items,removed)}
+ if(single&&tree)keep.set(single.id,next.get(tree.id)!)
+ const conflict=buildingConflict(source,keep,signal)??(tree&&treeSite(source,next.get(tree.id)!,s,signal))
+ if(conflict)c.issues.push(conflict)
  const verify=s?'核对绿化与通行':'核对人行道连续净宽'
  onProgress?.(verify,0,1)
  const summary={...totals,target,skippedCount,skipped:result.skipped.slice(0,32),removed,retained:retained.map(o=>o.id)}
@@ -172,15 +202,17 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   c.issues.push({code:'FACILITY_SPACE',level:'warning',message:'没有可布置所选街景设施的连续空间，请核对净空、道路边界和保护范围'})
  const cover=coverage?{coverage}:{}
  const approach=s?.kind==='park'?streetRoad(proposal,s.targetId):paved
- const width=approach&&auditWalkWidth(proposal,approach,street?.clearWidth??Math.max(profileClear(approach),s!.clearWidth),signal,
-  s?.kind==='park'?site:undefined)
+ // A local planting cannot narrow inspection to its own footprint. A
+ // whole block must pass, including any obstacle outside the edit box.
+ const scope=s?.kind==='park'?site:street&&!paving&&!pavingOnly?(single?bounds(single):spec.area):undefined
+ const width=approach&&auditWalkWidth(proposal,approach,street?.clearWidth??Math.max(profileClear(approach),s!.clearWidth),signal,scope)
  if(width?.frontage){
   const {axis,min,max}=width.frontage
-  c.issues.push({code:'PARK_FRONTAGE',level:'warning',message:'公园两侧净宽仅核对所在街段 '+axis.toUpperCase()+
+  c.issues.push({code:s?'PARK_FRONTAGE':'STREET_FRONTAGE',level:'warning',message:(s?'公园':'绿化')+'两侧净宽仅核对所在街段 '+axis.toUpperCase()+
    ' '+min+' 至 '+max+'，不跨越交叉道路'})
  }
  if(s){
-  const record={version:1 as const,spec:s,area:site,links}
+  const record=single?structuredClone(findRecord(project,s)!):{version:1 as const,spec:s,area:site,links}
   proposal.landscapes=[...project.landscapes?.filter(r=>r.spec.key!==s.key)??[],record]
   c.landscape={...summary,...cover,record,width,paths:links.filter(l=>l.key.startsWith('path-park-')).length}
   if(!links.length&&!removed.length)c.issues.push({code:'LANDSCAPE_EMPTY',level:'error',message:'此范围没有可布置的绿化，请检查目标、密度与退让距离'})
@@ -193,7 +225,7 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   const {roadId,paving,pavingOnly,...settings}=street!
   const config={...settings,roadId}
   const priorStreet=streetRecord(working,roadId)
-  const record:StreetRecord=pavingOnly&&priorStreet?{...priorStreet,links}:{version:1,spec:config,area:site,links}
+  const record:StreetRecord=(single||pavingOnly)&&priorStreet?{...priorStreet,links}:{version:1,spec:config,area:site,links}
   c.street={...summary,...cover,record,width:width!}
  }
  c.network.connected=!width||width.complete&&width.passed

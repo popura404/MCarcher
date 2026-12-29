@@ -19,6 +19,9 @@ type Layer=keyof typeof defaultLayers
 const layerLabels:Record<Layer,[string,string]>={
  boundary:['院界','院界内的深绿色底色'],walls:['院墙','院墙或绿篱的实际底部轮廓'],
  walks:['步道','院内铺装和院门接驳'],gates:['院门','院门内侧的通行状态标记'],
+ setbacks:['楼间退让','楼栋主体各外扩最小净距的一半，检查间距'],
+ projections:['建筑外挑','标出主体之外的平台与各级直梯轮廓'],
+ widths:['步行净宽','按道路方向标注两侧复核得到的最窄连续宽度'],
  steps:['平台与台阶','住宅入口平台及每级台阶'],landings:['梯脚预留','蓝色虚线标出平台或直梯末端的落脚范围'],
  routes:['离院路线','仅显示复核通过且路径完整的路线'],conflicts:['冲突点','前 32 处带坐标的错误，隐藏标记不影响复核'],
  canopies:['树冠示意','按乔木包围范围绘制，隐藏后保留中心点'],shrubs:['灌木','灌木的位置'],
@@ -38,8 +41,8 @@ export const stepControls=`
    ${icon('Layers2')}图层${icon('ChevronDown')}</button>
  </div>
  <div id="planLayers" hidden role="group" aria-label="俯视图显示图层">
-  <div id="estateLayers">${layerChecks(['boundary','walls','walks','gates','steps','landings','routes','conflicts'])}</div>
-  <div id="greenLayers">${layerChecks(['canopies','shrubs','facilities'])}</div>
+  <div id="estateLayers">${layerChecks(['boundary','walls','walks','gates','setbacks','projections','steps','landings','routes','conflicts'])}</div>
+  <div id="greenLayers">${layerChecks(['canopies','shrubs','facilities','widths'])}</div>
  </div>`
 export const reviewDetails=`
  <div id="planDetails" hidden>
@@ -106,12 +109,14 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   if(layerToggle.hidden)showLayers(false)
   $('estateLayers').hidden=!estate
   $('greenLayers').hidden=!green
+  const widths=layers.querySelector<HTMLInputElement>('[data-plan-layer="widths"]')!
+  widths.disabled=!(c?.street??c?.landscape)?.width
   if(!c?.spec.estate)return
   // A failed revisit may have only the saved geometry, without audited routes.
   for(const input of $('estateLayers').querySelectorAll<HTMLInputElement>('[data-plan-layer]')){
    const layer=input.dataset.planLayer
    input.disabled=layer==='conflicts'?!c.issues.some(i=>i.level==='error'&&i.point):
-    !c.estate&&(!c.spec.revisit||layer==='boundary'||layer==='gates'||layer==='routes')
+    !c.estate&&(!c.spec.revisit||layer==='boundary'||layer==='setbacks'||layer==='gates'||layer==='routes')
   }
  }
  function issueVisibility(hidden:boolean){
@@ -171,7 +176,8 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
     focus=gate.gateInsideFoot
     locate.hidden=false
     map.show(c,step,'@gate-'+index)
-    text.textContent=gate.gateKey+' → '+gate.targetRoadId+' · '+gate.buildingIds.length+' 栋经此门 · '+
+    const use=gate.use==='vehicle'?'车行门':gate.use==='mixed'?'混合门':'步行门'
+    text.textContent=use+' · '+gate.gateKey+' → '+gate.targetRoadId+' · '+gate.buildingIds.length+' 栋经此门 · '+
      ({pass:'已连通',fail:'阻塞',unknown:'待复核'})[gate.status]
     text.title=text.textContent
     return
@@ -273,7 +279,12 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
    target.hidden=false
    const names=new Map(c.items.map(o=>[o.id,o.name]))
    target.innerHTML='<option>'+(land?'整个分区':'整条街道')+'</option>'+(r?.record.links.map(l=>'<option>'+esc(names.get(l.id)??l.key)+'</option>').join('')??'')
-   accept.textContent=land?'确认更新绿化':'确认更新街道'
+   if(c.spec.tree&&r){
+    const id=c.spec.tree.id
+    target.selectedIndex=r.record.links.findIndex(l=>l.id===id)+1
+    key.textContent='单棵换种 · 保留树形与位置'
+   }
+   accept.textContent=c.spec.tree?'确认单棵换种':land?'确认更新绿化':'确认更新街道'
    detail()
    return
   }

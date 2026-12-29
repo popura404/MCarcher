@@ -19,6 +19,7 @@ import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
 import {inspectRoad} from './road'
 import {inspectDistrict} from '../src/district-inspect'
 import {entryReview} from '../src/district-plan'
+import {assertEstateRoads,needsEstateRoadReview,roadReviewError} from '../src/estate/road-review'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
 import {TerrainReviews} from './terrain'
@@ -211,19 +212,23 @@ export async function createSession(opts:Options){
   if(!batch)throw Error('Plan expired. Validate again or supply operations directly.')
   const {report,ids,groups,planId,objects}=batch
   if(!report.valid)return {applied:false,...report}
-  if(!apply){
+  if(!apply||!a.planId&&needsEstateRoadReview(project,objects)){
    const candidate={...project,objects}
    const districtAudit=await entryReview(sampling({project:candidate,world,signal}),project.objects,signal)
    signal.throwIfAborted()
    if(a.revision!==revision())throw Error('Stale revision. Validate again.')
-   if(plans.size>=3)plans.delete(plans.keys().next().value!)
-   plans.set(planId,batch)
-   return {planId,ids,groups,...report,changed:report.changed.map((o,i)=>({...o,id:ids[i]})),districtAudit}
+   const blocked=roadReviewError(districtAudit.estateRoads)
+   if(blocked)return {...report,applied:false,valid:false,issues:[...report.issues,blocked],districtAudit}
+   if(!apply){
+    if(plans.size>=3)plans.delete(plans.keys().next().value!)
+    plans.set(planId,batch)
+    return {planId,ids,groups,...report,changed:report.changed.map((o,i)=>({...o,id:ids[i]})),districtAudit}
+   }
   }
   commit({...project,objects})
   return {applied:true,ids,groups,writes:report.generatedWrites,warnings:report.warnings,...(!a.planId?{changed:report.changed}:{})}
  }
- function manage(a:Args){
+ async function manage(a:Args,signal:AbortSignal){
   if(a.action==='undo'||a.action==='redo'){
    const [stack,dest]=a.action==='undo'?[undo,redo]:[redo,undo]
    const next=stack.pop()
@@ -237,6 +242,11 @@ export async function createSession(opts:Options){
     const o=objects.find(o=>o.id===id)
     if(!o||o.locked||o.hidden)throw Error('Object missing, hidden or locked')
     objects=removeGroup({...project,objects},o)
+   }
+   if(needsEstateRoadReview(project,objects)){
+    await assertEstateRoads(project,objects,signal)
+    signal.throwIfAborted()
+    if(a.revision!==revision())throw Error('Stale revision. Validate again.')
    }
    commit({...project,objects})
   }else if(a.action==='detach_group'){
@@ -371,7 +381,7 @@ export async function createSession(opts:Options){
     advance()
     return {path:file.relative,bytes:savedFile.bytes,format,dirty:false}
    }
-   case 'manage_design':return manage(a)
+   case 'manage_design':return manage(a,signal)
    case 'edit_style':{
     const {next,result}=changePreset(project,a)
     if(next!==project)commit(next)

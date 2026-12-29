@@ -6,6 +6,7 @@ import type {SamplingContext} from '../agent-sample'
 import {validateAssemblies,projectFormat} from '../assembly-data'
 import {cost} from '../design-limits'
 import {districtEntries} from '../district-audit'
+import {reviewEstateRoads} from '../estate/road-review'
 import {buildingGroundY,entranceReach} from '../../engine/entrance.ts'
 import {bounds,center,hit,limit,touches,type Project,type Bounds} from '../model'
 import {readGrid} from '../terrain/inspect'
@@ -46,8 +47,10 @@ function impacts(current:Project,grid:TerrainGrid,review:NetworkReview,routes:Ro
  }
  for(const id of changed){
   const a=old.find(r=>r.id===id),b=roads.find(r=>r.id===id)
-  const buildings=current.objects.filter(o=>o.kind==='building'&&[a,b].some(r=>r&&touches(expand(bounds(r),16),bounds(o)))).map(o=>o.id)
-  const entrances=[...new Set([...(entries.get(id)??[]),...routes.flatMap(r=>
+  const linked=current.estates?.flatMap(r=>r.spec.estate.gates.some(g=>g.targetRoadIds[0]===id)?r.groups.flat():[])??[]
+  const nearbyHomes=current.objects.filter(o=>o.kind==='building'&&[a,b].some(r=>r&&touches(expand(bounds(r),16),bounds(o)))).map(o=>o.id)
+  const buildings=[...new Set([...nearbyHomes,...linked])]
+  const entrances=[...new Set([...linked,...(entries.get(id)??[]),...routes.flatMap(r=>
    r.building&&(r.fromRoad===id||r.toRoad===id)?[r.building]:[])])]
   const lost=a?.network?.crossings.filter(q=>!b?.network?.crossings.some(c=>c.id===q.id)).map(q=>q.id)??[]
   review.changes.push({id,from:a?a.network?.grade??'未分级':'新建',to:b?b.network?.grade??'未分级':'移除',
@@ -257,6 +260,9 @@ export async function previewNetwork(source:SamplingContext,input:NetworkSpec,op
    check()
    const feedback:PlanIssue[]=[]
    c.access=await checkChangedAccess(ctx,next.objects,feedback,options)
+   const estates=await reviewEstateRoads(original,next.objects,options.signal)
+   for(const i of estates?.issues??[])issues.push({
+    code:i.code,level:i.level==='error'?'error':'warning',point:i.point,message:i.message,roadId:i.roadId,objectId:i.id})
    for(const b of c.access.buildings)for(const q of c.changes){
     if(q.buildings.includes(b.id)&&!q.entrances.includes(b.id))q.entrances.push(b.id)
    }

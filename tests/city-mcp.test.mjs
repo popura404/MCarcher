@@ -45,6 +45,11 @@ function compareReport(report,plan){
  assert.deepEqual(report.city.before,plan.city.before)
  assert.deepEqual(report.city.layers,plan.city.layers.map(({id,stage,stats:s})=>({
   id,stage,changed:s.changed,columns:s.columns,biomes:s.biomes,chunks:s.chunks,batches:s.batches.length})))
+ assert.equal(report.city.routeCount,plan.city.routes.length)
+ assert.equal(report.city.routesTruncated,false)
+ assert.equal(report.city.dependencyCount,plan.city.record.links.length)
+ assert.equal(report.city.dependenciesTruncated,false)
+ assert.equal(report.issuesTruncated,false)
  assert.deepEqual(report.city.routes,wire(plan.city.routes))
  assert.deepEqual(report.city.dependencies,wire(plan.city.record.links.map(({id,lot,stage,needs})=>({
   id,lot,stage,total:needs.length,needs:needs.slice(0,32)}))))

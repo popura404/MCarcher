@@ -109,6 +109,10 @@ test('无院门绑定的旧工程可原样重勘，首次增加绑定要求另�
  const next=commit(p,moved)
  assert.ok(requiresNewFile(p.format,next.format,fileFeatures(p),fileFeatures(next)))
  assert.ok(!requiresNewFile(fresh.format,next.format,fileFeatures(fresh),fileFeatures(next)))
+ const signs=commit(p,await changed(p,first,{wall:{plaques:true}}))
+ assert.ok(requiresNewFile(fresh.format,signs.format,fileFeatures(fresh),fileFeatures(signs)))
+ delete signs.estates[0].gateBindings
+ assert.throws(()=>parseProject(serialize(signs,initialView())))
 })
 
 test('重勘后的中文指令限定院门、楼号和栋数，保留不相关参数',async()=>{

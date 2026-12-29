@@ -21,7 +21,7 @@ function shape(state:string,resolve:MaterialResolver):Shape{
  if(/^(?:water|lava|bubble_column|iron_bars|[a-z_]+_(?:fence|wall|pane))$/.test(name))return 'obstacle'
  return 'unknown'
 }
-export type Obstruction={code:'ENTRY_BLOCKED'|'ENTRY_UNSUPPORTED'|'UNKNOWN_CHUNK'|'UNKNOWN_COLLISION'|'UNKNOWN_ROAD'|'SEARCH_LIMIT',at:Point,roadId?:string}
+export type Obstruction={code:'ENTRY_BLOCKED'|'ENTRY_UNSUPPORTED'|'OBJECT_OVERWRITE'|'UNKNOWN_CHUNK'|'UNKNOWN_COLLISION'|'UNKNOWN_ROAD'|'SEARCH_LIMIT',at:Point,roadId?:string}
 export const uncertain=({code}:Obstruction)=>code==='UNKNOWN_CHUNK'||code==='UNKNOWN_COLLISION'||code==='UNKNOWN_ROAD'||code==='SEARCH_LIMIT'
 type Standing={axis:number,stairs:number}
 type Node={at:Point,stand:Standing,distance:number,parent?:Node}
@@ -91,7 +91,7 @@ export function walkers(g:DistrictGrid){
    return {code:'ENTRY_BLOCKED',at:{...at,y:at.y-1}}
   return cell
  }
- async function search(starts:Point[],goals:Map<number,string>,budget:{visited:number},pause:()=>Promise<void>,window=g.box){
+ async function search(runs:Point[][],goals:Map<number,string>,budget:{visited:number},pause:()=>Promise<void>,window=g.box,porchId?:string){
   const seen=new Uint8Array(g.cells.length),queue:Node[]=[]
   let doubt:Obstruction|undefined,obstacle:Obstruction|undefined
   const reject=(issue:Obstruction)=>{
@@ -107,11 +107,22 @@ export function walkers(g:DistrictGrid){
    if(seen[index])return
    const cell=dir===undefined?stand(at):arrival(at,dir,parent!.at)
    if('code' in cell){reject(cell);return}
-   if(g.interior[index])return
+   if(g.interior[index]||porchId&&g.get(x,y-1,z).objectId===porchId)return
    seen[index]=1
    queue.push({at,stand:cell,distance:parent?parent.distance+1:0,parent})
   }
-  for(const start of starts)add(start)
+  // checkLane has already proved every edge of the run. Keep this chain
+  // in the evidence and expand only from the landing, never sideways off
+  // the upper platform onto an unrelated elevated sidewalk.
+  lane:for(const run of runs){
+   let parent:Node|undefined
+   for(const [distance,at] of run.slice(0,-1).entries()){
+    const cell=stand(at)
+    if('code' in cell){reject(cell);continue lane}
+    parent={at,stand:cell,distance,parent}
+   }
+   add(run.at(-1)!,parent)
+  }
   for(let i=0;i<queue.length;i++){
    if(budget.visited>=100000)throw new SearchLimit()
    if(!(budget.visited++%256))await pause()

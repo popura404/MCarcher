@@ -12,7 +12,7 @@ export const frontage={north:'北',east:'东',south:'南',west:'西'}
 export const uses={warehouse:'仓库',residential:'住宅',shop:'商铺'}
 // Display choices belong to this preview only, never to the district spec.
 export const defaultLayers={boundary:true,walls:true,walks:true,gates:true,steps:true,landings:false,
- routes:true,conflicts:true,canopies:true,shrubs:true,facilities:true}
+ setbacks:false,projections:false,widths:false,routes:true,conflicts:true,canopies:true,shrubs:true,facilities:true}
 export type DiagramLayers=typeof defaultLayers
 export const lotLabel=(index:number)=>'地块 '+String(index+1).padStart(2,'0')
 export const fillNames={frontage:'沿街楼',estate:'住宅小区',park:'口袋公园',parking:'停车场',activity:'活动场',vacant:'留白'}
@@ -75,8 +75,12 @@ export function entranceLayer(o:Extract<Item,{kind:'building'}>,layers:DiagramLa
   if(part.kind==='landing'){
    if(layers.landings)out+='<rect data-landing="" '+boxSize(part)+' fill="#5bceff" fill-opacity=".45" stroke="#a3eaff" '+
     'stroke-dasharray="3 2" stroke-width="1.5" vector-effect="non-scaling-stroke"><title>梯脚预留 · '+esc(part.key)+'</title></rect>'
-  }else if(layers.steps)out+='<rect data-step-part="'+part.kind+'" '+boxSize(part)+' fill="'+
+  }else{
+   if(layers.projections)out+='<rect data-projection="" '+boxSize(part)+' fill="#eca2fa" fill-opacity=".28" '+
+    'stroke="#ffbdf2" stroke-width="2" vector-effect="non-scaling-stroke"><title>建筑外挑 · '+esc(part.key)+'</title></rect>'
+   if(layers.steps)out+='<rect data-step-part="'+part.kind+'" '+boxSize(part)+' fill="'+
    (part.kind==='stair'?'#dea961':'#eedbc7')+'" stroke="#635742" stroke-width=".14"/>'
+  }
  }
  return out
 }
@@ -97,6 +101,11 @@ function estateLayer(c:DistrictCandidate,k:number,selected:string,layers:Diagram
   const label='第 '+(group+1)+' 组 · '+(i+1)+' 号楼'
   out+='<g data-lot="'+esc(o.id)+'"><title>'+label+'</title><rect '+boxSize(body)+' fill="'+colors[group]+
    '" stroke="'+(o.id===selected||gate?.buildingIds.includes(o.id)?'#fff':'#162e2c')+'" stroke-width="'+(o.id===selected||gate?.buildingIds.includes(o.id)?3:1)+'" vector-effect="non-scaling-stroke"/>'
+  if(layers.setbacks){
+   const gap=record.spec.estate.minGap??1,h=gap/2
+   const b={...body,minX:body.minX-h,maxX:body.maxX+h,minZ:body.minZ-h,maxZ:body.maxZ+h}
+   out+='<rect data-setback="" '+boxSize(b)+' fill="none" stroke="#c5edff" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"><title>楼间最小净距 '+gap+' 格 · 主体各退 '+h+' 格</title></rect>'
+  }
   out+=entranceLayer(o,layers)
   if(o.width*k>=20)out+='<text x="'+(p.x+.5)+'" y="'+(p.z+.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#122b29" font-size="'+12/k+'">'+(i+1)+'</text>'
   out+='</g>'
@@ -104,9 +113,12 @@ function estateLayer(c:DistrictCandidate,k:number,selected:string,layers:Diagram
  if(layers.routes)out+='<g pointer-events="none">'+c.access.buildings.filter(r=>!selected||r.id===selected||gate?.buildingIds.includes(r.id))
   .map(r=>route(c,r.id,k)).join('')+'</g>'
  if(!layers.gates)return out
+ const plaques=record.spec.estate.wall.plaques,inks=['#ed6054','#508de3','#ffdf49','#64bf65']
+ const badge=(p:Point,i:number)=>plaques?'<circle data-plaque="" '+point(p)+' r="'+Math.max(.55,4/k)+'" fill="'+inks[i]+
+  '" stroke="#182837" vector-effect="non-scaling-stroke"/>':''
  return out+gates.map((g,i)=>'<g data-gate="@gate-'+i+'" cursor="pointer"><title>'+esc(g.gateKey)+' · '+g.buildingIds.length+' 栋</title>'+
   '<circle '+point(g.gateInsideFoot)+' r="'+Math.max(1.2,8/k)+'" stroke="'+(g===gate?'white':'#182837')+'" stroke-width="2" vector-effect="non-scaling-stroke" fill="'+
-  (g.status==='pass'?'#ffe18b':g.status==='fail'?'#ff856b':'#c1b5eb')+'"/></g>').join('')
+  (g.status==='pass'?'#ffe18b':g.status==='fail'?'#ff856b':'#c1b5eb')+'"/>'+badge(g.gateInsideFoot,i)+'</g>').join('')
 }
 function fillLayer(c:DistrictCandidate,stage:Stage,k:number,selected:string){
  const objects=new Map(c.items.map(o=>[o.id,o]))

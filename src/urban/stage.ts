@@ -12,6 +12,7 @@ import {reviewedItems} from '../city/batches'
 import {estateId,findEstate} from '../estate/spec'
 import {validateEstates} from '../estate/records'
 import {validateStreets} from '../streets/spec'
+import {changeTree} from '../streets/tree'
 import {fillStreets} from '../infill/types'
 import {sourceStamp} from './snapshot'
 import type {DistrictCandidate,DistrictSpec,PlanBatch,PlanIssue,PlanOptions} from './types'
@@ -179,6 +180,18 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
    if(!old||objectDigest(old)!==objectDigest(o))throw Error('保留的街道对象发生变化，请重新规划')
    return old
   })
+  const {tree,street,landscape}=candidate.spec
+  if(tree){
+   // A species change owns one palette, not the record, its ordering or
+   // any other slot. Recheck against the saved tree before publishing.
+   const prior=street?project.streets?.find(r=>r.spec.roadId===street.roadId):
+    project.landscapes?.find(r=>r.spec.key===landscape?.key)
+   const link=prior?.links.find(l=>l.id===tree.id),old=byId.get(tree.id),[next]=checked.items
+   if(!old||!link||checked.items.length!==1||next.id!==tree.id||(candidate.street??candidate.landscape!).removed.length||
+    objectDigest(next)!==objectDigest({...changeTree(old,link,tree.palette),id:tree.id}))
+    throw Error('单棵换种必须只修改所选乔木，请重新试算')
+   return {...project,objects:project.objects.map(o=>o===old?next:o)}
+  }
   if(candidate.landscape){
    const {record}=candidate.landscape
    const landscapes=[...project.landscapes?.filter(r=>r.spec.key!==record.spec.key)??[],record]

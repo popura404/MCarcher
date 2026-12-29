@@ -8,6 +8,7 @@ import {dialog,check,get,materials,modal,icon,fail} from './ui'
 import type {Viewport} from './viewport'
 import {previewProposal} from './proposal-preview'
 import {districtPanel} from './district-ui'
+import {assertEstateRoads,needsEstateRoadReview} from './estate/road-review'
 import {$,escapeHtml as esc} from './api'
 
 type Model=ReturnType<typeof proposal>
@@ -78,7 +79,16 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
   const options=$('aiReview').querySelectorAll<HTMLInputElement>('input')
   view.disabled=true
   for(const el of options)el.disabled=true
-  try{await accept(chosen(input),input)}
+  try{
+   const candidate=chosen(input)
+   if(needsEstateRoadReview(p,candidate.objects)){
+    const panel=$('aiReview')
+    await assertEstateRoads(p,candidate.objects)
+    if(!panel.isConnected||!modal.open)return
+    if(chosen()!==candidate)throw Error('提案已变化，请重新复核')
+   }
+   await accept(candidate,input)
+  }
   finally{view.disabled=false;for(const el of options)el.disabled=false}
  },'<button type="button" class="bordered" id="viewProposal">'+icon('Box')+'在地图预览</button>')
  const view=$<HTMLButtonElement>('viewProposal')

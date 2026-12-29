@@ -19,13 +19,19 @@ export interface WalkWidthAudit {
  stats:Stats
 }
 
-// A park connects to the block between intersections. Only an existing
+// A local planting connects to the block between intersections. Only an existing
 // perpendicular public street spanning BOTH sidewalks is a boundary. A
 // driveway, wall, pier, partial overlap or sloping approach never is.
-function parkFrontage(project:Project,road:Road,site:Bounds):WalkWidthAudit['frontage']{
- if(road.points.length!==2)return
- const [a,b]=road.points
- if(a.x!==b.x&&a.z!==b.z)return
+function straight(points:Point[]){
+ const a=points[0],b=points.at(-1)
+ if(!a||!b||a.x!==b.x&&a.z!==b.z)return false
+ const axis=a.x===b.x?'z':'x',cross=axis==='x'?'z':'x'
+ const sign=Math.sign(b[axis]-a[axis])
+ return points.every((p,i)=>p.y===a.y&&p[cross]===a[cross]&&(!i||(p[axis]-points[i-1][axis])*sign>0))
+}
+function blockFrontage(project:Project,road:Road,site:Bounds):WalkWidthAudit['frontage']{
+ if(!straight(road.points))return
+ const a=road.points[0],b=road.points.at(-1)!
  const horizontal=a.z===b.z,axis=horizontal?'x':'z',across=horizontal?'z':'x'
  const low=horizontal?'minX':'minZ',high=horizontal?'maxX':'maxZ'
  const left=horizontal?'minZ':'minX',right=horizontal?'maxZ':'maxX'
@@ -34,8 +40,8 @@ function parkFrontage(project:Project,road:Road,site:Bounds):WalkWidthAudit['fro
  if(site[low]<min||site[high]>max)return
  let changed=false
  for(const other of project.objects){
-  if(other.kind!=='road'||other.id===road.id||other.hidden||other.network||!other.sidewalk||other.points.length!==2)continue
-  const [c,d]=other.points
+  if(other.kind!=='road'||other.id===road.id||other.hidden||other.network||!other.sidewalk||!straight(other.points))continue
+  const c=other.points[0],d=other.points.at(-1)!
   if(c.y!==a.y||d.y!==a.y||c[axis]!==d[axis]||Math.min(c[across],d[across])>box[left]||
     Math.max(c[across],d[across])<box[right])continue
   const cut=bounds(other)
@@ -154,7 +160,7 @@ function continuous(width:number,depth:number,limit:number,cells:Uint8Array,side
 /** Synchronous, read-only ordinary-road audit on an unlinked flat project.
  * The isolated road supplies intended sides only. All occupancy and access
  * decisions use the merged scene, including manual layers and road grades. */
-export function auditWalkWidth(project:Project,input:Road,required:number,signal?:AbortSignal,park?:Bounds):WalkWidthAudit{
+export function auditWalkWidth(project:Project,input:Road,required:number,signal?:AbortSignal,site?:Bounds):WalkWidthAudit{
  signal?.throwIfAborted()
  if(!Number.isInteger(required)||required<1||required>64)throw Error('人行道净宽须为 1–64 格整数')
  const stats:Stats={samples:0,writes:0,visited:0}
@@ -174,7 +180,7 @@ export function auditWalkWidth(project:Project,input:Road,required:number,signal
  if(!road.sidewalk)return {complete:true,passed:false,required,minimum:0,stats,
   sides:names.map(side=>({side,minimum:0,passed:false,reason:'道路未设人行道'}))}
  const box={...bounds(road),minY:y,maxY:y+2}
- const frontage=park&&parkFrontage(project,road,park)
+ const frontage=site&&blockFrontage(project,road,site)
  if(frontage){
   if(frontage.axis==='x'){box.minX=frontage.min;box.maxX=frontage.max}
   else{box.minZ=frontage.min;box.maxZ=frontage.max}

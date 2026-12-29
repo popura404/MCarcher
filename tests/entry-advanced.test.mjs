@@ -16,6 +16,8 @@ const api=bundle(`
  export {previewNature,acceptNature} from './src/terrain/plan'
  export {natureBlock} from './src/terrain/store'
  export {auditDistrict,entryGroups} from './src/district-audit'
+ export {checkRoutes} from './src/transport/graph'
+ export {createGrid} from './src/terrain/grid'
  export {auditEstate} from './src/estate/audit'
  export {feature} from './src/estate/perimeter'
  export {planDistrict} from './src/urban/plan'
@@ -51,10 +53,44 @@ test('B09 院内 L7 仅可中转，实走绕过封堵，异高桥、同材质覆
  const lost=await audit(path,cover(0,40))
  assert.equal(lost.access.failed,1)
  assert.equal(lost.issues[0].code,'GATE_NO_FRONTAGE')
+ assert.equal(lost.issues[0].cause,'OBJECT_OVERWRITE')
+ assert.equal(lost.issues[0].roadId,home.roadId)
+ assert.equal(lost.issues[0].blockerId,'cover')
+ assert.deepEqual(lost.issues[0].point,point(0,64,40))
  const regraded=api.gradedRoad(home.roadId,[-12,12].map(x=>point(x,64,40)),'L7',{lamps:false,section:[{kind:'path',width:1}]})
  const wrong=await api.auditEstate({...p,objects:p.objects.map(o=>o.id===regraded.id?regraded:o)},r)
  assert.equal(wrong.access.failed,1)
  assert.equal(wrong.issues[0].code,'GATE_NO_FRONTAGE')
+})
+
+test('B07/B09/B11 整院重开后区分已知断路、台基损坏和未知碰撞，保留真实阻挡点',async()=>{
+ const {ctx,spec,project}=estateSite(1)
+ const p=api.districtProject(project,await api.planDistrict(ctx,spec))
+ const b=p.objects.find(o=>o.kind==='building'),{door,run}=api.entryGroups(b)[0].lanes[0]
+ async function audit(x,y,z,to,state){
+  const change=api.feature('damage','断点',y,[[x,0,z,to,0,z,state]])
+  const saved=reopen({...p,objects:[...p.objects,change]})
+  return api.auditEstate(saved,saved.estates[0])
+ }
+ for(const [d,y,state,cause] of [[0,64,'minecraft:air','ENTRY_UNSUPPORTED'],
+  [3,66,'minecraft:stone','ENTRY_BLOCKED'],[4,67,'minecraft:bricks','ENTRY_BLOCKED'],
+  [5,65,'mod:unknown','UNKNOWN_COLLISION']]){
+  const {x,z}=d?run[d-1]:door
+  const report=await audit(x,y,z,x,state),[i]=report.issues
+  const unknown=cause==='UNKNOWN_COLLISION'
+  assert.equal(report.complete,!unknown)
+  assert.equal(report.access.buildings[0].status,unknown?'unknown':'fail')
+  assert.equal(i.code,unknown?'ESTATE_AUDIT_INCOMPLETE':'ENTRY_RUN_BLOCKED')
+  assert.deepEqual([i.id,i.entryKey,i.entryDistance,i.blockerId,i.cause,i.point],[b.id,'main',d,'damage',cause,point(x,y,z)])
+ }
+ for(const [state,unknown] of [['minecraft:smooth_stone',false],['mod:unknown',true]]){
+  const report=await audit(-1,64,20,1,state),[i]=report.issues
+  assert.equal(report.complete,!unknown)
+  assert.equal(report.access.buildings[0].status,unknown?'unknown':'fail')
+  assert.equal(i.code,unknown?'ESTATE_AUDIT_INCOMPLETE':'NO_ESTATE_EXIT')
+  assert.equal(i.cause,unknown?'UNKNOWN_COLLISION':'OBJECT_OVERWRITE')
+  assert.deepEqual([i.id,i.blockerId,i.point],[report.gateKey,'damage',point(0,64,20)])
+ }
 })
 
 test('A03 单纯抬楼 1–4 格缺门外支撑，按门和坐标定位，补生产直梯方可走到街道',async()=>{
@@ -69,6 +105,68 @@ test('A03 单纯抬楼 1–4 格缺门外支撑，按门和坐标定位，补生
   assert.equal(fixed.summary.pass,1,JSON.stringify(fixed.issues))
   assert.equal(fixed.buildings[0].distance,6)
   assert.deepEqual(fixed.buildings[0].target,point(0,65,13))
+ }
+})
+
+test('A03 门槛和室内通道下方逐层验证实心支撑，路径必须从直梯落地再到路缘',async()=>{
+ const b=api.makeBuilding('home',-8,66,-10,{style:'residential',entranceDesign:{plinthHeight:2,porch:{depth:3}}})
+ const elevated=api.makeRoad('bridge',[10,12].map(z=>point(6,66,z)),{width:3,sidewalk:2,lamps:false})
+ const street=api.makeRoad('street',[-30,30].map(x=>point(x,64,23)),{width:7,sidewalk:3,lamps:false})
+ const audit=(...items)=>api.auditDistrict(context(reopen({...api.fresh(),objects:[b,elevated,...items]})),{ids:[b.id],includePath:true})
+ const high=await audit()
+ assert.equal(high.summary.unknown,1)
+ assert.equal(high.complete,false)
+ assert.equal(high.issues[0].code,'SEARCH_LIMIT')
+ const [pass]=(await audit(street)).buildings
+ assert.deepEqual([pass.status,pass.roadId,pass.distance],['pass',street.id,10])
+ assert.deepEqual(pass.path,[point(0,67,7),point(0,67,10),point(0,65,12),point(0,65,17)])
+ for(const [z,y,state] of [[6,64,'minecraft:air'],[6,66,'minecraft:stone_brick_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]'],
+  [5,65,'minecraft:water'],[6,65,'mod:unknown']]){
+  const block=api.feature('cut','遮挡',y,[[0,0,z,0,0,z,state]])
+  const report=await audit(street,block),[i]=report.issues
+  const unknown=state==='mod:unknown'
+  assert.equal(report.buildings[0].status,unknown?'unknown':'fail')
+  assert.equal(i.code,unknown?'UNKNOWN_COLLISION':'ENTRY_UNSUPPORTED')
+  assert.deepEqual([i.buildingId,i.entryKey,i.blockerId,i.at],[b.id,'main','cut',point(0,y,z)])
+ }
+})
+
+function route(p,b,from,to){
+ const area={minX:-64,minY:0,minZ:-64,maxX:64,maxY:128,maxZ:64}
+ return api.checkRoutes(p,api.createGrid(p,area),[{id:'test',mode:'walk',building:b.id,from,to}])[0]
+}
+const footpath=(a,b)=>api.gradedRoad('walk',[a,b],'L7',{lamps:false,section:[{kind:'path',width:1}]})
+
+test('A05 四向商住楼重开后住宅走廊、直梯和 L7 接入逐格相连，第三格被堵须定位',()=>{
+ for(const rotation of [0,90,180,270]){
+  const p=apply(api.fresh(),{...shop,rotation,entranceDesign:{plinthHeight:2}}),[b]=p.objects
+  const {door,inside,run,aisle}=api.entryGroups(b).at(-1).lanes[0]
+  const at=d=>point(door.x+d*(door.x-inside.x),64,door.z+d*(door.z-inside.z))
+  const road=footpath(at(7),at(20))
+  const floor=q=>({...q,y:q.y-1})
+  const query=(...extra)=>route(reopen({...p,objects:[...p.objects,road,...extra]}),b,floor(door),at(18))
+  const pass=query()
+  assert.ok(pass.reachable,JSON.stringify(pass.issues))
+  assert.deepEqual(pass.path,[...[door,...run].map(floor),...Array.from({length:13},(_,i)=>at(i+6))])
+  const {x,y,z}=aisle[2]
+  const fail=query(api.feature('block','堵住住宅走廊',y,[[x,0,z,x,0,z,'minecraft:bricks']]))
+  assert.equal(fail.reachable,false)
+  assert.equal(fail.issues[0].code,'ENTRY_BLOCKED')
+  assert.deepEqual(fail.issues[0].point,aisle[2])
+ }
+})
+
+test('A05 两格净宽不能由分开的门道或合流到单格的直梯满足，近场和路网一致',async()=>{
+ const b=api.makeBuilding('home',-8,66,-10,{style:'warehouse',entranceDesign:{plinthHeight:2,entries:[{key:'main',minWidth:2}]}})
+ const road=footpath(point(1,64,17),point(1,64,33))
+ for(const [blocked,width] of [[[1,3],1],[[2,3,4],1],[[0,3,4],2]]){
+  const block=api.feature('block','门道遮挡',67,blocked.map(x=>[x,0,10,x,0,10,'minecraft:bricks']))
+  const p=reopen({...api.fresh(),objects:[b,road,block]})
+  const [row]=(await api.auditDistrict(context(p),{ids:[b.id]})).buildings
+  assert.equal(row.openWidth,width)
+  assert.equal(row.status,width===2?'pass':'fail')
+  const check=route(p,b,point(0,66,10),point(1,64,30))
+  assert.equal(check.reachable,width===2,JSON.stringify(check.issues))
  }
 })
 

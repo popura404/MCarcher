@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
-import {infillSite} from './fixtures/infill.mjs'
+import {infillSite,stableDistrict} from './fixtures/infill.mjs'
+import {crossing} from './fixtures/neighborhood.mjs'
 import {planningContext} from './fixtures/planning.mjs'
 import {box,horizontal} from './fixtures/nature.mjs'
 
@@ -30,6 +31,42 @@ function occupied(items){
  design(items,(x,y,z)=>cells.add(at(x,z)))
  return cells
 }
+
+test('E01 · 十字路口同种子复算，任一院原址换年代并换回，邻院、各路树木和商铺不动',async()=>{
+ const {project,spec}=crossing()
+ const first=await run(project,spec),again=await run(project,structuredClone(spec))
+ ready(first);ready(again)
+ const stable=c=>save(stableDistrict(structuredClone(districtProject(project,c)),c.items))
+ assert.equal(stable(again),stable(first))
+ const p=reopen(project,first),before=save(p)
+ assert.deepEqual(new Set(p.estates.map(r=>r.spec.estate.gates[0].targetRoadIds[0])),new Set(['avenue','rose']))
+ for(const [i,r] of p.estates.entries()){
+  const query={area:r.spec.area,revisit:r.groups[0][0]},target=r.spec.estate.gates[0].targetRoadIds[0]
+  async function change(source,era){
+   const previous=await run(source,query)
+   ready(previous)
+   const trial=await replanDistrict(planningContext({project:source}),previous,{estate:{era}})
+   ready(trial)
+   assert.equal(trial.access.passed,r.spec.counts.residential)
+   assert.ok(trial.access.buildings.every(b=>b.roadId===target&&b.gateKey===r.spec.estate.gates[0].key))
+   return reopen(source,trial)
+  }
+  const q=await change(p,'factory'),owned=new Set(Object.values(r.ids))
+  assert.deepEqual(q.estates[i].ids,r.ids)
+  assert.deepEqual(q.estates[1-i],p.estates[1-i])
+  assert.deepEqual(q.streets,p.streets)
+  assert.deepEqual(q.landscapes,p.landscapes)
+  assert.deepEqual(q.objects.filter(o=>!owned.has(o.id)),p.objects.filter(o=>!owned.has(o.id)))
+  assert.ok(q.objects.filter(o=>owned.has(o.id)&&o.kind==='building').every(o=>o.facade==='masonry'&&o.floors===5))
+  for(const other of q.estates){
+   const audit=await auditEstate(q,other),[gate]=other.spec.estate.gates
+   assert.equal(audit.access.passed,other.spec.counts.residential)
+   assert.ok(audit.access.buildings.every(b=>b.gateKey===gate.key&&b.roadId===gate.targetRoadIds[0]))
+  }
+  assert.equal(save(await change(q,'nineties')),before)
+ }
+ assert.equal(save(p),before)
+})
 
 test('自动填充 · 两院四座商住楼、园路与场地合成同一候选，逐格核对选区、保护与估算',async()=>{
  const {project,area,spec,ctx}=infillSite(),before=save(project)

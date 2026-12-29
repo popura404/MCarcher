@@ -132,6 +132,8 @@ export function fileFeatures(p?:Project){
  return {
   advancedGreen:!![...p?.streets??[],...p?.landscapes??[]].some(({spec})=>
    ['crownRadius','heightRange','avoidWindows','allowCanopyOverWalk','coveragePercent','streetscape','railing'].some(k=>Object.hasOwn(spec,k))),
+  gateUse:!!p?.estates?.some(r=>r.spec.estate.gates.some(g=>g.use)),
+  gatePlaques:!!p?.estates?.some(r=>r.spec.estate.wall.plaques),
   advancedEstate:!!p?.estates?.some(({gateBindings,spec:{estate:e}})=>gateBindings||e.plinths||e.wall.style==='openHedge'||
    e.gates.some(g=>g.side!==e.gates[0].side||g.targetRoadIds[0]!==e.gates[0].targetRoadIds[0])),
   customDoors:!!p?.objects.some(o=>o.kind==='building'&&o.entranceDesign?.entries?.some(e=>Object.hasOwn(e,'porch')||Object.hasOwn(e,'required'))),
@@ -149,7 +151,8 @@ export function requiresNewFile(before:Project['format']|undefined,after:Project
  return !!before&&(after>before&&after>='mc-map-studio-3'||!prior.shop&&next.shop||!prior.frontage&&next.frontage||
   !prior.entrance&&next.entrance||!prior.estate&&next.estate||!prior.sidewalkProfile&&next.sidewalkProfile||
   !prior.street&&next.street||!prior.landscape&&next.landscape||!prior.estateStyle&&next.estateStyle||
-  !prior.advancedGreen&&next.advancedGreen||!prior.advancedEstate&&next.advancedEstate||!prior.customDoors&&next.customDoors)
+  !prior.gateUse&&next.gateUse||
+  !prior.gatePlaques&&next.gatePlaques||!prior.advancedGreen&&next.advancedGreen||!prior.advancedEstate&&next.advancedEstate||!prior.customDoors&&next.customDoors)
 }
 // Check both directions *after* unpacking and validating the assets. Never
 // repair a stale snapshot on load: it could have been deliberately edited.

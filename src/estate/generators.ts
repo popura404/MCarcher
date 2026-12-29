@@ -1,13 +1,17 @@
-import {packList,resolveGenerator,type Pack} from '../../world/packs.cjs'
+import {generatorFormat,packList,resolveGenerator,type Pack} from '../../world/packs.cjs'
 
 // Only the selected, host-validated manifest is needed for planning. Never
 // transfer design documents, files, install paths or material adapters.
 export function generatorSnapshot(ref?:string):Pack[]{
  if(!ref)return []
- const g=resolveGenerator(ref)
- return (packList()??[]).filter(p=>p.enabled&&p.manifest.id===g.packId).map(p=>({
-  manifest:{...p.manifest,documents:[]},origin:p.origin,enabled:true,digest:p.digest,files:{}
- }))
+ const packs=packList()??[],g=resolveGenerator(ref,packs)
+ const selected=packs.find(p=>p.enabled&&!p.conflict&&p.manifest.format===generatorFormat&&
+  p.manifest.id===g.packId&&p.manifest.version===g.packVersion&&p.digest===g.digest)
+ if(!selected)throw Error('建筑包来源已变化，请重新试算')
+ // Never expose the registry's mutable nested defaults under a fixed
+ // digest, even before postMessage makes its own transfer copy.
+ return [{manifest:structuredClone({...selected.manifest,documents:[]}),
+  origin:selected.origin,enabled:true,digest:g.digest,files:{}}]
 }
 
 function object(v:unknown){

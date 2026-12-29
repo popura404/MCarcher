@@ -76,6 +76,7 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
     g.skipped.map(s=>'<p>X '+s.x+'　Z '+s.z+' · '+esc(s.reason)+'</p>').join('')+'</details><p>':''):
    m&&c.estate?(e?.era?eraNames[e.era]:'住宅小区')+source+' · 组团 '+c.estate.record.groups.map(g=>g.length).join(' + ')+' 栋 · 主体覆盖 '+m.coverage.toFixed(2)+
    '% · 绿地 '+m.greenPercent.toFixed(2)+'% · 最小楼距 '+(m.minGap??'—')+' 格 · 步道宽 '+(e?.walk?.mainWidth??3)+' / '+(e?.walk?.branchWidth??3)+' 格'+
+   ' · 主门偏移 '+e!.gates[0].offset+' 格（'+({south:'南',north:'北',west:'西',east:'东'})[e!.gates[0].side]+'侧）'+
    (c.estate.removed?.length?' · 确认将撤出 '+c.estate.removed.map(locate).join(' '):'')+
    ' · 含入口 '+m.builtCoverage.toFixed(2)+'% · 估算容积率 '+m.floorRatio.toFixed(2)+' · 最远 '+Math.max(0,...access.buildings.map(b=>b.distance??0))+
    ' 步 · 采样 '+num(c.estate.evidence.stats.samples)+' 格':c.spec.shaded?'商住楼 '+c.placed.residential+'/'+c.spec.counts.residential+' 栋　底商 '+c.placed.residential*4+

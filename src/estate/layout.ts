@@ -4,7 +4,7 @@ import {appearance} from './eras'
 import {estatePlinth} from './spec'
 import {estateAxes,estateWalls,feature,publicWalks} from './perimeter'
 import {sidePaths} from './side-gates'
-import type {EstateDistrict,EstateLayout} from './types'
+import type {EstateDistrict,EstateLayout,EstateRecord} from './types'
 
 function groups(ids:string[]){
  const count=Math.ceil(ids.length/8),size=Math.floor(ids.length/count)
@@ -19,7 +19,7 @@ function groups(ids:string[]){
 
 /** Work on the normalized spec only. The resulting IDs are local keys,
  * for the host to map during its normal staged review. */
-export function estateLayout(spec:EstateDistrict,groundY:number,road:Road,roads:Road[]=[road]):EstateLayout{
+export function estateLayout(spec:EstateDistrict,groundY:number,road:Road,roads:Road[]=[road],prior?:EstateRecord):EstateLayout{
  const {estate,counts:{residential:n}}=spec
  if(estate.facades?.some(f=>f.home>n))throw Error('指定立面的楼号超过实际住宅栋数')
  if(estate.plinths?.some(p=>p.home>n))throw Error('指定台基的楼号超过实际住宅栋数')
@@ -37,7 +37,7 @@ export function estateLayout(spec:EstateDistrict,groundY:number,road:Road,roads:
  const door=buildingEntrances(prototype)[0]
  const doorU=rotation%180===0?door.x:door.z
  const grids=estateGrids(spec,approach)
- const walks=publicWalks(spec,groundY,road,roads),targets=walks.map(w=>w.target)
+ const walks=publicWalks(spec,groundY,road,roads,prior),targets=walks.map(w=>w.target)
  const stops=walks.filter((_,i)=>estate.gates[i].side===estate.gates[0].side).map(w=>w.stop)
  const bodies=n*width*depth
  const built=bodies+prototypes.flatMap(porchParts).reduce((sum,p)=>p.kind==='landing'?sum:

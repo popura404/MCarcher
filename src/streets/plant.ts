@@ -12,6 +12,7 @@ import {canopyBudget,shapedTree} from './canopy'
 import {facility,roofed} from './facilities'
 import {facing,streetSlots,type Slot} from './slots'
 import {slotKey} from './spec'
+import {treeName} from './tree'
 import type {LandscapeSpec,PlantResult,StreetSpec} from './types'
 
 export {slotKey}
@@ -134,7 +135,6 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
 }
 
 const species:TreeForm[]=['camphor','banyan','flame']
-const names={camphor:'香樟',banyan:'榕树',flame:'凤凰木'}
 function feature(p:Pick<Slot,'key'|'role'|'rotation'|'seed'>,s:Pick<StreetSpec,'palette'|'crownRadius'|'heightRange'>,level:number,
  x:number,y:number,z:number,aboveOnly=false,depth=1){
  const a=new Layer().at(0,0,p.rotation)
@@ -162,7 +162,7 @@ function feature(p:Pick<Slot,'key'|'role'|'rotation'|'seed'>,s:Pick<StreetSpec,'
   a.dot(0,1,0,'azalea_leaves[persistent=true]')
  }else{
   const form=s.palette==='mixed'?species[p.seed%3]:s.palette
-  name=(level?'小型':'')+names[form]
+  name=(level?'小型':'')+treeName[form]
   if(s.crownRadius!==undefined||s.heightRange)shapedTree(a,s,form,p.seed,!!level)
   else if(!level)streetTree(a,form,p.seed)
   else{
@@ -193,10 +193,14 @@ function template(p:Slot,s:StreetSpec,level:number,depth:number){
  return {o,b:bounds(o),cells}
 }
 
-export function plantStreet(project:Project,road:Road,s:StreetSpec,area:Bounds,keep:Map<string,Item>,signal?:AbortSignal):PlantResult{
+export function plantStreet(project:Project,road:Road,s:StreetSpec,area:Bounds,keep:Map<string,Item>,signal?:AbortSignal,
+ replay?:ReadonlySet<string>):PlantResult{
  signal?.throwIfAborted()
  const {at,index,mask,protectedY,yards}=siteMask(project,road,s,area,signal)
- const slots=streetSlots(road,s,area,yards,(x,z)=>!!(at(x,z)&PATH),
+ // A saved slot may have shifted two cells along the curb and six
+ // away from it. Replay those keys even if only the final shape fits.
+ const sample=replay?.size?{...area,minX:area.minX-8,maxX:area.maxX+8,minZ:area.minZ-8,maxZ:area.maxZ+8}:area
+ const slots=streetSlots(road,s,sample,yards,(x,z)=>!!(at(x,z)&PATH),
   (x,z)=>!(at(x,z)&(BUILDING|ENTRY|WALL|PATH)),signal)
  const preserved=new Set([...keep.keys()].map(slotKey))
  const out:PlantResult={items:[],target:0,trees:0,shrubs:0,furniture:0,skipped:[]}
@@ -204,7 +208,7 @@ export function plantStreet(project:Project,road:Road,s:StreetSpec,area:Bounds,k
  const cap=Math.min(256,512-keep.size),y=project.ground
  for(const p of slots){
   signal?.throwIfAborted()
-  if(preserved.has(p.key))continue
+  if(preserved.has(p.key)||!hit(area,p.x,p.z)&&!replay?.has(p.key))continue
   const tree=p.role==='tree',[dx,dz]=facing[p.rotation/90],roof=roofed(p.role)
   const depth=roof?Math.min(p.role==='arcade'?3:1,road.sidewalk):1
   if(tree)out.target++
@@ -230,8 +234,9 @@ export function plantStreet(project:Project,road:Road,s:StreetSpec,area:Bounds,k
     }
    }
    if(p.role==='seat')for(let k=-2;k<=2;k++){
-    const q=at(x+dx+k*dz,z+dz-k*dx)
-    if(!(q&(p.yard?PATH:WALK))||q&(ENTRY|LAMP|WALL|BUILDING|BLOCK))return '长椅前缺少落脚空间'
+    const i=index(x+dx+k*dz,z+dz-k*dx),q=mask[i]
+    if(!(q&(p.yard?PATH:WALK))||q&(ENTRY|LAMP|WALL|BUILDING|BLOCK|CROSS)||protectedY[i]&7)
+     return '长椅前缺少落脚空间'
    }
    const gap=s.spacing-2
    if(tree)for(let i=1-gap;i<gap;i++)for(let j=1-gap;j<gap;j++)

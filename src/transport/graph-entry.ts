@@ -3,7 +3,7 @@ import {buildingGeometry} from '../../engine/building-geometry.ts'
 import {gradedCells} from '../../engine/roads.ts'
 import {projectOn} from '../../engine/graded-geometry.ts'
 import {districtEntries} from '../district-audit'
-import {checkLane,entryGroups} from '../district-entry'
+import {checkLane,entryGroups,measureLanes} from '../district-entry'
 import {buildingGroundY} from '../../engine/entrance.ts'
 import {DistrictGrid} from '../district-sample'
 import {normals,walkers} from '../district-walk'
@@ -71,7 +71,7 @@ export function waypoint(site:RouteSite,p:Point,mode:RouteMode,id?:string):Acces
 // descent before handing off to the ordinary same-level curb search.
 function channels(site:RouteSite,b:Building){
  const main=entryGroups(b).find(e=>e.key==='main')!
- const entries=main.lanes,points=entries.flatMap(e=>[e.door,e.inside,...e.run])
+ const entries=main.lanes,points=entries.flatMap(e=>[e.door,...e.aisle,...e.run])
  const xs=points.map(p=>p.x),zs=points.map(p=>p.z)
  const box={minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs),
   minY:b.entranceDesign?buildingGroundY(b)-1:b.y,maxY:b.y+2}
@@ -82,20 +82,10 @@ function channels(site:RouteSite,b:Building){
    protected:site.protectedAt(x,y,z),blockEntity:!!site.grid.entity(x,y,z)}
  }
  const walk=walkers(g)
- const open:typeof entries=[]
- let issue:Issue|undefined
- let width=0
- for(const [i,lane] of entries.entries()){
-  const result=checkLane(g,walk,b,lane)
-  if(result){
-   issue??=fault(result.code,'主入口方向、支撑或净空不满足通行条件',result.at)
-   width=0
-   continue
-  }
-  width++
-  if(width===main.minWidth)open.push(...entries.slice(i+1-width,i+1))
-  else if(width>main.minWidth)open.push(lane)
- }
+ const checks=entries.map(lane=>checkLane(g,walk,b,lane))
+ const {open}=measureLanes(main,checks)
+ const result=checks.find(r=>r!==undefined)
+ const issue=result&&fault(result.code,'主入口方向、支撑、净空或连续宽度不满足通行条件',result.at)
  return {open,issue}
 }
 

@@ -10,12 +10,60 @@ import {bundle} from './bundle.mjs'
 import {districtClient,districtEditor} from './fixtures/city-mcp.mjs'
 import {estateSite} from './fixtures/estate.mjs'
 
-const {createSession,serialize,initialView,parseProject,planDistrict,districtProject}=bundle(`
+const {createSession,serialize,initialView,parseProject,planDistrict,districtProject,makeBuilding,fresh}=bundle(`
  export {createSession} from './mcp/session'
- export {serialize,initialView,parseProject} from './src/model'
+ export {serialize,initialView,parseProject,fresh} from './src/model'
+ export {makeBuilding} from './engine/index.ts'
  export {planDistrict} from './src/urban/plan'
  export {districtProject} from './src/urban/stage'
 `)
+
+test('T04 · 旧工程仅给单栋住宅开启台基与入口，独立 MCP 拒绝覆盖，另存重开后可继续保存',async t=>{
+ const temp=await temporary(),file='home.mcs',path=join(temp.dir,file)
+ let session,cli
+ t.after(async()=>{
+  cli?.close()
+  try{await session?.close()}finally{await temp.cleanup()}
+ })
+ const home=makeBuilding('home',-8,64,-10,{style:'residential',width:17,depth:17,floors:6})
+ const legacy=serialize({...fresh(),objects:[home]},initialView())
+ assert.ok(!legacy.includes('entranceDesign'))
+ await writeFile(path,legacy,{flag:'wx'})
+ session=await createSession({root:temp.dir,project:file})
+ cli=await districtClient(tools,session.call)
+ let {revision}=await cli.call('studio_status')
+ const send=async(name,args={})=>{
+  const answer=await cli.call(name,{revision,...args})
+  revision=answer.revision
+  return answer
+ }
+ const edit=plinthHeight=>send('apply_design',{operations:[
+  {type:'edit',id:home.id,set:{entranceDesign:{plinthHeight}}}
+ ]})
+ await edit(2)
+ for(const args of [{},{path:file}]){
+  await assert.rejects(send('save_project',args),/首次保存台基与入口/)
+  assert.equal(await readFile(path,'utf8'),legacy)
+  assert.deepEqual(await readdir(temp.dir),[file])
+ }
+ const copy='entry.mcs'
+ const read=async height=>{
+  const p=parseProject(gunzipSync(await readFile(join(temp.dir,copy))).toString('utf8'))
+  assert.equal(p.format,JSON.parse(legacy).format)
+  assert.equal(p.estates,undefined)
+  assert.deepEqual(p.objects.map(o=>o.id),[home.id])
+  assert.equal(p.objects[0].entranceDesign.base.plinthHeight,height)
+  assert.equal(p.objects[0].y,64+height)
+ }
+ await send('save_project',{path:copy})
+ await read(2)
+ await send('open_project',{mode:'open',path:copy})
+ await edit(1)
+ await send('save_project')
+ await read(1)
+ assert.equal(await readFile(path,'utf8'),legacy)
+ assert.deepEqual((await readdir(temp.dir)).sort(),[copy,file])
+})
 
 test('T02/T04/T05 · 两端 MCP 统一试算，拒绝提前写入，首次另存、撤销、重做、重开与原址移门',async t=>{
  const {project,spec,ctx}=estateSite(),view=initialView(),temp=await temporary()

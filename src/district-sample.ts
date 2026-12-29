@@ -1,7 +1,7 @@
 import {AIR,buildingGeometry,clipBounds,inBounds,type Emit,type RoadSurface} from '../engine/index.ts'
 import {roadBudget,type SamplingContext} from './agent-sample'
 import {groundBlock} from './eyedropper'
-import {bounds,design,dims,key,touches,type Bounds,type Chunk,type Road} from './model'
+import {bounds,design,dims,key,touches,type Bounds,type Chunk,type Point,type Road} from './model'
 import type {BlockInfo} from './registry'
 import {materialResolver} from './terrain/properties'
 import {canWalk,walkConflict,type WalkConflict} from './transport/graph-access'
@@ -42,7 +42,8 @@ export class DistrictGrid {
  readonly restricted=new Map<number,WalkConflict&{owner:string}>()
  readonly unverifiedRoads:RoadSurface[]=[]
  readonly interior:Uint8Array
- incomplete=false
+ missingAt?:Point
+ get incomplete(){return !!this.missingAt||this.unverifiedRoads.length>0}
  private width:number
  private depth:number
  constructor(readonly box:Bounds,readonly blocks?:BlockInfo[]){
@@ -104,7 +105,10 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
   for(const g of grids){
    const b=g.box,left=Math.max(b.minX,c.cx*16),right=Math.min(b.maxX,c.cx*16+15)
    for(let y=b.minY;y<=b.maxY;y++){
-    if(y<world!.minY||y>world!.maxY){g.incomplete=true;continue}
+    if(y<world!.minY||y>world!.maxY){
+     g.missingAt??={x:left,y,z:Math.max(b.minZ,c.cz*16)}
+     continue
+    }
     const before=original.get(y>>4),after=sections.get(y>>4)
     for(let z=Math.max(b.minZ,c.cz*16);z<=Math.min(b.maxZ,c.cz*16+15);z++){
      let i=g.index(left,y,z),j=(y&15)*256+(z&15)*16+(left&15)
@@ -112,7 +116,8 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
       const cell=before?palette[before[j]]:air
       const state=after?restored.palette[after[j]]:AIR
       if(!cell?.state||typeof cell.state!=='string'||!state||typeof state!=='string'){
-       damaged=g.incomplete=true
+       damaged=true
+       g.missingAt??={x,y,z}
        continue
       }
       g.cells[i]=cell.state===state?cell:{source:'restored',state}
@@ -166,7 +171,7 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
        !Array.isArray(c.palette)||c.palette[0]!==AIR||c.sections.some(s=>!Number.isInteger(s?.y)||s.blocks?.length!==4096)||
        new Set(c.sections.map(s=>s.y)).size!==c.sections.length){
      stats.missingChunks++
-     for(const g of grids)g.incomplete=true
+     for(const g of grids)g.missingAt??={x:Math.max(g.box.minX,cx*16),y:g.box.minY,z:Math.max(g.box.minZ,cz*16)}
     }else populate(c,grids)
     await pause()
    }
@@ -175,8 +180,11 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
  }
 
  let zoneWork=0
- async function overlay(g:DistrictGrid){
+ async function overlay(g:DistrictGrid,trace?:ReadonlySet<string>){
   const b=g.box
+  // A later write can replace even an identical block. Keep the original
+  // footprint of requested path owners without storing a full edit history.
+  const footprint=new Set<number>()
   for(const zone of zones){
    if(!touches(zone,b))continue
    const a=clipBounds(zone,b)
@@ -195,6 +203,7 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    if(stats.writes>=500000)throw new SearchLimit()
    stats.writes++
    const i=g.index(x,y,z),old=g.cells[i]
+   if(trace?.has(owner))footprint.add(i)
    if(old.protected)return
    let cell=states.get(raw)
    if(!cell||cell.objectId!==owner){
@@ -214,10 +223,7 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    if(access==='target')g.sidewalks.push(s)
    if(typeof access==='string')return
    g.restricted.set(g.index(s.x,s.y,s.z),{owner:s.roadId,...access})
-   if(access.code==='UNKNOWN_ROAD'){
-    g.unverifiedRoads.push(s)
-    g.incomplete=true
-   }
+   if(access.code==='UNKNOWN_ROAD')g.unverifiedRoads.push(s)
   }
   for(let z=b.minZ;z<=b.maxZ;z+=32)for(let x=b.minX;x<=b.maxX;x+=32){
    await pause()
@@ -246,6 +252,7 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    design(items,emit,clip)
   }
   check()
+  return footprint
  }
  return {sample,overlay,check,pause,stats}
 }
