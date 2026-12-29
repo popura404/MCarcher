@@ -2,9 +2,29 @@ import {generate,type Emit} from '../../engine/index.ts'
 import {bounds,type Building,type Item,type Project} from '../model'
 import {paintStyle,styleMaterialIssues} from '../styles/paint'
 import {resolveStyle} from '../styles/presets'
+import {appearanceSummary} from './lot-appearance'
 import type {StyleKind,StylePreset} from '../styles/types'
 import {maxEarthwork,supportLayers} from './roads-site'
-import type {DistrictCandidate,DistrictSpec,LotPlan,PlanIssue,RoadNetwork,Survey} from './types'
+import type {Counts,DistrictCandidate,DistrictSpec,LotPlan,PlanIssue,RoadNetwork,Survey} from './types'
+
+/** Check staged objects, not the surrounding site's existing buildings or
+ * the linked prefab parts. A revision may retain locked lots above target. */
+export function verifyBuildingCounts(spec:DistrictSpec,items:Item[],placed:Counts,shortfall:Counts,
+ issues:PlanIssue[],previous?:DistrictCandidate){
+ const prior=new Map(previous?.items.flatMap(o=>o.kind==='building'?[[o.id,o.style] as const]:[]))
+ const actual:Counts={warehouse:0,residential:0,shop:0},kept={...actual}
+ for(const o of items)if(o.kind==='building'){
+  actual[o.style]++
+  if(prior.get(o.id)===o.style)kept[o.style]++
+ }
+ const labels={warehouse:'仓库',residential:'住宅',shop:'商铺'}
+ for(const k of ['warehouse','residential','shop'] as const){
+  const target=spec.counts[k],n=actual[k]
+  if(n===placed[k]&&shortfall[k]===Math.max(0,target-n)&&n<=Math.max(target,kept[k]))continue
+  issues.push({level:'error',code:'BUILDING_COUNT',message:labels[k]+'目标 '+target+' 栋，统计 '+placed[k]+
+   ' 栋，实际方案 '+n+' 栋。请核对新增数量与保留范围后重新规划。'})
+ }
+}
 
 /** Paint before staging so the real geometry, material directory, entrances
  * and write budget are all reviewed together, including the last batch. */
@@ -39,7 +59,10 @@ export function districtObjects(project:Project,spec:DistrictSpec,network:RoadNe
   return painted as T
  }
  if(!revision)for(const street of network.roads)street.road=paint(street.road)
- return [...network.roads.map(s=>s.road),...plan.buildings.map(o=>paint(o)),...plan.details??[]]
+ const buildings=plan.buildings.map(o=>paint(o))
+ if(spec.appearance==='frontage-v1'&&buildings.length)
+  issues.push({level:'info',code:'APPEARANCE',message:appearanceSummary(plan.lots,buildings,spec.gap)})
+ return [...network.roads.map(s=>s.road),...buildings,...plan.details??[]]
 }
 
 /** Cross-check actual carriageway and foundation cells against the detailed

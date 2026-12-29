@@ -10,6 +10,8 @@ export type Connection=Point&{roadId?:string}
 export interface DistrictSpec {
  revisit?:string
  shaded?:boolean
+ /** Explicit opt-in. Unset keeps the original parcel generator. */
+ appearance?:'frontage-v1'
  city?:import('../city/types').CitySpec
  area:Bounds
  connections:Connection[]

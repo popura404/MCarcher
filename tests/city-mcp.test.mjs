@@ -110,6 +110,35 @@ async function hosts(t,site){
  return {root:tmp.dir,editor,call:server.call,send:desktop.call,unchanged}
 }
 
+test('两种 MCP 对并列禁建与只建的理解一致，模型不得补回被禁止的建筑',async t=>{
+ const site=citySite(),{call,send,unchanged}=await hosts(t,site)
+ const counts={warehouse:0,residential:10,shop:0}
+ const prefix='新建河道，从西到东，河宽20，'
+ for(const [run,base] of [[call,{area:site.area}],[send,{}]]){
+  const {revision}=await run('studio_status')
+  const interpret=(suffix,suggestion)=>run('interpret_district',{revision,base,prompt:prefix+suffix,
+   ...(suggestion?{reply:JSON.stringify({mode:'plan',counts:suggestion})}:{})})
+  for(const suffix of ['别建仓库，只建10栋住宅。','不建仓库和商铺，只建10栋住宅。','保留旧仓库，只新增10栋住宅。']){
+   for(const proposal of [undefined,counts]){
+    const answer=await interpret(suffix,proposal)
+    assert.deepEqual(answer.questions,[])
+    assert.deepEqual(answer.spec.counts,counts)
+    assert.deepEqual(answer.spec.keepIds,site.keepIds)
+   }
+   for(const proposal of [{shop:2},{warehouse:6}]){
+    const answer=await interpret(suffix,proposal)
+    assert.equal(answer.spec,undefined)
+    assert.match(answer.questions.join(' '),/模型.*冲突/)
+   }
+  }
+  const conflict=await interpret('不建仓库，但新建三座仓库。')
+  assert.equal(conflict.spec,undefined)
+  assert.match(conflict.questions.join(' '),/仓库.*冲突/)
+  assert.equal((await run('studio_status')).revision,revision)
+ }
+ await unchanged()
+})
+
 test('C5/C6 · 直调、桌面 MCP 待审与独立 MCP 同场逐项一致，分批结果整片确认、撤销和重开',{timeout:120000},async t=>{
  const site=citySite(),ctx=planningContext(site),spec=districtSpec(site.project,site.spec)
  const {editor,call,send,root,unchanged}=await hosts(t,site)

@@ -1,7 +1,7 @@
 import {bounds,touches,type Bounds,type Item,type Project} from './model'
 import {proposal,filterProposal} from './planner'
 import {changedItems} from './assembly'
-import {hasShopHouse} from './assembly-data'
+import {fileFeatures} from './assembly-data'
 import {templateScope} from './template-scope'
 import {checkLinkedPlacement,linked} from './editor-assembly'
 import {dialog,check,get,materials,modal,icon,fail} from './ui'
@@ -67,7 +67,7 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
  }
  function notice(model:Model,ops=templateOps){
   const scope=ops?templateScope(ops):''
-  const saveAs=!hasShopHouse(p)&&hasShopHouse({...p,objects:model.objects})?'商住楼联动需要新版客户端。首次保存时请另存新文件。':
+  const saveAs=!fileFeatures(p).shop&&fileFeatures({...p,objects:model.objects}).shop?'商住楼联动需要新版客户端。首次保存时请另存新文件。':
    model.objects.some(linked)&&!p.objects.some(linked)?'联动建筑将使用新版工程格式，旧版客户端无法打开。首次保存时请另存新文件。':''
   return (scope?'<p>'+esc(scope)+'</p>':'')+(saveAs?'<p class="warn">'+saveAs+'</p>':'')
  }

@@ -24,7 +24,7 @@ import {changedItems,groupRoot,groupItems,groupBounds,copyGroup,updateGroup,remo
 import {checkLinkedPlacement,linked,movedFootprint} from './editor-assembly'
 import {validateCatalogData} from './catalog-data'
 import {baseBlocks,loadCatalog,loadBiomeCatalog,type BlockInfo} from './registry'
-import {hasShopHouse,projectFormat,requiresNewFile} from './assembly-data'
+import {fileFeatures,projectFormat,requiresNewFile} from './assembly-data'
 import {templateScope} from './template-scope'
 for(const {id} of baseBlocks)materials[id]??=id.slice(10).replaceAll('_',' ')
 import {encodeFile,decodeFile,releaseProject} from './files'
@@ -102,7 +102,7 @@ const mat=(k:string,label:string,s:string)=>field(label,'<button class="mat" dat
 const fmt=(s:string)=>s.replace(/[<>:"/\\|?*]/g,'_').slice(0,75)
 let auto=0,projectSession=1,saving=false,autoRunning=false,legacyFile=false
 let originalFormat:Project['format']|undefined
-let savedShopHouse=false
+let savedFeatures=fileFeatures()
 async function autosave(){
  if(!dirty||saving)return
  if(autoRunning){auto=window.setTimeout(()=>void autosave(),1000);return}
@@ -155,7 +155,7 @@ function reset(next:Project,w?:World,view?:View,file?:string,models=false){
  }
  legacyFile=!!file&&p.format==='mc-map-studio-1'
  originalFormat=file?p.format:undefined
- savedShopHouse=!!file&&hasShopHouse(p)
+ savedFeatures=fileFeatures(file?p:undefined)
  const session=projectSession
  undos.length=redos.length=0;hasFile=!!file;void invoke('setProject',{file:file||null,linked:!!w,sources:next.catalog?.sources||[]}).then(()=>{
   if(session===projectSession&&models&&!vp.decorations.enabled){vp.setDecorations(true);render()}
@@ -784,11 +784,13 @@ async function save(as=false){
  const hasLinks=p.objects.some(linked)
  if(legacyFile&&hasLinks)as=true
  const format=projectFormat(p.objects,p.patches)
- const shop=hasShopHouse(p)
- const preserveOriginal=requiresNewFile(originalFormat,format,savedShopHouse,shop)
+ const features=fileFeatures(p)
+ const preserveOriginal=requiresNewFile(originalFormat,format,savedFeatures,features)
  if(preserveOriginal){
   as=true
-  toast(shop&&!savedShopHouse?'首次保存联动商住楼，请另存新文件以保留原工程':'工程使用新版数据，将另存为 v'+format.at(-1)+'，保留旧文件')
+  const reason=features.shop&&!savedFeatures.shop?'首次保存联动商住楼':
+   features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'工程将升级到 v'+format.at(-1)
+  toast(reason+'，请另存新文件以保留原工程')
  }
  saving=true
  try{
@@ -796,7 +798,7 @@ async function save(as=false){
   if(sid!==projectSession)return false
   const res=await invoke('project',{bytes,name,as,preserveOriginal})
   if(!res||sid!==projectSession)return false
-  hasFile=true;legacyFile=!hasLinks;originalFormat=format;savedShopHouse=shop
+  hasFile=true;legacyFile=!hasLinks;originalFormat=format;savedFeatures=features
   if(id===version)mark(false)
   toast(id===version?'工程已保存 · '+res:'已保存上一版，仍有新修改')
   return id===version

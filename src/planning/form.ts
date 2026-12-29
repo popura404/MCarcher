@@ -68,7 +68,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
   shaded.checked=on
   water.disabled=on
   $('shadedHint').hidden=!on
-  for(const k of ['warehouse','shop','spacing','planZone.warehouse','planZone.shop','planStyle.warehouse','planStyle.shop','planStyle.residential'])
+  for(const k of ['warehouse','shop','spacing','appearance','planZone.warehouse','planZone.shop','planStyle.warehouse','planStyle.shop','planStyle.residential'])
    get(k).disabled=on
   $<HTMLSelectElement>('planTheme').disabled=on
  }

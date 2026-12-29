@@ -2,7 +2,7 @@ import type {SamplingContext} from '../agent-sample'
 import {computeCity} from '../city/plan'
 import {checkAccess} from './access'
 import {chooseAlignment} from './alternatives'
-import {districtObjects,inspectConstruction} from './construction'
+import {districtObjects,inspectConstruction,verifyBuildingCounts} from './construction'
 import {verifySite,watchSite} from './evidence'
 import {planLots,reviseLots} from './lots'
 import {shadedLots} from './shaded'
@@ -74,6 +74,7 @@ async function assemble({ctx,check}:ReturnType<typeof watchSite>,spec:DistrictSp
  const objects=districtObjects(ctx.project,spec,network,plan,issues,!!revision)
  const staged=await stageBatches(ctx,spec,issues.some(i=>i.level==='error')?[]:objects,issues,options,revision?.previous.ids)
  check()
+ if(!issues.some(i=>i.level==='error'))verifyBuildingCounts(spec,staged.items,placed,shortfall,issues,revision?.previous)
  const construction=inspectConstruction(staged.items,survey,spec,issues,staged.batches)
  const points=network.roads.length?stations(network.roads[0].road):[]
  const focus=points[Math.floor(points.length/2)]

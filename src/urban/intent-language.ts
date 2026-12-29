@@ -10,6 +10,7 @@ function compatible(words:Words,model:Suggestion){
  if(words.revise&&model.mode!=='revise')throw Error('你要求局部重算，模型却建议整片重建，请核对范围')
  if(words.region&&model.region&&words.region!==model.region)throw Error('模型选择的局部方位与要求不符')
  for(const k of uses){
+  if(words.denied.has(k)&&model.counts[k])throw Error('模型建议新增'+names[k]+'，与“'+words.denied.get(k)+'”冲突，请核对')
   if(words.counts[k]!==undefined&&model.counts[k]!==undefined&&words.counts[k]!==model.counts[k])
    throw Error('模型给出的'+names[k]+'数量与要求不一致，请核对')
   if(words.zoning[k]&&model.zoning[k]&&words.zoning[k]!==model.zoning[k])
@@ -36,7 +37,8 @@ function revision(site:Site,w:Words,m?:Suggestion,city?:CityIntent){
  const prior=previous.spec.area
  if((Object.keys(prior) as (keyof typeof prior)[]).some(k=>prior[k]!==site.spec.area[k]))
   throw Error('规划范围已经改变，局部调整需以原方案范围为准')
- const selected=w.mentioned.size?[...w.mentioned]:m?.uses??[]
+ // A ban on new construction never selects existing lots for removal.
+ const selected=(w.mentioned.size?[...w.mentioned]:m?.uses??[]).filter(k=>!w.denied.has(k))
  if(!selected.length&&!city?.edit)throw Error('请指定局部需要重算的用途，例如东侧住宅')
  if(m?.uses&&(m.uses.length!==selected.length||m.uses.some(k=>!selected.includes(k))))throw Error('模型调整的用途超出本次要求，请重新选择')
  if(w.roadIds.length||Object.keys(w.settings).some(k=>k!=='gap'&&k!=='seed'))
@@ -46,6 +48,7 @@ function revision(site:Site,w:Words,m?:Suggestion,city?:CityIntent){
  if(region)edit.area=half(previous.spec.area,region)
  if(w.locks.length)edit.lockAreas=[...(previous.lockAreas??[]).map(b=>({...b})),...w.locks.map(r=>half(prior,r))]
  const counts={...m?.counts,...w.counts},styles={...m?.styles,...w.styles}
+ for(const k of w.denied.keys())delete counts[k]
  const settings={...m?.settings,...w.settings}
  for(const k of selected)if(w.sparse||w.dense){
   const before=previous.placed[k]
@@ -78,12 +81,14 @@ function targets(site:Site,w:Words,m?:Suggestion){
  const counts:Counts={warehouse:0,residential:0,shop:0}
  if(w.roadOnly)return counts
  const requested={...m?.counts,...w.counts}
- const only=/[只仅](?:要|建|规划|设|安排)/.test(w.text)
- const all=w.industrial&&!only||!w.housing&&!w.mentioned.size&&!Object.keys(requested).length
+ const all=w.industrial||!w.housing&&!w.preservesBuildings&&!w.mentioned.size&&!Object.keys(requested).length
  for(const k of uses){
+  if(w.denied.has(k))continue
   const target=w.mentioned.has(k)||w.housing&&k==='residential'
-  if(only&&!target&&requested[k])throw Error('仅建指定用途与额外建筑目标冲突，请核对用途')
-  counts[k]=requested[k]??(all||target?defaults[k]||DEFAULT_COUNTS[k]:0)
+  const zero=site.supplied?.counts?.[k]===0
+  if(zero&&m?.counts[k]&&w.counts[k]===undefined)throw Error('模型建议新增'+names[k]+'，与表单中的零数量冲突，请核对')
+  const fallback=zero?0:defaults[k]||DEFAULT_COUNTS[k]
+  counts[k]=requested[k]??(all||target?fallback:0)
  }
  return counts
 }
@@ -99,7 +104,7 @@ export function understand(site:Site,m?:Suggestion){
  const words=readWords(shaded?{...site,prompt:site.prompt.replace(/商住楼/g,'住宅楼').replace(/(林荫商住街|榕荫路)(?:的)?风格/g,'$1')}:site)
  if(m)compatible(words,m)
  if(shaded){
-  if(city||words.revise||m?.mode==='revise'||words.roadOnly||words.industrial||
+  if(city||words.revise||m?.mode==='revise'||words.roadOnly||words.industrial||words.denied.has('residential')||
    /(?:不建|不要|不做|取消|不设|关闭)(?:林荫商住街|榕荫路)/.test(words.text))
    throw Error('林荫商住街适用于「仅街区」的整片新规划。请单独设置沿街住宅数量。')
   const {project,spec:base}=site
@@ -109,6 +114,7 @@ export function understand(site:Site,m?:Suggestion){
   const roadIds=[...new Set([...words.roadIds,...(m?.roadIds??[])])]
   const draft={...base,...(base.shaded?{}:shadedDefaults(base.sidewalk,base.setback)),...m?.settings,...words.settings,
    shaded:true,counts,keepIds,zoning:{...base.zoning,...m?.zoning,...words.zoning}}
+  delete draft.appearance
   const spec=districtSpec(project,{...draft,connections:contacts(site,draft,roadIds)})
   return {spec,summary:'林荫商住街 · 平直主路两侧共 '+counts.residential+' 栋商住楼，每栋含四间底商。楼距 '+
    spec.gap+' 格，临街退距 '+spec.setback+' 格，沿街栽树，避开保护区与保留对象。'}

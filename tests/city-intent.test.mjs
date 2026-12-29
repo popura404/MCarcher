@@ -4,10 +4,11 @@ import {bundle} from './bundle.mjs'
 import {cityPrompt,citySite,planningContext} from './fixtures/city.mjs'
 import {oldRiver,box} from './fixtures/nature.mjs'
 
-const {districtSpec,districtRevision,districtModelRequest,interpretDistrict,interpretDistrictAt,fresh}=bundle(`
+const {districtSpec,districtRevision,districtModelRequest,interpretDistrict,interpretDistrictAt,fresh,planDistrict}=bundle(`
  export * from './src/urban/intent'
  export * from './src/urban/spec'
  export {fresh} from './src/model'
+ export {planDistrict} from './src/urban/plan'
 `)
 
 const preserve='沿河建设，保留原河道'
@@ -49,6 +50,29 @@ test('C1/C5 · 固定原话、白名单回复与手填参数逐项一致，北�
  assert.match(defaults,/水位 Y62/)
  assert.match(defaults,/10 个控制点/)
  assert.deepEqual(t,before)
+})
+
+test('新建河道后逐项核对方案中的实际新增建筑数量，排除旧厂房与住宅联动构件',async()=>{
+ const prefix='新建河道，从西到东，河宽20，'
+ for(const suffix of ['只建10栋住宅。','别建仓库，只建10栋住宅。','不建仓库和商铺，只建10栋住宅。',
+  '保留旧仓库，只新增10栋住宅。','不建仓库，建2家商铺。']){
+  const t=citySite(),before=structuredClone(t.project)
+  const counts=suffix.includes('2家')?{warehouse:0,residential:0,shop:2}:{warehouse:0,residential:10,shop:0}
+  const intent=ask(t,prefix+suffix)
+  assert.deepEqual(intent.questions,[],suffix)
+  assert.deepEqual(intent.spec.counts,counts,suffix)
+  assert.deepEqual(intent.spec.keepIds,t.keepIds)
+  const plan=await planDistrict(planningContext(t),intent.spec)
+  assert.ok(plan.ready,JSON.stringify(plan.issues))
+  const actual={warehouse:0,residential:0,shop:0}
+  for(const o of plan.items)if(o.kind==='building')actual[o.style]++
+  assert.deepEqual(plan.placed,counts,suffix)
+  assert.deepEqual(actual,counts,suffix)
+  assert.deepEqual(t.project,before)
+ }
+ const t=citySite()
+ for(const text of ['只改住宅层数','不要把仓库改为住宅','不建仓库，但新建三座仓库'])
+  clarify(ask(t,prefix+text))
 })
 
 test('C1 · 支持中文整数量值、模式开关、指定群系、分级路网及显式表单边界',()=>{

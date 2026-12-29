@@ -126,12 +126,16 @@ export function projectFormat(objects:Item[],patches:Project['patches']=[]):Proj
  if(objects.some(o=>o.kind==='terrain'&&o.nature)||patches.some(h=>h.biomes))return 'mc-map-studio-3'
  return objects.some(o=>'assembly' in o||'binding' in o)?'mc-map-studio-2':'mc-map-studio-1'
 }
-export function hasShopHouse(p:Project){
- return p.objects.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house')
+// Strict recipe and saved city-plan readers can change without a format bump.
+// Compare against the actual file, even if the draft has been undone or redone.
+export function fileFeatures(p?:Project){
+ return {
+  shop:!!p?.objects.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house'),
+  frontage:!!p?.cityPlans?.some(record=>record.spec.appearance==='frontage-v1')
+ }
 }
-/** A new recipe may need a newer reader even at the same file version. */
-export function requiresNewFile(before:Project['format']|undefined,after:Project['format'],hadShop=false,hasShop=false){
- return !!before&&(after>before&&after>='mc-map-studio-3'||!hadShop&&hasShop)
+export function requiresNewFile(before:Project['format']|undefined,after:Project['format'],prior=fileFeatures(),next=fileFeatures()){
+ return !!before&&(after>before&&after>='mc-map-studio-3'||!prior.shop&&next.shop||!prior.frontage&&next.frontage)
 }
 // Check both directions *after* unpacking and validating the assets. Never
 // repair a stale snapshot on load: it could have been deliberately edited.

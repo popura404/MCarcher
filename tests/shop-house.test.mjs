@@ -8,13 +8,13 @@ import {bundle} from './bundle.mjs'
 
 const {Site,shopHouse,shopUnit,shopDoorOffsets,lobbyDoorOffset,fresh,design,proposal,serialize,
  initialView,parseProject,updateGroup,copyGroup,removeGroup,detachGroup,groupItems,groupBounds,
- hasShopHouse,requiresNewFile,compile,stateResolver,groundBlock,verifyHistory}=bundle(`
+ fileFeatures,requiresNewFile,compile,stateResolver,groundBlock,verifyHistory}=bundle(`
  export {Site} from './src/districts/site'
  export {shopUnit} from './src/districts/shaded'
  export * from './src/districts/shaded-buildings'
  export * from './src/model'
  export * from './src/assembly'
- export {hasShopHouse,requiresNewFile} from './src/assembly-data'
+ export {fileFeatures,requiresNewFile} from './src/assembly-data'
  export {proposal} from './src/planner'
  export {compile} from './src/compile-worker'
  export {stateResolver} from './src/registry'
@@ -145,12 +145,16 @@ test('S09–11 groups keep independent IDs and invalid or reversed snapshots nev
  const detached={...p,objects:detachGroup(p,child)}
  assert.deepEqual(cells(reopen(detached).objects),cells(p.objects))
  assert.equal(reopen(detached).format,'mc-map-studio-1')
- assert.equal(hasShopHouse(reopen(reference(6))),false)
- assert.equal(hasShopHouse(reopen(p)),true)
+ const legacy=fileFeatures(reopen(reference(6))),linked=fileFeatures(reopen(p))
+ assert.equal(legacy.shop,false)
+ assert.equal(linked.shop,true)
+ const varied=fileFeatures({...p,cityPlans:[{spec:{appearance:'frontage-v1'}}]})
+ assert.equal(requiresNewFile('mc-map-studio-4','mc-map-studio-4',linked,varied),true)
+ assert.equal(requiresNewFile('mc-map-studio-4','mc-map-studio-4',varied,varied),false)
  for(const before of [1,2,3,4]){
   const format='mc-map-studio-'+before,after='mc-map-studio-'+Math.max(before,2)
-  assert.equal(requiresNewFile(format,after,false,true),true)
-  assert.equal(requiresNewFile(format,after,true,true),false)
+  assert.equal(requiresNewFile(format,after,legacy,linked),true)
+  assert.equal(requiresNewFile(format,after,linked,linked),false)
  }
  const text=save(p)
  for(const damage of [

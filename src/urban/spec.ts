@@ -76,9 +76,10 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
  if(a.shaded!==undefined&&typeof a.shaded!=='boolean')throw Error('请明确是否使用林荫商住街')
  if(a.shaded){
+  if(a.appearance!==undefined)throw Error('林荫商住街已指定门面款式，请移除 appearance')
   if(a.city!==undefined||a.revisit!==undefined)throw Error('林荫商住街仅适用于新建的「仅街区」方案')
   a={counts:SHADED_COUNTS,...SHADED_DEFAULTS,...a}
  }
@@ -92,6 +93,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
    a={...restored}
   }
  }
+ if(a.appearance!==undefined&&a.appearance!=='frontage-v1')throw Error('未知建筑外观规则，appearance 仅支持 frontage-v1')
  const w=area.maxX-area.minX+1,d=area.maxZ-area.minZ+1
  if(w>1024||d>1024||w*d>DISTRICT_LIMIT)throw Error('规划选区每边最多 1024 格，水平面积最多 393216 格，请缩小选区')
  const c=fields(a.counts===undefined?DEFAULT_COUNTS:a.counts,Object.keys(DEFAULT_COUNTS),'建筑目标')
@@ -122,6 +124,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  }
  return {
   ...(a.shaded?{shaded:true}:{}),
+  ...(a.appearance?{appearance:a.appearance}:{}),
   ...(revisit?{revisit}:{}),
   ...(a.city===undefined?{}:{city:citySpec(project,area,a.city)}),
   area,connections,counts,seed:n('seed',0,2147483647,'随机种子'),mainWidth,branchWidth,spacing,

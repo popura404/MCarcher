@@ -77,7 +77,8 @@ export function validateCityPlans(list:CityRecord[]){
    valid(names.length&&names.every(k=>/^[a-z]+(?:-\d+)?$/.test(k)))
   }
   const {spec,links,local}=plan
-  record(spec,'area city connections counts seed mainWidth branchWidth sidewalk spacing maxSlope setback gap waterBuffer noBuild keepIds excludedLotIds zoning styles')
+  record(spec,'area city connections counts seed mainWidth branchWidth sidewalk spacing maxSlope setback gap waterBuffer noBuild keepIds excludedLotIds zoning styles appearance')
+  valid(spec.appearance===undefined||spec.appearance==='frontage-v1')
   box(spec.area)
   const a=spec.area,w=a.maxX-a.minX+1,d=a.maxZ-a.minZ+1
   valid(w<=1024&&d<=1024&&w*d<=393216)

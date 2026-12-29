@@ -2,7 +2,7 @@ import {$,escapeHtml as esc} from '../api'
 import type {Project} from '../model'
 import {listStyles} from '../styles/presets'
 import type {StyleKind} from '../styles/types'
-import {get,select} from '../ui'
+import {check,get,select} from '../ui'
 import type {DistrictSpec,DistrictStyles,Use,Zoning} from '../urban/types'
 import {uses} from './diagram'
 
@@ -35,7 +35,9 @@ export function planChoices(project:Project){
   common.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' · '+p.revision+'</option>').join('')+'</select></div>'+
   kinds.map(k=>'<div class="planUseRow"><span>'+labels[k]+'</span>'+
    (k==='road'?'<span>全部路网</span>':select(zoneKey(k),'any',zones))+picker(k)+'</div>').join('')+
-  '<p>可分别选择风格，名称后为修订号。沿街优先靠近主干路。</p></div>'
+  '<p>可分别选择风格，名称后为修订号。沿街优先靠近主干路。</p>'+
+  '<label class="planRow">'+check('appearance',false)+'临街立面变化</label>'+
+  '<p>为新建住宅和商铺生成不同立面。指定风格优先，林荫商住街不参与。</p></div>'
  return {
   fields,picker,
   init(){
@@ -47,6 +49,7 @@ export function planChoices(project:Project){
    }
   },
   write(spec:DistrictSpec){
+   get('appearance').checked=spec.appearance==='frontage-v1'
    for(const k of kinds){
     if(k!=='road')get(zoneKey(k)).value=spec.zoning?.[k]??'any'
     get(styleKey(false,k)).value=spec.styles?.[k]?.id??''
@@ -54,8 +57,10 @@ export function planChoices(project:Project){
   },
   read(){
    const styles=read(kinds,false)
+   const appearance=get('appearance')
    const zoning=Object.fromEntries(purposes.map(k=>[k,get(zoneKey(k)).value]).filter(([,d])=>d!=='any')) as Zoning
-   return {...(Object.keys(styles).length?{styles}:{}),...(Object.keys(zoning).length?{zoning}:{})}
+   return {...(Object.keys(styles).length?{styles}:{}),...(Object.keys(zoning).length?{zoning}:{}),
+    ...(!appearance.disabled&&appearance.checked?{appearance:'frontage-v1' as const}:{})}
   },
   local:(selected:Use[])=>read(selected,true)
  }

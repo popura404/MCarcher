@@ -8,6 +8,7 @@ import {SceneIndex} from '../spatial'
 import {cutLots,type Parcel} from './lots-cut'
 import {expand,frontageGrid,onRow} from './lots-fronts'
 import {reuseLots} from './lot-revision'
+import {variation,varyFrontages} from './lot-appearance'
 import {inZone,preference,priorities,zoneCenter,zoneNames} from './lot-zoning'
 import {MAX_DISTRICT_BUILDINGS} from './spec'
 import type {Counts,DistrictCandidate,DistrictRevision,DistrictSpec,LotPlan,PlanOptions,RoadNetwork,Survey,Use} from './types'
@@ -15,15 +16,6 @@ import type {Counts,DistrictCandidate,DistrictRevision,DistrictSpec,LotPlan,Plan
 const uses:Use[]=['warehouse','residential','shop']
 const labels={warehouse:'仓库',residential:'住宅',shop:'商铺'}
 const sizes={warehouse:{minWidth:17,minDepth:13},residential:{minWidth:13,minDepth:13},shop:{minWidth:11,minDepth:11}}
-
-// A stable tie breaker per parcel. Excluding a parcel cannot advance a shared
-// random stream and accidentally change doors or storey counts elsewhere.
-function variation(seed:number,id:string){
- let n=seed
- for(let i=0;i<id.length;i++)n=Math.imul(n^id.charCodeAt(i),16777619)
- n=Math.imul(n^(n>>>16),0x7feb352d)
- return ((n^(n>>>15))>>>0)/4294967296
-}
 
 function fit(p:Parcel,style:Use,id:string,seed:number,setback:number,clear:(building:Building)=>boolean){
  const {lot,row,start,doors}=p
@@ -129,6 +121,7 @@ async function allocate(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,netw
   }
   return true
  }
+ const firstNew=buildings.length
  for(const b of buildings)placed[b.style]++
  for(const [i,use] of priorities(uses,spec).entries()){
   onProgress?.('分配建筑',i,uses.length)
@@ -186,6 +179,10 @@ async function allocate(ctx:SamplingContext,spec:DistrictSpec,survey:Survey,netw
    issues.push({code:'LOT_SHORTFALL',level:'warning',point,message:
     region+labels[use]+'目标 '+spec.counts[use]+' 栋，可放置 '+placed[use]+' 栋，少建 '+shortfall[use]+' 栋。'+why})
   }
+ }
+ if(spec.appearance==='frontage-v1'&&buildings.length>firstNew){
+  const choices=varyFrontages(project,spec,lots,buildings,firstNew,defaults.seed)
+  if(!choices)issues.push({level:'info',code:'APPEARANCE_LIMIT',message:'当前方块目录不支持备用外墙材料，保留原有款式。'})
  }
  if(revision){
   // Reusing parcels visits them by spatial order. Restore the original

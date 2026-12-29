@@ -9,8 +9,43 @@ const aliases={
  residential:'工人住宅|职工住宅|住宅楼|住宅|居民楼|公寓|宿舍|住房',
  shop:'沿街商铺|商铺|店铺|商店|商户|门面房|商服'
 }
-
+const unit='(?:栋|座|间|家|幢|处|个|所|套)'
 const numerals='零〇一二两三四五六七八九十百'
+const buildingNoun='(?:'+Object.values(aliases).join('|')+')'
+const add='(?:新增|新建|增建|建造|建设|修建|设置|布置|安排|规划|增加|建|设)'
+const link='(?:和|与|以及|及|、)'
+const targetsIn=(s:string)=>uses.filter(k=>new RegExp(aliases[k]).test(s))
+// “仓库建两栋” sets a quantity, but “不建仓库建两栋住宅” starts a new action.
+const nextAction=new RegExp('('+buildingNoun+')(?=\\s*[只仅]?'+add+'\\s*(?:[\\d'+numerals+']+\\s*'+unit+'?\\s*)?'+buildingNoun+')','g')
+
+// Match an action and its coordinated objects together, before splitting on
+// 顿号 for the independent quantity/style parser. A new verb starts a new list.
+function buildingRules(text:string){
+ const ban='(?:(?:不要|不得|禁止|不能|不许|不允许|别|不)(?:再)?'+add+'|不要|取消|不需要|无)'
+ const only='(?:只|仅)(?:'+add+'|要)'
+ const count='(?:\\d+'+unit+'?)?'
+ const item='(?:[东西南北][侧边部面区]|沿街|临街)?(?:任何|新的?)?'+count+'(?:小型|大型|工业|新)?'+buildingNoun+count
+ const phrases=new RegExp('('+ban+'|'+only+'|'+add+')('+item+'(?:'+link+item+')*)','g')
+ const denied=new Map<Use,string>(),requested=new Map<Use,string>()
+ const negative=new RegExp('^'+ban+'$')
+ const trailing=new RegExp('^'+buildingNoun+'(?:'+link+buildingNoun+')*(?:都|一律)?'+ban+'$')
+ for(const part of text.split(/[。,;.!?]+/))if(trailing.test(part))
+  for(const k of targetsIn(part))denied.set(k,part)
+ let exclusive:Use[]|undefined
+ for(const [phrase,action,list] of text.matchAll(phrases)){
+  const targets=targetsIn(list)
+  if(/^[只仅]/.test(action)){
+   if(exclusive&&(exclusive.length!==targets.length||exclusive.some(k=>!targets.includes(k))))
+    throw Error('多个“只建”要求指定了不同用途，请合并为一组')
+   exclusive=targets
+   for(const k of uses)if(!targets.includes(k))denied.set(k,phrase)
+  }
+  const destination=negative.test(action)?denied:requested
+  for(const k of targets)destination.set(k,phrase)
+ }
+ return {denied,requested}
+}
+
 function chinese(value:string){
  const digits=value.replace(/[零〇一二两三四五六七八九]/g,ch=>String([0,0,1,2,2,3,4,5,6,7,8,9][numerals.indexOf(ch)]))
  if(!/[十百]/.test(digits))return digits
@@ -54,7 +89,6 @@ function directions(part:string):Region[]{
 }
 
 function quantity(part:string,k:Use,pattern=aliases[k]){
- const unit='(?:栋|座|间|家|幢|处|个|所|套)'
  const noun='(?:'+pattern+')'
  const before=new RegExp('(\\d+)'+unit+'?(?:新|小型|大型|工业|职工|工人)?'+noun,'g')
  const after=new RegExp(noun+'(?:数量|需要|总共|合计|共计|共|建|要|有|改为|改成|设为|调整为|减少到|减少至|增加到|增加至|增至|减至|为|=|:)*(\\d+)'+unit+'?(?![\\d层格米年])','g')
@@ -62,7 +96,6 @@ function quantity(part:string,k:Use,pattern=aliases[k]){
  const values=new Set((found.length?found:[...part.matchAll(after)]).map(m=>Number(m[1])))
  const change=new RegExp(noun+'(?:从|由)\\d+'+unit+'?(?:减至|减少到|减少至|降到|降至|减到|增至|增加到|增加至|改为|调整为|→)(\\d+)','g')
  for(const m of part.matchAll(change))values.add(Number(m[1]))
- if(new RegExp('(?:不建|不设|不要|取消|不需要|不安排|不布置|无)(?:新|任何)?'+noun).test(part))values.add(0)
  if(values.size>1)throw Error(names[k]+'数量不一致，请明确目标总数')
  return [...values][0] as number|undefined
 }
@@ -90,16 +123,17 @@ function uniqueNames(items:Site['objects'],part:string){
 function protect(site:Site,part:string,ids:Set<string>){
  const allBuildings=/(?:原有|现有|原来|已有|原来的|所有|全部|旧)?建筑/.test(part)
  const allRoads=/(?:原有|现有|既有|已有|原来的|所有|全部|旧)道?路/.test(part)
- const factory=/(?:旧|原有|现有|原来|已有)(?:厂房|仓库)/.test(part)
+ const retained=targetsIn(part)
  const matches=site.objects.filter(o=>part.includes(o.id)||o.name&&part.includes(o.name)||
-  o.kind==='building'&&(allBuildings||factory&&o.style==='warehouse')||o.kind==='road'&&allRoads)
+  o.kind==='building'&&(allBuildings||retained.includes(o.style))||o.kind==='road'&&allRoads)
  uniqueNames(matches,part)
- if(factory&&!matches.some(o=>o.kind==='building'&&o.style==='warehouse'))
-  throw Error('选区内找不到要保留的旧厂房，请在地图上指定保留对象')
+ for(const k of retained)if(!site.previous&&!matches.some(o=>o.kind==='building'&&o.style===k))
+  throw Error('选区内找不到要保留的'+names[k]+'，请在地图上指定保留对象')
  for(const o of matches)ids.add(o.id)
  if(!matches.length&&!allBuildings&&!allRoads&&!/(?:绿带|绿化|河岸|水岸|水面|河道|河流|水体|河床|水系|林带|植被|群系|低丘|山丘|丘陵|沙滩|保护区|禁建|入口|通道|地块|方位|侧|道路|风格)/.test(part)
     &&!(site.previous&&uses.some(k=>new RegExp(aliases[k]).test(part))))
   throw Error('无法定位要保留的对象，请在选区内选择对象或标记禁建范围')
+ return retained.length>0
 }
 
 export function readWords(site:Site){
@@ -111,6 +145,10 @@ export function readWords(site:Site){
  if(/(?:\d\.\d|负\d|(?:^|[=:为至到]|种子|间距|楼距|退距|宽度|建)-\d|\d千(?:栋|座|家|间)|\d(?:到|至|[-~])\d(?:栋|间|幢|座|家))/.test(numbers))
   throw Error('请使用明确的非负整数指定数量和规划参数')
  const action=text.replace(/(?:不可|不要|不得|禁止|不能|不允许|不|别)(?:擅自|直接|再)?(?:拆除|拆掉|拆|移除|破坏|删除|清除|覆盖|改动|写入|施工)/g,'保留')
+ if(/(?:不要|别|不得|禁止|不能|不许|不允许|不)(?:把|将)?[^。,;!?\n]{0,24}?(?:改成|改为|改作|转为|变成)(?:仓库|厂房|住宅|商铺)/.test(text))
+  throw Error('保留现有用途不会新建或转换建筑，请另行指定需要新增的用途和数量')
+ if(/[只仅](?:调整|修改|改|把)[^。,;!?\n]{0,24}?(?:层数|楼层|楼高)/.test(text))
+  throw Error('调整已有建筑层数请在建筑属性中操作，街区规划不会修改原建筑')
  if(/(?:删除|拆除|拆掉|拆迁|移除|推平|夷平|清空|破坏|覆盖原|强行|绕过保护|忽略保护|跳过预检|绕过预检|直接施工|写入|写回|写档|写存档|自动确认|自动提交|导出存档|清除区块)/.test(action))
   throw Error('规划只生成待复核的新增方案，请去掉拆除、写入存档或绕过保护的要求')
  if(/(?:坐标|[xyz]\s*[:=]\s*-?\d|[（(]\s*-?\d+\s*[,，]\s*-?\d+\s*[,，]\s*-?\d+)/i.test(raw))
@@ -122,12 +160,14 @@ export function readWords(site:Site){
  const sparse=/更疏|稀疏|疏[1点些]|疏朗|疏化|(?:降低|减少)(?:住宅|仓库|商铺)?密度|宽松/.test(text)
  const dense=/更密|紧凑|密[1点些]|加密|提高密度|增加密度/.test(text)
  if(sparse&&dense)throw Error('同时要求加密和疏化，请明确密度方向')
- const revise=/局部|重算|只改|只把|改得|调整现有|前[1个]方案|原方案|更疏|更密/.test(text)||
+ const revise=/局部|重算|[只仅](?:调整|修改|改|把)|改得|调整现有|前[1个]方案|原方案|更疏|更密/.test(text)||
   (!site.spec.city||!!site.previous)&&/改成|改为|改到/.test(text)||
   !!site.previous&&(sparse||dense||/调整|重排|重新分配|锁定|[东西南北][侧边部面区]|楼距/.test(text))
  const roadOnly=/(?:只|仅)(?:规划|修建|铺设|建设|做|建|要|铺|设|生成)?(?:道路|路网|主路|主干路|主干道)|不建(?:楼|建筑)/.test(text)
  const settings=numeric(site.spec.city?text.replace(/(支路|主干道|主干路)\d+级/g,'$1'):text)
  const counts:Partial<Counts>={},zoning:Zoning={},styles:DistrictStyles={}
+ const {denied,requested}=buildingRules(text)
+ let preservesBuildings=false
  let factories:number|undefined
  const mentioned=new Set<Use>(),keepIds=new Set(site.spec.keepIds),roadIds=new Set<string>()
  const regions=new Set<Region>(),locks=new Set<Region>()
@@ -144,12 +184,13 @@ export function readWords(site:Site){
  }
  // A trailing region in "锁定仓库和西侧区域" shares the first verb.
  // Otherwise the ordinary clause split treats it as a second edit area.
- const clauses=raw.replace(/((?:锁定|保留)[^。,;!?、\n]{1,48}?)(?:和|与|以及)(?=[东西南北][侧边部面区](?:区域|范围|地块|片区)?(?:[。,;!?、\n]|$))/g,'$1,锁定')
- for(const clause of clauses.split(/[。,.、;!?\n]+|(?:并且|并|再|和|与|以及)(?=(?:[东西南北][侧边部面区]|沿街|锁定|保留|调整|只把|建造|设置))/)){
+ const clauses=raw.replace(nextAction,'$1,')
+  .replace(/((?:锁定|保留)[^。,;!?、\n]{1,48}?)(?:和|与|以及)(?=[东西南北][侧边部面区](?:区域|范围|地块|片区)?(?:[。,;!?、\n]|$))/g,'$1,锁定')
+ for(const clause of clauses.split(/[。,.、;!?\n]+|但是|但|不过|(?:并且|并|再|和|与|以及)(?=(?:[东西南北][侧边部面区]|沿街|锁定|保留|调整|只把|[只仅]?(?:新增|新建|建|设置)))/)){
   if(!clause.trim())continue
   const part=normalize(clause)
-  if(/保留|锁定|留下|保护原|不拆|不动|不改动|保持原/.test(part)){
-   protect(site,clause,keepIds)
+  if(/保留|锁定|留下|保护[原旧]|(?:不|别|不要|禁止|不得|不可|不能|不允许)(?:拆|动|改动|移除|删除)|保持原/.test(part)){
+   if(protect(site,clause,keepIds))preservesBuildings=true
    for(const dir of directions(part))locks.add(dir)
    continue
   }
@@ -161,7 +202,7 @@ export function readWords(site:Site){
   }
   const style=reference(site,clause)
   const body=style?normalize(clause.replace(style.name,'').replace(style.id,'')):part
-  const targets=uses.filter(k=>new RegExp(aliases[k]).test(body))
+  const targets=targetsIn(body)
   if(style){
    const kinds:StyleKind[]=[...targets]
    if(/道路|路面|人行道|路灯/.test(body))kinds.push('road')
@@ -191,11 +232,15 @@ export function readWords(site:Site){
   }
  }
  if(factories!==undefined)counts.warehouse=(counts.warehouse??0)+factories
+ for(const [k,phrase] of denied){
+  if(counts[k]||requested.has(k)&&counts[k]!==0)
+   throw Error('“'+phrase+'”与新增'+names[k]+'的要求冲突，请明确是否新建'+names[k])
+ }
  if(regions.size>1)throw Error('本次局部调整涉及多个方向，请先选择一个区域')
  const region=[...regions][0]
  if(region&&locks.has(region))throw Error('同一片区不能同时锁定和重算，请重新选择')
- if(roadOnly&&[...mentioned].some(k=>counts[k]!==0))throw Error('仅规划道路与新建建筑冲突，请明确目标')
+ if(roadOnly&&[...mentioned].some(k=>!denied.has(k)&&counts[k]!==0))throw Error('仅规划道路与新建建筑冲突，请明确目标')
  return {text,river,industrial,housing,sparse,dense,revise,roadOnly,settings,counts,zoning,styles:{...common,...styles},
-  mentioned,keepIds:[...keepIds],roadIds:[...roadIds],region,locks:[...locks]}
+  mentioned,denied,preservesBuildings,keepIds:[...keepIds],roadIds:[...roadIds],region,locks:[...locks]}
 }
 export type Words=ReturnType<typeof readWords>

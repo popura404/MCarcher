@@ -5,7 +5,7 @@ import {landscapeSpec} from './land-defaults'
 import {bounds,center,type Item,type Point} from '../model'
 import {checkAccess} from '../urban/access'
 import {metrics} from '../urban/alternatives'
-import {districtObjects} from '../urban/construction'
+import {districtObjects,verifyBuildingCounts} from '../urban/construction'
 import {stageBatches} from '../urban/stage'
 import type {Counts,DistrictCandidate,PlanIssue,PlanOptions,SurveyStats} from '../urban/types'
 import {stageTiles} from './batches'
@@ -98,6 +98,7 @@ export async function assembleCity(g:Ground,spec:CityDistrict,variant:number,lay
     const staged=await stageBatches(target,spec,raw,issues,options,reuse)
     items.push(...staged.items)
     batches.push(...staged.batches)
+    if(clean())verifyBuildingCounts(spec,items,placed,shortfall,issues,revision?.previous)
     if(clean()){
      const objects=[...original.project.objects,...items]
      validateAssemblies(objects,projectFormat(objects))

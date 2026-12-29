@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import {bundle} from './bundle.mjs'
 import {flatSite,riverSite,complexSite,planningContext} from './fixtures/planning.mjs'
 
-const {interpretDistrict,districtModelRequest,districtSpec,editStyle,planDistrict,replanDistrict}=bundle(`
+const {interpretDistrict,districtModelRequest,districtSpec,editStyle,planDistrict,replanDistrict,verifyBuildingCounts}=bundle(`
  export {interpretDistrict,districtModelRequest} from './src/urban/intent'
  export {districtSpec} from './src/urban/spec'
  export {editStyle} from './src/styles/presets'
  export {planDistrict,replanDistrict} from './src/urban/plan'
+ export {verifyBuildingCounts} from './src/urban/construction'
 `)
 const examples=[
  '沿河建一片九十年代工业区。仓库靠货运路，工人住宅靠东，沿街放几间商铺。保留旧厂房和河岸绿带，别堵住原来的入口。',
@@ -104,6 +105,56 @@ test('中文整数与显式参数优先，保留手选接点、种子、禁建�
  const residential=planned(ask(s,'规划九十年代工业区，住宅改用千禧年住宅区风格'))
  assert.equal(residential.styles.residential.id,'residential-00s')
  assert.equal(residential.styles.road.id,'industrial-90s')
+})
+
+test('禁建、并列与排他范围优先于工业区默认数量和模型建议，保留旧建筑不等于新增',()=>{
+ const s=flatSite(),zero={warehouse:0,residential:0,shop:0}
+ for(const action of ['别建','不要建','不建','不设','禁止新增'])for(const link of ['和','与','及','、','以及']){
+  const prompt='规划工业区，'+action+'仓库'+link+'商铺，建十栋住宅。'
+  assert.deepEqual(planned(ask(s,prompt)).counts,{...zero,residential:10},prompt)
+  question(ask(s,prompt,undefined,{mode:'plan',counts:{shop:1}}),/模型.*商铺/)
+ }
+ for(const prompt of ['只建3栋住宅和2间商铺','仅建3栋住宅、2间商铺','仅新增3栋住宅及2间商铺']){
+  assert.deepEqual(planned(ask(s,prompt)).counts,{...zero,residential:3,shop:2})
+  question(ask(s,prompt,undefined,{mode:'plan',counts:{warehouse:1}}),/仓库/)
+ }
+ for(const prompt of ['不建仓库，建2家商铺','不建仓库但建两间商铺','不设仓库和建2家商铺',
+  '不建仓库建2家商铺','仓库和住宅都不建，建2家商铺','保留旧住宅只建两家商铺'])
+  assert.deepEqual(planned(ask(s,prompt)).counts,{...zero,shop:2})
+ assert.deepEqual(planned(ask(s,'规划工业区，住宅0栋，商铺零间，厂房0座')).counts,zero)
+ assert.deepEqual(planned(ask(s,'规划工业区',{area:s.area,counts:zero})).counts,zero)
+ question(ask(s,'规划工业区',{area:s.area,counts:zero},{mode:'plan',counts:{warehouse:6}}),/零数量/)
+ for(const prompt of ['不建仓库，但新建三座仓库','不设厂房，又增建仓库','只建三座仓库，并建住宅','只建住宅，商铺三间'])
+  question(ask(s,prompt),/冲突/)
+ const shop={...s.project.objects.at(-1),id:'existing',style:'shop',name:'旧商铺',locked:false}
+ s.project.objects.push(shop)
+ const keep=planned(ask(s,'不拆商铺，只建两栋住宅'))
+ assert.deepEqual(keep.counts,{...zero,residential:2})
+ assert.ok(keep.keepIds.includes(shop.id))
+ const base={area:s.area,appearance:'frontage-v1'}
+ assert.equal(planned(ask(s,'只建两栋住宅',base)).appearance,base.appearance)
+ assert.equal(planned(ask(s,'林荫商住街，建两栋商住楼',base)).appearance,undefined)
+ question(ask(s,'林荫商住街，禁止新增住宅'))
+ for(const phrase of ['只改住宅层数','不要把仓库改为住宅','只调整住宅']){
+  question(ask(s,phrase))
+  question(ask(s,phrase,undefined,{mode:'plan',counts:{residential:10}}))
+ }
+})
+
+test('最终建筑核对拦截禁建用途、数量和少建记录不一致，允许保留原有锁定地块',()=>{
+ const zero={warehouse:0,residential:0,shop:0},one={...zero,shop:1}
+ const o={kind:'building',style:'shop',id:'new'}
+ function audit(items,placed,shortfall,previous){
+  const issues=[]
+  verifyBuildingCounts({counts:zero},items,placed,shortfall,issues,previous)
+  return issues
+ }
+ for(const issues of [audit([o],one,zero),audit([o],zero,zero),audit([],one,zero),audit([],zero,one),
+  audit([o],one,zero,{items:[{...o,id:'another'}]})]){
+  assert.equal(issues[0].code,'BUILDING_COUNT')
+  assert.equal(issues[0].level,'error')
+ }
+ assert.deepEqual(audit([o],one,zero,{items:[o]}),[])
 })
 
 test('工程风格按用途引用修订，重复名称追问，修改风格后过期回复不能使用',()=>{
