@@ -13,6 +13,17 @@ release/
 /outputs/
 /coverage/
 *.tsbuildinfo
+*.tmp
+*.bak
+*.pem
+*.key
+*.pfx
+*.mca
+*.heapprofile
+*.heapsnapshot
+/test-results/
+/playwright-report/
+/.cache/
 
 # Local game files and exports
 /saves/

@@ -6,6 +6,7 @@
   "bin": { "mcarcher": "mcp/stdio.cjs" },
   "engines": { "node": ">=22.13" },
   "scripts": {
+    "review:index": "node tools/review-index.cjs",
     "prepare": "node tools/build.cjs",
     "build": "node tools/build.cjs",
     "desktop": "npm run desktop:build && npm --prefix desktop start --",
