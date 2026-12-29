@@ -18,6 +18,7 @@
     "planning:river": "node tools/river-example.mjs",
     "planning:showcase": "node tools/river-showcase.mjs",
     "planning:city": "node tools/city-example.mjs",
+    "planning:estate": "node tools/estate-example.mjs",
     "planning:audit": "node tools/city-audit.mjs",
     "planning:bench": "node tools/city-bench.mjs",
     "desktop:check": "tsc --noEmit -p desktop/tsconfig.json",

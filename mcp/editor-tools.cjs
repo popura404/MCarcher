@@ -38,7 +38,8 @@ const tools=[
  tool('inspect_building','巡检建筑与楼层','Audit a visible parametric building. Omit level for counts on every floor. Supply a zero-based level for its local ASCII plan, doors, stairs and editable furniture. For oblique buildings, plan.worldEntrances gives the actual design entrance cells in world coordinates. No world data.',{
   id:text(128,'可见参数化建筑编号，先用 list_objects 查找'),level:integer(0,47,'从 0 起的楼层编号，省略时只返回巡检概览')
  },['id']),
- tool('inspect_district','巡检街区通行','Check current visible entrances and routes to designed sidewalks in the combined scene. Supply ids OR area. The editor reviews candidate routes separately.',{
+ tool('inspect_district','巡检街区通行','Check current visible entrances and routes to designed sidewalks. Supply ids OR area for nearby streets. For an applied courtyard supply mode=estateExit and estateKey alone to verify the designated gate and public road. The editor reviews candidates separately.',{
+  mode:choice(['estateExit'],'独立巡检小区出口，省略时检查附近人行道'),estateKey:text(128,'小区记录中的 estate.key'),
   revision,ids:{type:'array',minItems:1,maxItems:32,items:text(128,'可见对象编号')},
   area:object(districtBox,Object.keys(districtBox)),radius:integer(4,64,'搜索半径，默认 16 格'),includePath:{type:'boolean'}
  },['revision']),

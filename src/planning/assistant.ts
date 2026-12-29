@@ -41,7 +41,8 @@ function details(project:Project,answer:DistrictUnderstanding){
  if(b)result.push(range(b)+'　Y '+b.minY+'…'+b.maxY)
  if(spec){
   const {connections,mainWidth,branchWidth,spacing}=spec
-  if(spec.city)result.push((spec.city.water==='none'?'大道 ':'滨河大道 ')+spec.city.boulevard+' · 街道 '+spec.city.street+
+  if(spec.estate)result.push('院门 '+spec.estate.gates.length+' 处 · 步道宽 3 格')
+  else if(spec.city)result.push((spec.city.water==='none'?'大道 ':'滨河大道 ')+spec.city.boulevard+' · 街道 '+spec.city.street+
    (spec.city.water==='new'?' · 水位 Y'+spec.city.waterY:spec.city.water==='existing'?' · 保留现有水位':''))
   else result.push('主干路 '+mainWidth+' 格 · '+(spacing?'支路 '+branchWidth+' 格 · 间距 '+spacing+' 格':'不建支路'))
   const names=new Map(project.objects.map(o=>[o.id,o.name]))
@@ -63,12 +64,21 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  const prompts=[carryPrompt?session.prompt??'':'','']
  let survey:AbortController|undefined
  let index=0,token:string|undefined,result:DistrictUnderstanding|undefined
+ function estatePrompt(){
+  return index?'只把主门往'+(['south','north'].includes(get('estate.side').value)?'东':'北')+'挪 8 格':'建一个 6 栋 7 层的小区，地基高两格'
+ }
+ function hint(){
+  const estate=get('estate.enabled').checked
+  input.placeholder='例如　'+(estate?estatePrompt():index?sparse:'沿河建九十年代工业区，仓库靠西，住宅靠东')
+  service.hidden=estate
+  if(estate)expanded(false)
+ }
  function mode(edit:boolean){
   clear()
   prompts[index]=input.value
   index=edit?1:0
   input.value=prompts[index]
-  input.placeholder=edit?'例如　'+sparse:'例如　沿河建九十年代工业区，仓库靠西，住宅靠东'
+  hint()
  }
  function expanded(open:boolean){
   drawer.hidden=!open
@@ -150,7 +160,8 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  $('planAssistant').oninput=()=>clear()
  $('planExample').onclick=()=>{
   clear()
-  input.value=index?sparse:get('shaded').checked?'规划林荫商住街，沿主路建 12 栋商住楼，楼间距 1 格。':
+  input.value=get('estate.enabled').checked?estatePrompt():
+   index?sparse:get('shaded').checked?'规划林荫商住街，沿主路建 12 栋商住楼，楼间距 1 格。':
    get('city.water').value==='new'?channel:normal
   input.focus()
  }
@@ -172,5 +183,6 @@ export function planningAssistant(ctx:import('../agent-sample').SamplingContext,
  function external(summary:string){
   show('<b>外部规划要求 · 请核对参数</b><p>'+esc(summary)+'</p>')
  }
- return {clear,mode,external}
+ get('estate.enabled').addEventListener('change',hint)
+ return {clear,mode,external,hint}
 }

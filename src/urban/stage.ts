@@ -7,8 +7,9 @@ import {bounds,uid,type Item,type Project} from '../model'
 import {MAX_OPS,MAX_POINTS} from '../planner'
 import {MAX_CELLS} from '../structure'
 import {districtSpec} from './spec'
-import {baseItems,findPlan,proposedItems,saveRecord} from '../city/revisit'
+import {baseItems,findPlan,objectDigest,proposedItems,saveRecord} from '../city/revisit'
 import {reviewedItems} from '../city/batches'
+import {estateId,findEstate} from '../estate/spec'
 import {sourceStamp} from './snapshot'
 import type {DistrictCandidate,DistrictSpec,PlanBatch,PlanIssue,PlanOptions} from './types'
 
@@ -125,6 +126,10 @@ export async function stageBatches(ctx:SamplingContext,spec:DistrictSpec,raw:Ite
 // Both hosts check the session version and the source chunks. Also compare
 // the reviewed values after transferring a structured clone from the worker.
 export function reviewKey(project:Project,c:DistrictCandidate,stamp=sourceStamp(project)){
+ if(c.estate){
+  const {items,reviewKey,...review}=c
+  return sourceStamp({...project,objects:items,patches:[],catalog:undefined,cityPlans:undefined,estates:undefined},[stamp,review])
+ }
  if(c.city)return sourceStamp({...project,objects:c.items,patches:[],catalog:undefined,cityPlans:undefined},
   [stamp,c.layoutDefaults,c.spec,c.network,c.lots,c.ids,c.batches,c.marks,c.city,c.survey,
    c.lockLotIds,c.lockAreas,c.evidence,c.issues,c.access,c.construction,c.placed,c.shortfall,c.alternatives])
@@ -145,9 +150,24 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
  districtSpec(project,candidate.spec)
  if(candidate.reviewKey!==reviewKey(project,candidate))throw Error('工程或规划内容已变化，请重新试算街区')
  const record=candidate.city&&saveRecord(candidate,project)
- if(!reviewedItems(candidate)||
+ const retained=new Set(candidate.estate?.retained)
+ const checked=retained.size?{...candidate,items:candidate.items.filter(o=>!retained.has(o.id))}:candidate
+ if(!reviewedItems(checked)||
     candidate.batches.some(b=>!b.ids.length||b.ids.length>MAX_OPS||b.estimated>MAX_CELLS||b.writes>MAX_TRIAL_WRITES))
   throw Error('街区批次与复核结果不一致，请重新规划')
+ if(candidate.estate){
+  const {record}=candidate.estate
+  const prior=candidate.spec.revisit?findEstate(project,candidate.spec.revisit):undefined
+  const existing=new Map(project.objects.map(o=>[o.id,o]))
+  const items=candidate.items.map(o=>{
+   if(!retained.has(o.id))return o
+   const old=existing.get(o.id)
+   if(!prior||!old||objectDigest(old)!==objectDigest(o))throw Error('小区保留项发生变化，请重新勘测')
+   return old
+  })
+  const estates=prior?project.estates!.map(r=>estateId(r)===estateId(prior)?record:r):[...project.estates??[],record]
+  return {...project,estates,objects:proposedItems(project,candidate,items)}
+ }
  const previous=candidate.spec.revisit?findPlan(project,candidate.spec.revisit):undefined
  const cityPlans=previous?project.cityPlans!.map(r=>r===previous?record!:r):[...project.cityPlans??[],record!]
  return {...project,...(record?{cityPlans}:{}),objects:proposedItems(project,candidate),

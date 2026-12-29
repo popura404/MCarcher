@@ -4,6 +4,7 @@ import {itemsBounds} from '../assembly'
 import {previewProposal} from '../proposal-preview'
 import {btn,close,dialog,icon,modal,toast} from '../ui'
 import {proposedItems} from '../city/revisit'
+import {estateId} from '../estate/spec'
 import {districtSpec} from '../urban/spec'
 import {districtProject} from '../urban/stage'
 import type {DistrictCandidate,DistrictRevision,DistrictSpec} from '../urban/types'
@@ -74,11 +75,12 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  const progress=$<HTMLProgressElement>('planProgress'),stop=$('planStop')
  let job:AbortController|undefined,candidate:DistrictCandidate|undefined,previous:DistrictCandidate|undefined
  let local=false,dirty=false,waiting=false
- const saved=project.cityPlans?.filter(r=>r.digests&&r.parcels)??[]
+ const saved=[...project.cityPlans?.filter(r=>r.digests&&r.parcels).map(r=>({spec:r.spec,id:r.links[0].id,label:'街区'}))??[],
+  ...project.estates?.map(r=>({spec:r.spec,id:estateId(r),label:'小区 · '+r.spec.counts.residential+' 栋'}))??[]]
  const resume=$<HTMLButtonElement>('revisitPlan'),savedArea=$<HTMLSelectElement>('savedPlanArea')
- for(const {spec} of saved){
+ for(const {spec,label} of saved){
   const a=spec.area
-  savedArea.add(new Option((a.maxX-a.minX+1)+' × '+(a.maxZ-a.minZ+1)+' 格 · X '+a.minX+'　Z '+a.minZ))
+  savedArea.add(new Option(label+' · '+(a.maxX-a.minX+1)+' × '+(a.maxZ-a.minZ+1)+' 格 · X '+a.minX+'　Z '+a.minZ))
  }
  savedArea.selectedIndex=saved.length-1
  const external=provided?.revisit?provided:undefined
@@ -135,6 +137,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  },session,carryPrompt)
  function write(spec:DistrictSpec){
   form.write(spec)
+  assistant.hint()
   omitted.clear();spec.excludedLotIds.forEach(id=>omitted.add(id))
   buttons()
  }
@@ -164,6 +167,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   whole.classList.toggle('on',!edit);adjust.classList.toggle('on',edit)
   host.dataset.mode=edit?'local':'full'
   city.mode(edit?c:undefined)
+  if(!edit)form.display()
   if(edit&&c)revision.init(c)
   else revision.close()
   $('planFields').scrollTop=0
@@ -279,7 +283,7 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   try{
    check()
    const r=saved[savedArea.selectedIndex]
-   const spec=districtSpec(project,{area:r.spec.area,revisit:r.links[0].id})
+   const spec=districtSpec(project,{area:r.spec.area,revisit:r.id})
    invalidate();write(spec)
    void calculate('site','',spec)
   }catch(e){invalidate();fail(e)}

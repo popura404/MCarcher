@@ -100,7 +100,8 @@ const tools=[
  tool('cancel_district','Discard one neighborhood preview. The project and undo stack stay unchanged.',{
   revision,districtId:str(64)
  },['revision','districtId'],true),
- tool('inspect_district','Check main entrances and walking routes to designed sidewalks using final combined blocks. Supply ids OR area. Optional planId or districtId inspects a cached candidate without applying it. A partial or unknown result needs review.',{
+ tool('inspect_district','Check actual entrances and routes to designed sidewalks. Supply ids OR area for nearby streets. For a planned courtyard supply mode=estateExit and estateKey alone to verify the designated gate and public road. Optional planId or districtId inspects a cached candidate. A partial or unknown result needs review.',{
+  mode:one('estateExit'),estateKey:id,
   revision,ids:array(id,32),area,radius:{...int(4,64),default:16},includePath:bool,planId:str(64),districtId:str(64)
  },['revision']),
  tool('inspect_road','Audit grade and estimate cuts, fills, clearance and foundation along the centerline. Default slope limit 0.125. Pass offset or limit for profile samples.',{id,maxSlope:{type:'number',minimum:0,maximum:1},offset,limit},['id']),

@@ -7,6 +7,7 @@ import type {DistrictCandidate,DistrictRevision,DistrictSpec,PlanOptions} from '
 import {contacts,intentSite} from './intent-site'
 import {instructions,readReply} from './intent-reply'
 import {understand} from './intent-language'
+import {wantsEstate} from '../estate/intent'
 
 export type DistrictUnderstanding={
  source:'local'|'model'
@@ -21,6 +22,7 @@ export type DistrictUnderstanding={
 export function districtModelRequest(project:Project,prompt:string,base?:Partial<DistrictSpec>,previous?:DistrictCandidate):
  {system:string,prompt:string,context:object}{
  const site=intentSite(project,prompt,base,previous)
+ if(wantsEstate(site))throw Error('住宅小区请使用本地理解或手动填写参数')
  contacts(site,site.spec,[])
  return {system:instructions,prompt:site.prompt,context:site.context}
 }

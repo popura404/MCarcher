@@ -16,13 +16,14 @@ import {workspace,type SavedFile} from './workspace'
 import {createSkills} from './skills'
 import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
 import {inspectRoad} from './road'
-import {auditDistrict} from '../src/district-audit'
+import {inspectDistrict} from '../src/district-inspect'
 import {entryReview} from '../src/district-plan'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
 import {TerrainReviews} from './terrain'
 import {NetworkReviews} from './network'
 import {proposedItems,savedCities} from '../src/city/revisit'
+import {savedEstates} from '../src/estate/spec'
 import {DistrictReviews} from './district'
 import {changePreset,stylePage,StyleReviews} from './styles'
 
@@ -101,7 +102,7 @@ export async function createSession(opts:Options){
  function status(){
   const info=world?.info
   return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,format:projectFormat(project.objects,project.patches),
-   cityPlans:savedCities(project),chunkEdits:opts.chunkEdits??'copy',
+   cityPlans:savedCities(project),estates:savedEstates(project),chunkEdits:opts.chunkEdits??'copy',
    ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
    pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
    world:info?{name:cleanName(info.name),dimension:info.dimension,spawn:info.spawn,dataVersion:info.dataVersion,
@@ -334,7 +335,8 @@ export async function createSession(opts:Options){
     const format=projectFormat(project.objects,project.patches)
     const features=fileFeatures(project)
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
-     const reason=features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
+     const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+      features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
       features.shop&&!savedFeatures.shop?'首次使用商住楼联动':
       features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'首次升级 '+format
      throw Error(reason+' 需指定新文件名，旧文件将保留')
@@ -400,10 +402,11 @@ export async function createSession(opts:Options){
     const {revision:expected,planId,districtId,...args}=a
     if(planId!==undefined&&districtId!==undefined)throw Error('请只提供 planId 或 districtId 其中一个')
     const district=districtId===undefined?undefined:districts.get(districtId)
+    if(district&&args.mode==='estateExit'&&!district.estate)throw Error('此候选没有可复核的小区记录')
     const plan=planId===undefined?undefined:plans.get(planId)
     if(planId!==undefined&&!plan)throw Error('Plan expired. Validate again before inspecting.')
     const scene=plan?{...project,objects:plan.objects}:district?{...project,objects:proposedItems(project,district)}:project
-    const report=await auditDistrict(sampling({...ctx,project:scene}),args,signal)
+    const report=await inspectDistrict(sampling({...ctx,project:scene}),args,signal,district?.estate?.record)
     signal.throwIfAborted()
     if(revision()!==expected||plan&&plans.get(planId)!==plan)throw Error('Stale district inspection. Retry with the current revision.')
     if(district)districts.get(districtId)

@@ -14,7 +14,13 @@ const qty=(k:Use)=>get('editCount.'+k)
 const directions=(a:Bounds)=>({all:a,west:half(a,'west'),east:half(a,'east'),north:half(a,'north'),south:half(a,'south')})
 const controls=(label:string,id:string,symbol:string)=>'<button type="button" id="'+id+'">'+icon(symbol)+label+'</button>'
 export function revisionFields(choices:ReturnType<typeof planChoices>){
- return `<div class="planGroup">
+ return `<div class="planGroup" id="estateEdit" hidden>
+  <div class="planRow"><b>移动院门</b></div>
+  ${field('选择院门',select('editGateKey','',{}))}
+  <p id="estateGateHint"></p>
+  ${field('新偏移',number('newGateOffset',0,0,1023))}
+  <p>保留楼位与院内主路，复核每栋住宅到公共道路的通路。</p>
+ </div><div id="ordinaryEdit"><div class="planGroup">
   <div class="planRow"><b>重算范围</b>${controls('框选调整范围','drawEdit','SquareDashed')}</div>
   ${select('editRegion','all',regions)}<p id="editBounds"></p>
   <p>只调整范围内已勾选的用途，数量为整片目标，含保留建筑。</p>
@@ -37,7 +43,7 @@ export function revisionFields(choices:ReturnType<typeof planChoices>){
   <div id="editRemoved"></div>
   <label class="editRelocate">${check('editRebuild',false)}允许重排失去接路的建筑</label>
   <p>移除后必须重新检查通行。锁定、范围外和未选用途的建筑不会移动。</p>
- </div>`
+ </div></div>`
 }
 
 type DrawMode='lock'|'edit'|''
@@ -95,6 +101,23 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
   if(!site)return
   drawing=''
   const {spec}=site
+  $('estateEdit').hidden=!spec.estate
+  $('ordinaryEdit').hidden=!!spec.estate
+  if(spec.estate){
+   const gates=spec.estate.gates,picker=get('editGateKey') as unknown as HTMLSelectElement
+   picker.replaceChildren(...gates.map((g,i)=>new Option((i?'侧门 '+i:'主门')+' · '+g.offset+' 格',g.key)))
+   if(revision.estate?.gateKey)picker.value=revision.estate.gateKey
+   const choose=()=>{
+    const gate=gates[picker.selectedIndex],axis=gate.side==='north'||gate.side==='south'?'X，正向为东':'Z，正向为南'
+    $('estateGateHint').textContent='当前偏移 '+gate.offset+' 格。从最小 '+axis+'。'
+    get('newGateOffset').value=String(gate.offset)
+   }
+   choose()
+   picker.onchange=choose
+   if(revision.estate)get('newGateOffset').value=String(revision.estate.gateOffset)
+   map.adjust()
+   return
+  }
   setArea(revision.area)
   revision.lockLotIds?.forEach(id=>locks.add(id))
   for(const b of revision.lockAreas??[]){
@@ -113,6 +136,7 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
   refresh()
  }
  edit.oninput=e=>{
+  if(site?.spec.estate){dirty();return}
   if(e.target===ask)return
   if(e.target===region){
    const zones=directions(site!.spec.area)
@@ -158,7 +182,7 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    site=c;locks.clear()
    c.lockLotIds?.forEach(id=>locks.add(id))
    boxes.splice(0,boxes.length,...(c.lockAreas??[]))
-   apply({area:scope?.area,uses:scope?.uses})
+   apply({area:scope?.area,uses:scope?.uses,estate:scope?.estate})
   },
   close(){site=undefined;drawing='';map.adjust();map.blockMode(false)},
   apply,
@@ -177,6 +201,7 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    changed()
   },
   read(excludedLotIds:string[]):DistrictRevision{
+   if(site?.spec.estate)return {estate:{gateKey:get('editGateKey').value,gateOffset:get('newGateOffset').valueAsNumber}}
    if(drawing)throw Error('请在图上框选或取消框选')
    const uses=purposes.filter(selected)
    if(!uses.length)throw Error('请勾选本次要调整的用途')

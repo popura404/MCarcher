@@ -33,6 +33,8 @@ function report(c:DistrictCandidate,districtId:string){
  const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
  const {buildings,...counts}=access
  return structuredClone({
+  ...(c.estate?{estate:{groups:c.estate.record.groups,metrics:c.estate.metrics,wallIds:c.estate.record.wallIds,
+   pathIds:c.estate.record.pathIds,exit:c.estate.evidence}}:{}),
   ...(c.city?{city:{
    algorithm:c.city.record.algorithm,variant:c.city.record.variant,locks:c.city.locks,
    before:c.city.before,scores:c.city.scores,decisions:choiceNotes(c.city.scores),stages:['site','land','banks','network','lots','buildings','finish'],
@@ -51,7 +53,7 @@ function report(c:DistrictCandidate,districtId:string){
    material:road.material,sidewalkMaterial:road.sidewalkMaterial,lamps:road.lamps,foundation:road.foundation
   })),
   lots:lots.map(l=>({...l,objectId:l.buildingId?ids[l.buildingId]:undefined})),
-  buildings:items.filter(o=>o.kind==='building').map(o=>c.city?
+  buildings:items.filter(o=>o.kind==='building').map(o=>c.city||c.estate?
    {id:o.id,name:cleanName(o.name),style:o.style,x:o.x,y:o.y,z:o.z,width:o.width,depth:o.depth,floors:o.floors,
     rotation:o.rotation,assembly:o.assembly,wall:o.wall,roof:o.roof,floor:o.floor}:{...o,name:cleanName(o.name)}),
   access:{...counts,buildings:buildings.map(({id,status,entry,openWidth,entryWidth,target,roadId,distance})=>

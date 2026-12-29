@@ -5,7 +5,7 @@ import {modal,materials,dialog,btn,check,get,icon,select,toast,fail} from './ui'
 import {bounds,pt,center,type Project,type Bounds} from './model'
 import {changedItems} from './assembly'
 import {cleanName,proposal} from './planner'
-import {auditDistrict} from './district-audit'
+import {inspectDistrict} from './district-inspect'
 import {entryReview} from './district-plan'
 import {districtCandidate} from './district-candidate'
 import {isPreset} from './skill-presets'
@@ -22,6 +22,7 @@ import {inspectInWorker,networkInWorker} from './planning/client'
 import {showPlanning} from './planning/panel'
 import {interpretDistrictAt} from './urban/intent'
 import {savedCities} from './city/revisit'
+import {savedEstates} from './estate/spec'
 import {districtSpec} from './urban/spec'
 import type {DistrictSpec} from './urban/types'
 import {isPreviewing} from './proposal-preview'
@@ -100,7 +101,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
   if(name==='studio_status')return {packs:packSummary(),adapters:adapterSummary(),connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
-   cityPlans:savedCities(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
+   cityPlans:savedCities(p),estates:savedEstates(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
    ground:p.ground,minY:world?.minY??-64,maxY:world?.maxY??319,center:q,view:v,selected:p.objects.some(o=>o.id===selected&&!o.hidden)?selected:null,area:area??null,visibleObjects:p.objects.reduce((n,o)=>n+Number(!o.hidden),0),librarySize:p.library.length,
    pending:current().map(receipt),instructions:'Use read_map for schema, check terrain and materials, validate_design then submit_design. The editor requires human review. No tools write saves.'}
   if(name==='proposal_status'){
@@ -119,7 +120,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   if(name==='inspect_district'){
    const {revision:expected,...query}=a
    if(expected!==rev||vp.project!==p)throw Error(stale)
-   const report=await auditDistrict(vp,query,signal)
+   const report=await inspectDistrict(vp,query,signal)
    checkCurrent()
    if(vp.project!==p||isPreviewing()||vp.original)throw Error(stale)
    return {...report,scope:'draft'}
@@ -217,7 +218,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
    if(prev)return receipt(prev)
    if(waiting.length>=3)throw Error('已有 3 份待审提案，请等待复核')
    const {warehouse,residential,shop}=spec.counts
-   const summary=(spec.shaded?'林荫商住街 · 商住楼 '+residential+' 栋 · 底商 '+residential*4+' 间':
+   const summary=(spec.estate?'住宅小区 · '+residential+' 栋 · '+spec.estate.building.floors+' 层 · 台基 '+spec.estate.building.plinthHeight+' 格':
+    spec.shaded?'林荫商住街 · 商住楼 '+residential+' 栋 · 底商 '+residential*4+' 间':
     (spec.revisit?'重勘已确认街区':spec.city?'联合规划':'街区规划')+' · 仓库 '+warehouse+' · 住宅 '+residential+' · 商铺 '+shop)+' · 种子 '+spec.seed
    const ticket:Ticket={type:'district',proposalId:crypto.randomUUID(),revision:rev,status:'pending',title,text,spec,summary}
    checkCurrent()

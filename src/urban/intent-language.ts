@@ -1,4 +1,5 @@
 import {resolveStyle} from '../styles/presets'
+import {estateIntent,wantsEstate} from '../estate/intent'
 import {cityIntent,type CityIntent} from '../city/intent'
 import {contacts,half,labels,type Site} from './intent-site'
 import {kinds,uses,type Suggestion} from './intent-reply'
@@ -94,6 +95,10 @@ function targets(site:Site,w:Words,m?:Suggestion){
 }
 
 export function understand(site:Site,m?:Suggestion){
+ if(wantsEstate(site)){
+  if(m)throw Error('住宅小区请使用本地理解或手动填写参数')
+  return estateIntent(site)
+ }
  const city=cityIntent(site,normalize(site.prompt),m)
  if(city){
   site={...site,spec:{...site.spec,city:city.spec}}

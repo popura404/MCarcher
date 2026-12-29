@@ -1,6 +1,7 @@
 import {districtCandidate} from '../district-candidate'
 import {bounds,center,fresh,type Bounds,type Item,type Project,type Road} from '../model'
 import type {SamplingContext} from '../agent-sample'
+import {findEstate} from '../estate/spec'
 import {sourceStamp} from '../urban/snapshot'
 import type {DistrictCandidate,DistrictSpec,SurveyStats} from '../urban/types'
 import {citySource} from './spec'
@@ -61,11 +62,15 @@ export function savedCities(p:Project){
 
 export function baseItems(p:Project,spec:DistrictSpec){
  if(!spec.revisit)return p.objects
- const ids=new Set(findPlan(p,spec.revisit).links.map(l=>l.id))
+ const ids=new Set(spec.estate?Object.values(findEstate(p,spec.revisit).ids):findPlan(p,spec.revisit).links.map(l=>l.id))
  return p.objects.filter(o=>!ids.has(o.id))
 }
 export function proposedItems(p:Project,c:DistrictCandidate,items=c.items){
  if(!c.spec.revisit)return [...p.objects,...items]
+ if(c.spec.estate){
+  const next=new Map(items.map(o=>[o.id,o]))
+  return p.objects.map(o=>next.get(o.id)??o)
+ }
  const plan=findPlan(p,c.spec.revisit)
  const ids=new Set(plan.links.map(l=>l.id))
  const at=p.objects.findIndex(o=>ids.has(o.id))

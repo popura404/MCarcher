@@ -95,6 +95,17 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const c=current
   if(!c)return
   const i=target.selectedIndex-1,s=c.network.roads[i],lot=c.lots[i]
+  if(c.spec.estate){
+   buttons()
+   const row=c.access.buildings[i],m=c.estate?.metrics
+   focus=row?.entry??c.estate?.record.target
+   locate.hidden=!focus
+   map.show(c,step,row?.id)
+   text.textContent=row?'住宅 '+(i+1)+' 号楼 · '+(row.status==='pass'?row.distance+' 步到人行道':'通路待复核'):
+    m?m.rows+' 排 · 最近净距 '+(m.minGap===null?'—':m.minGap+' 格')+' · 覆盖 '+m.coverage.toFixed(2)+'% · 可留空地 '+m.greenPercent.toFixed(1)+'%':'请检查下方冲突提示'
+   text.title=text.textContent
+   return
+  }
   const early=stages.indexOf(step)<3
   const road=step==='roads',selected=early?undefined:road?s:lot
   buttons()
@@ -114,7 +125,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
  }
  function pick(id:string){
   if(!current)return
-  const index=(step==='roads'?current.network.roads:current.lots).findIndex(o=>o.id===id)
+  const index=(current.spec.estate?current.access.buildings:step==='roads'?current.network.roads:current.lots).findIndex(o=>o.id===id)
   if(index<0)return
   target.selectedIndex=index+1
   detail()
@@ -129,7 +140,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   const lot=current?.lots[target.selectedIndex-1]
   if(lot&&!lock.hidden)controls.lock(lot.id)
  }
- const sequence=()=>current?.city?stages:classic
+ const sequence=():Stage[]=>current?.spec.estate?['buildings']:current?.city?stages:classic
  function stage(s:Stage){
   const c=current
   const steps=sequence()
@@ -172,6 +183,12 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   if(lastValid)status.textContent='试算中止 · 图中为上个方案'
   target.innerHTML=early?'<option>全区</option>':s==='roads'?'<option>全部道路</option>'+roads.map(a=>'<option>'+esc(a.road.name)+'</option>').join(''):
    '<option>全部地块</option>'+c.lots.map((l,i)=>'<option>'+lotLabel(i)+' · '+(l.status==='excluded'?'排除':l.use?uses[l.use]:'空地')+'</option>').join('')
+  if(c.spec.estate){
+   status.textContent=c.ready?'全院通行已复核':'请先解决小区冲突'
+   counts.textContent=c.placed.residential+'/'+c.spec.counts.residential+' 栋 · '+inspected(c)
+   key.textContent='点击楼栋查看通路'
+   target.innerHTML='<option>全部住宅</option>'+c.access.buildings.map((_,i)=>'<option>住宅 '+(i+1)+' 号楼</option>').join('')
+  }
   detail()
  }
  $('planStages').onclick=e=>{

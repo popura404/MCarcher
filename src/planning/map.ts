@@ -107,7 +107,8 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
   view()
   let lines='',solids='',zones=''
   const reviewed=candidate?.spec.revisit
-  const hidden=reviewed?new Set(vp.project.cityPlans?.find(r=>r.links[0].id===reviewed)?.links.map(l=>l.id)):undefined
+  const hidden=reviewed?new Set(candidate?.spec.estate?candidate.items.map(o=>o.id):
+   vp.project.cityPlans?.find(r=>r.links[0].id===reviewed)?.links.map(l=>l.id)):undefined
   for(const o of local){
    if(hidden?.has(o.id))continue
    if(o.kind==='road'){lines+=roadLine(o,'old');continue}
@@ -215,7 +216,7 @@ export function planningMap(host:HTMLElement,vp:Viewport,actions:Actions){
    mask=data?terrainMask(area,data):'';paint()
   },
   show(c?:DistrictCandidate,step:Stage='roads',id=''){
-   const update=!!c?.city||!!candidate?.city
+   const update=!!c?.city||!!candidate?.city||!!c?.spec.estate||!!candidate?.spec.estate
    candidate=c;stage=step;selected=id
    legend.hidden=!c?.city
    if(update){

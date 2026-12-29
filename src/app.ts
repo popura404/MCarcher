@@ -812,7 +812,8 @@ async function save(as=false){
  const preserveOriginal=requiresNewFile(originalFormat,format,savedFeatures,features)
  if(preserveOriginal){
   as=true
-  const reason=features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
+  const reason=features.estate&&!savedFeatures.estate?'首次保存住宅小区':
+   features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
    features.shop&&!savedFeatures.shop?'首次保存联动商住楼':
    features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'工程将升级到 v'+format.at(-1)
   toast(reason+'，请另存新文件以保留原工程')

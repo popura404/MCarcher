@@ -1,4 +1,5 @@
 import {escapeHtml as esc} from '../api'
+import {buildingRegions,generate,porchParts} from '../../engine/index.ts'
 import {bounds,center,type Bounds,type Point} from '../model'
 import type {DistrictCandidate,DistrictLot,Use} from '../urban/types'
 
@@ -54,9 +55,33 @@ function route(c:DistrictCandidate,id:string,k:number){
   line+' stroke="#152333" stroke-width="6"/>'+line+' stroke="#ffe18b" stroke-width="3"/>'+
   [entry,target].map(p=>p?'<circle '+point(p)+' r="'+4/k+'" fill="#ffe18b" stroke="#152333" stroke-width="1.5" vector-effect="non-scaling-stroke"/>':'').join('')+'</g>'
 }
+// Render the reviewed columns. A wall's bounding box would close the gate.
+function estateLayer(c:DistrictCandidate,k:number,selected:string){
+ if(!c.estate)return ''
+ const {record}=c.estate,paths=new Set(record.pathIds),colors=['#74ceb1','#8ebdeb','#e2b775','#cfa7df']
+ const b=record.spec.estate.boundary
+ let out='<rect '+boxSize({...b,minY:0,maxY:0})+' fill="#284e45" opacity=".75"/>'
+ for(const o of c.items)if(o.kind==='prefab'){
+  let d=''
+  generate([o],(x,y,z)=>{if(y===o.y)d+='M'+x+' '+z+'h1v1h-1Z'})
+  out+='<path fill="'+(paths.has(o.id)?'#aabbb8':'#d38e71')+'" d="'+d+'"/>'
+ }
+ for(const [i,o] of c.items.entries())if(o.kind==='building'){
+  const group=record.groups.findIndex(list=>list.includes(o.id))
+  const body=buildingRegions(o)[0],p=center(body)
+  const label='第 '+(group+1)+' 组 · '+(i+1)+' 号楼'
+  out+='<g data-lot="'+esc(o.id)+'"><title>'+label+'</title><rect '+boxSize(body)+' fill="'+colors[group]+
+   '" stroke="'+(o.id===selected?'#fff':'#162e2c')+'" stroke-width="'+(o.id===selected?3:1)+'" vector-effect="non-scaling-stroke"/>'
+  for(const part of porchParts(o))if(part.kind!=='landing')out+='<rect '+boxSize(part)+' fill="'+(part.kind==='stair'?'#dea961':'#eedbc7')+'" stroke="#635742" stroke-width=".14"/>'
+  if(o.width*k>=20)out+='<text x="'+(p.x+.5)+'" y="'+(p.z+.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#122b29" font-size="'+12/k+'">'+(i+1)+'</text>'
+  out+='</g>'
+ }
+ return out+'<g pointer-events="none">'+c.access.buildings.filter(r=>!selected||r.id===selected).map(r=>route(c,r.id,k)).join('')+'</g>'
+}
 /** The diagram keeps candidate-local keys. Use the ID table to locate the
  * exact reviewed footprint, including rotation, for the last stage. */
 export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',showLots=true){
+ if(c.spec.estate)return estateLayer(c,k,selected)
  if(stages.indexOf(stage)<4)return ''
  const objects=new Map(c.items.map(o=>[o.id,o]))
  return c.lots.map((l,i)=>{
@@ -64,7 +89,7 @@ export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',sh
   const vacant=l.status==='blocked'||l.status==='excluded'
   const drawn=(stage==='buildings'||stage==='finish')&&building?.kind==='building'?building:undefined
   if(!drawn&&!showLots)return ''
-  const b=drawn?bounds(drawn):l.bounds,{x,z}=center(b)
+  const b=drawn?drawn.entranceDesign?buildingRegions(drawn)[0]:bounds(drawn):l.bounds,{x,z}=center(b)
   const color=drawn?useColor[drawn.style]:vacant?'#98655f':'#92bfe9'
   const text=drawn?c.spec.shaded?'商住':uses[drawn.style]:String(i+1).padStart(2,'0')
   const trees=drawn&&l.trees?l.trees.map(t=>'<circle cx="'+(t.x+.5)+'" cy="'+(t.z+.5)+'" r="1.8" fill="#318759" stroke="#b5e490" stroke-width=".35"><title>行道树</title></circle>').join(''):''
@@ -75,6 +100,7 @@ export function lotLayer(c:DistrictCandidate,stage:Stage,k:number,selected='',sh
   return '<g data-lot="'+esc(l.id)+'" data-status="'+l.status+'" data-street="'+esc(l.roadId)+'" data-use="'+(l.use??'')+'"><title>'+esc(lotLabel(i)+' · '+frontage[l.front]+'向 · '+l.width+' × '+l.depth+' · '+(l.reason??(l.use?uses[l.use]:'空地')))+'</title>'+
    '<rect '+boxSize(b)+' opacity="'+(visible||vacant?1:.3)+'" fill="'+color+'" fill-opacity="'+(drawn?'.94':'.27')+'" stroke="'+(selected===l.id?'#fff':color)+'" stroke-width="'+(selected===l.id?2.5:1)+'" vector-effect="non-scaling-stroke"'+(vacant?' stroke-dasharray="3 3"':'')+'/>'+
    (vacant?'<rect '+boxSize(b)+' fill="url(#planKeep)"/>':'')+label+
+   (drawn?.entranceDesign?porchParts(drawn).filter(p=>p.kind!=='landing').map(p=>'<rect '+boxSize(p)+' fill="#eedbc7" stroke="#635742" stroke-width=".14"/>').join(''):'')+
    trees+(path||(!vacant&&(stage==='lots'||drawn)?entrance(l,k):''))+'</g>'
  }).join('')
 }

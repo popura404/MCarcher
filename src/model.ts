@@ -8,6 +8,7 @@ import {validateLayer,encodeLayer,decodeLayer} from './terrain/archive'
 import {emitNature,natureColumn} from './terrain/store'
 import type {NatureLayer} from './terrain/types'
 import {validateCityPlans} from './city/records'
+import {validateEstates} from './estate/records'
 import {readStylePresets} from './styles/data'
 import type {StylePreset} from './styles/types'
 import {validateTemplate} from '../engine/prefabs.ts'
@@ -25,6 +26,7 @@ export type ChangeSet={palette:string[],changes:number[][]}
 export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied',biomes?:ChangeSet}
 export type CatalogData={blocks:import('./registry').BlockInfo[],biomes?:string[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
 export interface Project{
+ estates?:import('./estate/types').EstateRecord[]
  cityPlans?:import('./city/types').CityRecord[]
  catalog?:CatalogData
  stylePresets?:StylePreset[]
@@ -139,6 +141,7 @@ function decode(str:string){
  return new Uint16Array(a.buffer,a.byteOffset,a.byteLength/2)
 }
 export function serialize(p:Project,view:View){
+ if(p.estates!==undefined)validateEstates(p.estates)
  if(p.cityPlans!==undefined)validateCityPlans(p.cityPlans)
  const format=projectFormat(p.objects,p.patches)
  if(format==='mc-map-studio-4')for(const o of p.objects)if(o.kind==='road'&&o.network)valid(o)
@@ -211,6 +214,7 @@ export function parseProject(text:string):Project&{view:View}{
   valid(o);if(ids.has(o.id))throw Error('对象编号重复');ids.add(o.id)
  }
  delete p.assets;delete p.heightmaps
+ if(p.estates!==undefined)validateEstates(p.estates)
  validateAssemblies(p.objects,p.format)
  for(const z of p.zones){
   if(typeof z.name!=='string'||![z.minX,z.minY,z.minZ,z.maxX,z.maxY,z.maxZ].every(Number.isSafeInteger)||dims(z).some(x=>x<1))throw Error('保护区范围有误')

@@ -14,6 +14,7 @@ const num=(n:number)=>n.toLocaleString('zh-CN')
 const categories={affected:'受影响',changed:'修改',added:'新增',removed:'移除',retained:'保留'}
 const compared=(c:DistrictCandidate)=>{
  const d=c.diff!
+ if(c.spec.estate)return '移门 · 修改 '+d.changed.length+' 项　保留 '+d.retained.length+' 项　可达 '+change(d.accessBefore,c.access.passed)
  if(c.city&&!c.ready&&!c.items.length)return '试算未完成 · 受影响 '+d.affected.length+' 项 · 保留原方案'
  if(c.spec.revisit&&!d.accessBefore)return '原址复核 '+c.items.length+' 项　可达 '+c.access.passed+'　变化 '+(d.added.length+d.changed.length+d.removed.length)+' 项'
  const counts=purposes.filter(k=>c.placed[k]!==d.before[k]).map(k=>uses[k]+' '+change(d.before[k],c.placed[k]))
@@ -43,7 +44,10 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
    const ids=diff[k as keyof typeof categories]
    return '<details><summary>'+label+' '+ids.length+' 项</summary>'+ids.map(locate).join('')+'</details>'
   }).join(''):''
-  const goals=c.spec.shaded?'商住楼 '+c.placed.residential+'/'+c.spec.counts.residential+' 栋　底商 '+c.placed.residential*4+
+  const m=c.estate?.metrics
+  const goals=m&&c.estate?'组团 '+c.estate.record.groups.map(g=>g.length).join(' + ')+' 栋 · 主体覆盖 '+m.coverage.toFixed(2)+
+   '% · 含入口 '+m.builtCoverage.toFixed(2)+'% · 估算容积率 '+m.floorRatio.toFixed(2)+' · 最远 '+Math.max(0,...access.buildings.map(b=>b.distance??0))+
+   ' 步 · 采样 '+num(c.estate.evidence.stats.samples)+' 格':c.spec.shaded?'商住楼 '+c.placed.residential+'/'+c.spec.counts.residential+' 栋　底商 '+c.placed.residential*4+
    ' 间　行道树 '+c.lots.reduce((n,l)=>n+(l.trees?.length??0),0)+' 株':
    purposes.map(k=>uses[k]+' '+c.placed[k]+'/'+c.spec.counts[k]+' · 缺 '+c.shortfall[k]).join('　')
   const costs=batches.map((b,i)=>'<p>第 '+(i+1)+' 批　'+(b.tiles?locate(b.ids[0])+' '+b.tiles.count+' 个区块':b.ids.length+' 项')+' · 估算 '+num(b.estimated)+' 格 · 试写 '+num(b.writes)+' 次</p>').join('')

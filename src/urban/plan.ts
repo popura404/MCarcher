@@ -1,5 +1,6 @@
 import type {SamplingContext} from '../agent-sample'
 import {computeCity} from '../city/plan'
+import {computeEstate} from '../estate/plan'
 import {checkAccess} from './access'
 import {chooseAlignment} from './alternatives'
 import {districtObjects,inspectConstruction,verifyBuildingCounts} from './construction'
@@ -20,6 +21,7 @@ export async function planDistrict(source:SamplingContext,raw:unknown,options:Pl
   const original=districtSpec(source.project,{area:spec.area,revisit:spec.revisit})
   if(JSON.stringify(spec)!==JSON.stringify(original))throw Error('先重新勘测已确认街区，再局部重算参数')
  }
+ if(spec.estate)return computeEstate(source,{...spec,estate:spec.estate},options)
  if(spec.city)return computeCity(source,{...spec,city:spec.city},options)
  return compute(source,spec,options)
 }
@@ -28,6 +30,7 @@ export async function replanDistrict(source:SamplingContext,previous:DistrictCan
  options.signal?.throwIfAborted()
  assertPrevious(source.project,previous)
  const {edit,spec}=districtRevision(source.project,previous,raw)
+ if(spec.estate)return computeEstate(source,{...spec,estate:spec.estate},options,previous)
  if(spec.city)return computeCity(source,{...spec,city:spec.city},options,{previous,edit})
  return compute(source,spec,options,{previous,edit})
 }

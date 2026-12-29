@@ -6,7 +6,7 @@ import {sceneDelta,applyDelta} from './spatial'
  * Resolve these links by index before serializing the worker snapshot. */
 export function archiveDelta(last:Project|undefined,p:Project){
  const changes:Partial<Project>={catalog:p.catalog,world:p.world}
- for(const k of ['format','name','ground','marks','library','patches','zones','stylePresets','cityPlans'] as const){
+ for(const k of ['format','name','ground','marks','library','patches','zones','stylePresets','cityPlans','estates'] as const){
   if(p[k]!==last?.[k])Object.assign(changes,{[k]:p[k]})
  }
  if(p.catalog&&p.catalog===last?.catalog)delete changes.catalog
@@ -39,5 +39,6 @@ export function archiveSnapshot(last:Project|undefined,{changes,patch,links}:Ret
  // An own undefined in the delta means undo/delete the last custom style.
  if(project.stylePresets===undefined)delete project.stylePresets
  if(project.cityPlans===undefined)delete project.cityPlans
+ if(project.estates===undefined)delete project.estates
  return project
 }

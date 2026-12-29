@@ -25,7 +25,18 @@ const city={
 }
 const cityEdit=obj({params:obj(city),lockIds:array(id,4096),unlockIds:array(id,4096),
  grades:array(obj({id,grade:one('L1','L2','L3','L4','L5','L6','L7')},['id','grade']),128)})
+const gate=obj({key:id,side:one('south','north','west','east'),offset:int(0,1023),width:int(3,15),
+ required:bool,targetRoadIds:array(id,1,1)},['targetRoadIds'])
+const estate=obj({
+ version:int(1,1),key:id,boundary:obj({minX:x,maxX:x,minZ:z,maxZ:z},['minX','maxX','minZ','maxZ']),
+ layout:one('rows','staggered'),grouping:one('balanced'),crowding:int(0,100),minGap:gap,
+ building:obj({width:int(11,31),depth:int(11,31),floors:int(1,48),plinthHeight:int(0,4)}),
+ wall:obj({height:int(2,12),postEvery:int(3,12),style:one('brick'),thickness:int(1,3)}),
+ walk:obj({surface:one('plain'),mainWidth:int(3,3),branchWidth:int(3,3)}),
+ gates:array(gate,4,1),greenReservePercent:int(0,100)
+},['boundary','gates'])
 const parameters={
+ estate:{...estate,description:'Flat unlinked residential court. counts.residential defaults to 6 (1–32). Include connector in area. Target an existing visible ordinary road with a sidewalk. Offset from minimum X or Z. Use studio_status.estates to revisit.'},
  entranceDesign:{...obj({plinthHeight:int(0,4),porch:obj({width:int(3,9),depth:int(1,4),stairWidth:int(1,7),
   stairMaterial:id,thresholdMaterial:id})},['plinthHeight']),
   description:'Flat residential frontage only. Odd porch and stair widths. Leave setback unset for automatic clearance.'},
@@ -43,6 +54,7 @@ const parameters={
 }
 const intent={prompt:text(4096),base:obj(parameters),reply:text(16384)}
 const edit=obj({
+ estate:obj({gateKey:id,gateOffset:int(0,1023)},['gateOffset']),
  city:cityEdit,
  area,uses:array(one('warehouse','residential','shop'),3,1),
  lockLotIds:array(id,512),lockAreas:array(area,64),removeRoadIds:array(id,512),

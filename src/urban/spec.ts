@@ -1,4 +1,5 @@
 import {entranceDesign} from '../../engine/index.ts'
+import {estateSpec,estateId,moveGate} from '../estate/spec'
 import {revisitSpec} from '../city/revisit'
 import {citySpec,cityEdit} from '../city/spec'
 import {EDGE} from '../design-limits'
@@ -77,7 +78,7 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
  if(a.shaded!==undefined&&typeof a.shaded!=='boolean')throw Error('请明确是否使用林荫商住街')
  if(a.shaded){
   if(a.appearance!==undefined)throw Error('林荫商住街已指定门面款式，请移除 appearance')
@@ -88,11 +89,31 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  const revisit=a.revisit
  if(revisit!==undefined){
   if(typeof revisit!=='string'||!revisit)throw Error('需指定已确认街区的首个对象编号')
-  const restored=revisitSpec(project,revisit,area)
-  if(a.city===undefined){
-   if(Object.keys(a).some(k=>k!=='revisit'&&k!=='area'))throw Error('先重新勘测已确认街区，再进行局部重算')
-   a={...restored}
+  const saved=project.estates?.find(r=>estateId(r)===revisit)
+  if(saved){
+   if(Object.entries(area).some(([k,v])=>saved.spec.area[k as keyof Bounds]!==v))throw Error('重新勘测须使用小区原选区')
+   if(a.estate===undefined){
+    if(Object.keys(a).some(k=>k!=='revisit'&&k!=='area'))throw Error('请先重新勘测小区')
+    a={...saved.spec,revisit}
+   }
+  }else{
+   const restored=revisitSpec(project,revisit,area)
+   if(a.estate!==undefined)throw Error('请指定已确认的小区')
+   if(a.city===undefined){
+    if(Object.keys(a).some(k=>k!=='revisit'&&k!=='area'))throw Error('先重新勘测已确认街区，再进行局部重算')
+    a={...restored}
+   }
   }
+ }
+ if(a.estate!==undefined){
+  if(a.city!==undefined){
+   const city=fields(a.city,['water'],'小区的水系选项')
+   if(city.water!=='none')throw Error('住宅小区目前只支持无水系平地')
+   a={...a,city:undefined}
+  }
+  if(a.counts===undefined)a={...a,counts:{residential:6}}
+  if(a.shaded||a.appearance!==undefined||a.entranceDesign!==undefined||a.styles!==undefined||a.zoning!==undefined)
+   throw Error('共院住宅请使用小区内的建筑参数，不能混用沿街风格')
  }
  const entrance=a.entranceDesign===undefined?undefined:entranceDesign(a.entranceDesign)
  if(entrance){
@@ -118,6 +139,15 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  })
  if(new Set(connections.map(p=>[p.x,p.y,p.z].join())).size!==connections.length)throw Error('道路接点重复，请选不同位置')
  const keepIds=ids(a.keepIds,'保留对象')
+ const estate=a.estate===undefined?undefined:estateSpec(a.estate,area)
+ if(estate){
+  if(counts.warehouse||counts.shop||counts.residential<1||counts.residential>32)
+   throw Error('每个小区仅支持 1–32 栋住宅，超过 32 栋请分院规划，例如 33 栋可拆成 17 + 16 栋')
+  if(connections.length||ids(a.excludedLotIds,'排除地块').length)throw Error('请在院门指定公共道路，无需提供沿街接点或地块')
+  const road=objects.get(estate.gates[0].targetRoadIds[0])
+  if(road?.kind!=='road'||road.hidden||road.network||!road.sidewalk)throw Error('请指定一条可见、有公共人行道的普通道路')
+  if(project.estates?.some(r=>r.spec.estate.key===estate.key&&estateId(r)!==revisit))throw Error('小区编号重复，请重新勘测原小区或更换编号')
+ }
  for(const id of keepIds)if(!objects.has(id))throw Error('找不到保留对象 '+id)
  const n=(key:keyof typeof DISTRICT_DEFAULTS,lo:number,hi:number,label:string)=>integer(a[key],lo,hi,label,DISTRICT_DEFAULTS[key])
  const mainWidth=n('mainWidth',3,21,'主干路宽度'),branchWidth=n('branchWidth',3,21,'支路宽度')
@@ -133,6 +163,7 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  return {
   ...(a.shaded?{shaded:true}:{}),
   ...(entrance?{entranceDesign:entrance}:{}),
+  ...(estate?{estate}:{}),
   ...(a.appearance?{appearance:a.appearance}:{}),
   ...(revisit?{revisit}:{}),
   ...(a.city===undefined?{}:{city:citySpec(project,area,a.city)}),
@@ -150,6 +181,13 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  * water setbacks, existing objects or protections. */
 export function districtRevision(project:Project,previous:DistrictCandidate,raw:unknown){
  const base=districtSpec(project,previous.spec)
+ if(base.estate){
+  const input=fields(raw,['estate'],'小区重算参数')
+  const estate=moveGate(base.estate,input.estate)
+  const gate=estate.gates.find((g,i)=>g!==base.estate!.gates[i])!
+  const spec=districtSpec(project,{...base,estate})
+  return {edit:{estate:{gateKey:gate.key,gateOffset:gate.offset}} as DistrictRevision,spec}
+ }
  if(base.shaded)throw Error('林荫商住街的门面与树列需随楼栋一同重排。请排除地块或整片重新规划。')
  const input=fields(raw,['area','uses','lockLotIds','lockAreas','removeRoadIds','rebuildAffected','counts','gap','seed','excludedLotIds','styles','city'],'局部重算参数')
  if(input.rebuildAffected!==undefined&&typeof input.rebuildAffected!=='boolean')throw Error('请明确是否允许重排受影响的建筑')

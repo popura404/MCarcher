@@ -4,6 +4,10 @@
 *.png binary
 *.jpg binary
 *.zip binary
+# Text embedded by esbuild or copied verbatim into the desktop app.
+packs/**/*.md text eol=lf
+src/**/*.css text eol=lf
+src/index.html text eol=lf
 # Verification compares exact bytes of the published terrain recipes.
 docs/examples/*.json text eol=lf
 docs/verification/*.json text eol=lf
