@@ -6,7 +6,7 @@ import {design,type Project,type Road} from '../model'
 import {materialResolver} from '../terrain/properties'
 import type {TerrainGrid} from '../terrain/types'
 import {supportLayers} from '../urban/roads-site'
-import {carries,closed,gradeAccess,position,xyz} from './graph-access'
+import {carries,closed,position,walkConflict,xyz} from './graph-access'
 import {overlay,type Written} from './graph-overlay'
 import type {Issue,Junction,NetworkGraph,RouteMode} from './types'
 
@@ -124,12 +124,12 @@ export function routeSite(project:Project,grid:TerrainGrid,graph:NetworkGraph){
    return fault('ROUTE_BOUNDS','道路标高超出复核范围，请扩大选区高度后重新检查',c,roadId)
   const slope=slopes.get(roadId)
   if(slope)return slope
-  // An inadmissible shared lane can win an entire strip through a divided
-  // road. A same-owner walk across it would never trigger a road transition.
-  if(mode==='walk'&&c.junction)for(const id of c.roadIds??[]){
-   const other=roads.get(id)
-   if(other&&id!==roadId&&gradeAccess(road,other)==='forbidden')
-    return {...fault('ACCESS_FORBIDDEN','此处道路等级不允许直接步行接入',c,roadId),objectId:id}
+  if(mode==='walk'){
+   const conflict=walkConflict(road,c,roads)
+   if(conflict){
+    const message=conflict.code==='UNKNOWN_ROAD'?'缺少交汇道路信息':'此处道路等级不允许直接步行接入'
+    return {...fault(conflict.code,message,c,roadId),objectId:conflict.id}
+   }
   }
   const actual=written.get(x,y,z)
   if(actual?.owner!==roadId)return fault('OVERWRITE',actual?'路面已被 '+actual.owner+' 覆盖':'受保护或缺少设计路面',c,roadId)

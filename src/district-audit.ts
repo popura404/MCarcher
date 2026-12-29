@@ -13,6 +13,7 @@ const hints={
  NO_WALKABLE_PATH:'可达区域被封闭，请检查围墙、绕行缺口和高差。',
  UNKNOWN_CHUNK:'部分区块缺失或数据不完整，请补读存档后复查。',
  UNKNOWN_COLLISION:'形状或碰撞不确定，请在游戏中核对该方块。',
+ UNKNOWN_ROAD:'缺少路面归属或交汇道路信息，请刷新道路数据后复查。',
  SEARCH_LIMIT:'搜索到达边界或预算上限，请调整半径、检查高差或分批巡检。',
  NO_SIDEWALK_TARGET:'范围内没有可识别的人行道，请检查道路对象、路缘宽度与搜索范围。',
  NO_ENTRY_METADATA:'没有参数化主入口信息，请手工核对出入口。'
@@ -138,16 +139,26 @@ async function inspect(g:DistrictGrid,b:Building,lanes:Channels,result:DistrictB
  }
  result.openWidth=open.length
  if(blocked){
-  const {at,code}=blocked
-  if(open.length||doubt)add('ENTRY_PARTIAL',at)
-  else add(code,at,'error')
+  const {at,code,roadId}=blocked
+  if(open.length||doubt)add('ENTRY_PARTIAL',at,'warning',roadId)
+  else add(code,at,'error',roadId)
   if(g.get(at.x,at.y,at.z).previousId)add('OBJECT_OVERWRITE',at)
  }
- if(doubt){add(doubt.code,doubt.at);report.complete=false}
+ if(doubt){add(doubt.code,doubt.at,'warning',doubt.roadId);report.complete=false}
  if(!open.length)return doubt?'unknown':'fail'
  result.entry=open[0].door
  result.start=open[0].outside
  if(report.entryOnly)return 'pass'
+
+ // Without a consistent road snapshot we cannot establish the nearest
+ // sidewalk or even its absence. Ignore superseded or protected surfaces.
+ if(doubt?.code==='UNKNOWN_ROAD')return 'unknown'
+ for(const {x,y,z,roadId} of g.unverifiedRoads){
+  const index=g.index(x,y,z)
+  if(y+2>g.box.maxY||g.cells[index].objectId!==roadId)continue
+  add('UNKNOWN_ROAD',{x,y,z},'warning',g.restricted.get(index)?.id)
+  return 'unknown'
+ }
 
  // A sidewalk is a goal only if the final support still belongs to that
  // road and the player can actually occupy the space above it.
@@ -208,8 +219,10 @@ export async function auditDistrict(ctx:SamplingContext,args:unknown,signal?:Abo
    openWidth:0,start:null,target:null,roadId:null,distance:null,bounds:g?.box??null}
   const add:AddIssue=(code,at,severity='warning',roadId)=>{
    const cell=code==='SEARCH_LIMIT'||code==='NO_SIDEWALK_TARGET'?null:at&&g?.get(at.x,at.y,at.z)
+   const hint=roadId&&(code==='ENTRY_BLOCKED'||code==='ENTRY_PARTIAL')?
+    roadId===cell?.objectId?'入口脚下路面禁止步行，请检查道路等级与过街设置。':'同层交汇的道路等级不允许直接步行接入，请检查道路分层或改道。':hints[code]
    report.issues.push({code,severity,buildingId:o.id,blockerId:cell?.objectId??null,at,
-    state:cell?.state??null,source:cell?.source??null,hint:hints[code],
+    state:cell?.state??null,source:cell?.source??null,hint,
     ...(cell?.previousId?{previousId:cell.previousId}:{}),...(roadId?{roadId}:{}),
     ...(cell?.protected?{protected:true}:{}),...(cell?.blockEntity?{blockEntity:true}:{}),
     ...(cell?.baseUnknown?{baseUnknown:true}:{})})

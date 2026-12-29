@@ -1,9 +1,10 @@
 import {AIR,buildingGeometry,clipBounds,inBounds,type Emit,type RoadSurface} from '../engine/index.ts'
 import {roadBudget,type SamplingContext} from './agent-sample'
 import {groundBlock} from './eyedropper'
-import {bounds,design,dims,key,touches,type Bounds,type Chunk} from './model'
+import {bounds,design,dims,key,touches,type Bounds,type Chunk,type Road} from './model'
 import type {BlockInfo} from './registry'
 import {materialResolver} from './terrain/properties'
+import {canWalk,walkConflict,type WalkConflict} from './transport/graph-access'
 
 export interface DistrictCell {
  state:string|null
@@ -17,12 +18,29 @@ export interface DistrictCell {
 const missing:DistrictCell={state:null,source:'unknown'}
 export class SearchLimit extends Error {}
 
+/** A mixed raster tile also supplies a detailed cell for ordinary roads.
+ * The owner determines road type, and a crossing alone is never a goal. */
+export function districtRoadAccess(s:RoadSurface,roads:ReadonlyMap<string,Road>):'target'|'through'|WalkConflict{
+ const road=roads.get(s.roadId),c=s.cell
+ if(!road)return {code:'UNKNOWN_ROAD',id:s.roadId}
+ if(c){
+  const conflict=walkConflict(road,c,roads)
+  if(conflict)return conflict
+ }
+ if(!road.network)return s.kind==='sidewalk'&&!c?.lamp?'target':'through'
+ if(!c)return {code:'UNKNOWN_ROAD',id:road.id}
+ const path=c.kind==='sidewalk'||c.kind==='path'||c.kind==='shared'
+ if(!canWalk(road)||!path&&!c.crossing)return {code:'ACCESS_FORBIDDEN',id:road.id}
+ return path&&!c.lamp?'target':'through'
+}
+
 /** Each entrance gets its own small vertical window, never a union of distant
  * sites. Equal terrain and palette samples share immutable cell records. */
 export class DistrictGrid {
  readonly cells:DistrictCell[]
  readonly sidewalks:RoadSurface[]=[]
- readonly restricted=new Map<number,string>()
+ readonly restricted=new Map<number,WalkConflict&{owner:string}>()
+ readonly unverifiedRoads:RoadSurface[]=[]
  readonly interior:Uint8Array
  incomplete=false
  private width:number
@@ -70,6 +88,8 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
   slice=performance.now()
  }
  check()
+ const roads=new Map<string,Road>()
+ for(const o of objects)if(o.kind==='road'&&!o.hidden)roads.set(o.id,o)
 
  function populate(c:Chunk,grids:DistrictGrid[]){
   // History restoration is destructive. Isolate it even for providers that
@@ -189,14 +209,15 @@ export function districtSampler(vp:SamplingContext,signal?:AbortSignal){
    g.cells[i]=cell
   }
   emit.source=id=>{owner=id}
-  const pedestrian=new Set(vp.project.objects.filter(o=>o.kind==='road'&&o.network?.pedestrians&&o.network.grade!=='L1').map(o=>o.id))
   emit.roadSurface=s=>{
-   const c=s.cell
-   if(!c){if(s.kind==='sidewalk')g.sidewalks.push(s);return}
-   const path=c.kind==='sidewalk'||c.kind==='path'||c.kind==='shared'
-   if(pedestrian.has(s.roadId)&&(path||c.crossing)){
-    if(path&&!c.lamp)g.sidewalks.push(s)
-   }else g.restricted.set(g.index(c.x,c.y,c.z),s.roadId)
+   const access=districtRoadAccess(s,roads)
+   if(access==='target')g.sidewalks.push(s)
+   if(typeof access==='string')return
+   g.restricted.set(g.index(s.x,s.y,s.z),{owner:s.roadId,...access})
+   if(access.code==='UNKNOWN_ROAD'){
+    g.unverifiedRoads.push(s)
+    g.incomplete=true
+   }
   }
   for(let z=b.minZ;z<=b.maxZ;z+=32)for(let x=b.minX;x<=b.maxX;x+=32){
    await pause()

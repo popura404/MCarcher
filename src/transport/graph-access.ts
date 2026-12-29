@@ -1,5 +1,5 @@
 import type {Point,Road} from '../../engine/model.ts'
-import type {RoadGrade} from '../../engine/road-types.ts'
+import type {GradedCell,RoadGrade} from '../../engine/road-types.ts'
 import type {RouteMode} from './types'
 
 export type AccessRule='ramp'|'junction'|'walk'|'forbidden'
@@ -20,6 +20,22 @@ export function accessRule(from:RoadGrade,to:RoadGrade):AccessRule{
  return ACCESS_MATRIX[from][Number(to.slice(1))-1]
 }
 export const gradeAccess=(a:Road,b:Road)=>accessRule(a.network?.grade??'L4',b.network?.grade??'L4')
+
+// A shared lane can win an entire strip across an expressway without a
+// change of owner. Inspect only contributors merged on this same deck.
+export type WalkConflict={id:string,code:'ACCESS_FORBIDDEN'|'UNKNOWN_ROAD'}
+export function walkConflict(road:Road,cell:GradedCell,roads:ReadonlyMap<string,Road>):WalkConflict|undefined{
+ if(!cell.junction)return
+ let missing:string|undefined
+ if(!cell.roadIds?.length)missing=road.id
+ for(const id of cell.roadIds??[]){
+  if(id===road.id)continue
+  const other=roads.get(id)
+  if(!other)missing??=id
+  else if(gradeAccess(road,other)==='forbidden')return {id,code:'ACCESS_FORBIDDEN'}
+ }
+ if(missing!==undefined)return {id:missing,code:'UNKNOWN_ROAD'}
+}
 export const xyz=({x,y,z}:Point):Point=>({x,y,z})
 export const same=(a:Point,b:Point)=>a.x===b.x&&a.y===b.y&&a.z===b.z
 export const position=(a:Point)=>a.x+','+a.y+','+a.z
