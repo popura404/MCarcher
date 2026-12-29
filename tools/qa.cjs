@@ -79,6 +79,7 @@ async function main(){
    assert.deepEqual(errors,[]);return
   }
   if(process.argv.includes('--brush-bench'))return await require('./brush-bench.cjs')({a,page,loc,action,shot,output,errors})
+  if(process.argv.includes('--rivers'))return await require('./rivers-qa.cjs')({a,page,loc,action,choose,settle,shot,output,errors,force})
   for(const name of ['terrain-samples','terrain','biomes','bundle']){
    if(process.argv.includes('--'+name))return await require('./terrain-qa.cjs')({a,page,loc,action,choose,settle,shot,set,output,errors,force,name})
   }

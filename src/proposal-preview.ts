@@ -31,7 +31,7 @@ function cityHeight(items:Item[],ground:number){
 
 /** Reuse the editor's streamed tiles and local models. The real project,
  * document history and selected design IDs never become preview state. */
-export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{cityStage?:string;network?:boolean;nature?:boolean;frame?:Bounds;independent?:Project;building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
+export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{cityStage?:string;network?:boolean;nature?:boolean|'river';frame?:Bounds;independent?:Project;building?:boolean;district?:boolean;style?:boolean;cut?:number;locate?:Point;site?:Bounds;previous?:Item[]}={}){
  if(showing||!modal.open||vp.project!==p)throw Error('工程已变化，请重新复核')
  const changed=changedItems(p.objects,objects)
  const removed=options.network?p.objects.filter(r=>r.kind==='road'&&!objects.some(o=>o.id===r.id)):[]
@@ -56,7 +56,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{ci
  const shell=document.createElement('section')
  const targets=changes.map((o,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(o.name.slice(0,40))+'</option>').join('')
  shell.id='mapPreview'
- const title=options.cityStage?'联合规划 · '+esc(options.cityStage):options.network?'多级道路预览':options.nature?'自然环境预览':options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
+ const title=options.cityStage?'联合规划 · '+esc(options.cityStage):options.network?'多级道路预览':options.nature==='river'?'河道预览':options.nature?'自然环境预览':options.style?'风格预览':options.district?'街区预览':options.building?'建筑预览':'提案预览'
  shell.innerHTML='<div class="previewBar"><b>'+title+'</b><select id="previewTarget" aria-label="查看提案中的对象"><option value="-1">'+(changes.length?(options.cityStage?'复核主体 · ':'全部改动 · ')+changes.length+' 项':'原场地')+'</option>'+targets+'</select>'+
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
   '<i class="sep"></i>'+(previous?button('previous','History','上一方案'):'')+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+

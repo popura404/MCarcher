@@ -83,6 +83,10 @@ aside{min-width:0;min-height:0;display:flex;flex-direction:column;background:var
 .integrations svg{color:var(--dim)}
 .integrations button>*:last-child{margin-left:auto}
 .integrations button>svg:last-child{width:14px}
+@media(max-height:780px){
+ .integrations{gap:1px;padding:6px 9px}
+ .integrations button{height:31px}
+}
 #agentLink small:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 #workspace{position:relative;display:flex;min-width:0;min-height:0;flex-direction:column}
 .toolstrip,.aside-title{display:flex;align-items:center;justify-content:space-between;height:49px;flex:none;border-bottom:1px solid var(--line);padding:0 10px;gap:4px;background:var(--pane)}
@@ -525,3 +529,20 @@ dialog:has(#selectionInput),dialog:has(#selectionReview){width:560px}
 #selectionMaterials .swatch{width:16px;height:16px}
 #inspector #selectionPanel .pair:has(>.wide)+.pair:has(>.wide){margin-top:0}
 #selectionPanel p.warn{color:var(--warn)}
+#rvShelf{width:620px}
+#rvShelf form,#rvPresets section{display:flex;align-items:center;gap:8px}
+#rvShelf form input{flex:1}
+#rvPresetQuery{width:100%;margin-bottom:8px}
+#rvShelf .heading{justify-content:space-between}
+#rvShelf .content .heading{border:0;padding:6px 0}
+#rvShelf .content .heading button{color:var(--a);font-size:12px}
+#rvPresets{max-height:min(38vh,420px);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+#rvPresets section{padding:12px}
+#rvPresets section+section{border-top:1px solid var(--line)}
+#rvPresets section>svg{width:76px;height:44px;margin-right:6px;shape-rendering:crispEdges}
+#rvPresets section>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#rvPresets section small{display:block;margin-top:3px}
+#rvPresets section button[data-act]:has(svg){padding:0;color:var(--dim)}
+#rvPresets p{text-align:center;padding:22px 0}
+#rvShelfNote{color:var(--ok);min-height:20px;max-height:64px;overflow:auto;user-select:text}
+#rvShelfNote.error{color:var(--warn)}

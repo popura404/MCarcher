@@ -1,3 +1,4 @@
+import {version as appVersion} from '../package.json'
 import {makeBuilding,makePrefab,makeRoad,buildingPlan,AIR} from '../engine/index.ts'
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
 import {sample} from './sample'
@@ -88,7 +89,7 @@ const toolIcons:Record<string,string>={select:'MousePointer2',pan:'Hand',road:'R
 const tips:Record<string,string>={select:'拖动所选对象 · 右键平移 · 中键旋转',pan:'拖动平移 · 滚轮缩放',road:'左键放路点 · 右键或回车完成',building:'拖出建筑占地 · 单击放置默认建筑',area:'拖动框选 · Ctrl+C 复制 · Ctrl+V 粘贴 · Delete 清空',brush:'拖动绘制 · Shift 清除 · Alt 单击吸取方块'}
 const mapTip='滚轮缩放 · 右键平移 · 双击对象聚焦'
 const xy=(o:Point)=>o.x+' / '+o.y+' / '+o.z
-const objIcon=(o:Item)=>o.kind==='road'?'Route':o.kind==='terrain'?'Mountain':o.kind==='prefab'?'Boxes':o.style==='shop'?'Store':o.style==='residential'?'House':'Warehouse'
+const objIcon=(o:Item)=>o.kind==='road'?'Route':o.kind==='terrain'?(o.nature?.operation==='river'?'Waves':'Mountain'):o.kind==='prefab'?'Boxes':o.style==='shop'?'Store':o.style==='residential'?'House':'Warehouse'
 const btns=(s:string)=>'<div class="row">'+s+'</div>'
 const b=(act:string,ic:string,txt:string)=>btn(act,ic,txt,'','wide bordered')
 const ico=(act:string,i:string,title:string,cls='')=>btn(act,i,'',title,'tiny '+cls)
@@ -112,7 +113,7 @@ async function autosave(){
 function mark(value=true){
  dirty=value;window.studio.dirty(value)
  $('name').classList.toggle('dirty',value);$('name').textContent=p.name
- document.title=(dirty?'* ':'')+p.name+' · 方域 MCarcher'
+ document.title=(dirty?'* ':'')+p.name+' · 方域 MCarcher v'+appVersion
  clearTimeout(auto)
  if(value)auto=window.setTimeout(()=>void autosave(),3500)
 }
@@ -282,7 +283,7 @@ function inspector(){
  el.dataset.id=selected
  if(vp.original){el.innerHTML=section('原存档对照','<p>正在查看上次保存退出后的实际方块。设计草稿暂时隐藏。点击下方按钮或按 Q 返回编辑。</p>'+b('original','Eye','返回设计'));return}
  if(tool==='area'&&area){
-  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('地形',b('nature','Mountain','自然环境'))+section('街区规划',b('network','Route','多级道路与交通')+b('planDistrict','MapPinned','在选区内规划街区')+b('styleManager','Paintbrush','为选区套用风格')+b('inspectDistrict','Footprints','巡检选区内的入口'))
+  el.innerHTML=selectionPanel(area,vp.world,clipboard)+section('地形',b('nature','Mountain','自然环境')+b('river','Waves','河流与水系'))+section('街区规划',b('network','Route','多级道路与交通')+b('planDistrict','MapPinned','在选区内规划街区')+b('styleManager','Paintbrush','为选区套用风格')+b('inspectDistrict','Footprints','巡检选区内的入口'))
   return
  }
  if(tool==='brush'){
@@ -293,7 +294,7 @@ function inspector(){
   return
  }
  if(!o||tool==='building'||tool==='area'){
-  el.innerHTML=section(tool==='building'?'新建筑':tool==='area'?'选区操作':'工程视图','<p>'+(tool==='building'?'拖出矩形占地，选择仓库、住宅或商铺。单击使用默认尺寸。':tool==='area'?'拖动指定范围，可按 Y 高度保护旧建筑或提取投影。':'选择道路、建筑或投影调整尺寸和材质。')+'</p>'+b('road','Route','绘制道路')+b('building','Building2','新建建筑')+b('area','SquareDashed','框选范围'))+section('工程工具',b('network','Route','多级道路与交通')+b('nature','Mountain','自然环境')+b('height','Mountain','导入灰度 PNG')+b('import','Boxes','导入建筑投影')+b('goto','LocateFixed','跳转坐标')+(vp.world?b('dimension','Layers2','切换维度'):b('base','Layers2','设置平地高度')))
+  el.innerHTML=section(tool==='building'?'新建筑':tool==='area'?'选区操作':'工程视图','<p>'+(tool==='building'?'拖出矩形占地，选择仓库、住宅或商铺。单击使用默认尺寸。':tool==='area'?'拖动指定范围，可按 Y 高度保护旧建筑或提取投影。':'选择道路、建筑或投影调整尺寸和材质。')+'</p>'+b('road','Route','绘制道路')+b('building','Building2','新建建筑')+b('area','SquareDashed','框选范围'))+section('工程工具',b('network','Route','多级道路与交通')+b('river','Waves','河流与水系')+b('nature','Mountain','自然环境')+b('height','Mountain','导入灰度 PNG')+b('import','Boxes','导入建筑投影')+b('goto','LocateFixed','跳转坐标')+(vp.world?b('dimension','Layers2','切换维度'):b('base','Layers2','设置平地高度')))
   return
  }
  let s=section('',btns(icon(objIcon(o))+input('name',o.name,'text','maxlength="80"')+ico('focus','Scan','聚焦')+ico('lock:'+o.id,o.locked?'Lock':'LockOpen',o.locked?'解锁':'锁定'))+'<p class="code">'+(o.kind==='road'?'约 '+lengthOf(o)+' 格 · '+o.points.length+' 个节点':dims(bounds(o)).join(' × ')+' 格')+'</p>')
@@ -322,8 +323,10 @@ function inspector(){
   }
  }else if(o.kind==='terrain'&&o.nature){
   const n=o.nature
-  s+=propertyGroup('自然环境','<p>'+esc(terrainNames[n.operation]??n.operation)+' · 修订 '+n.revision+'</p><p>'+n.chunks.length+' 个区块 · 种子 '+n.seed+'</p>'+
-   b('natureEdit','RefreshCw','编辑及重新试算')+b('nature','Mountain','在此范围添加图层'))
+  const river=n.operation==='river'&&Array.isArray(n.parameters.segments)
+  s+=propertyGroup(river?'河流与水系':'自然环境','<p>'+esc(terrainNames[n.operation]??n.operation)+
+   (river?' · '+(n.parameters.segments as unknown[]).length+' 段':'')+' · 修订 '+n.revision+'</p><p>'+n.chunks.length+' 个区块 · 种子 '+n.seed+'</p>'+
+   b('natureEdit',river?'Waves':'RefreshCw',river?'编辑河段与左右岸':'编辑及重新试算')+b('nature','Mountain','在此范围添加图层'))
  }else{
   s+=propertyGroup('位置 · 方块坐标',pair(fx('x','X',o.x),fx('z','Z',o.z))+fx('y',o.kind==='terrain'?'原地面 Y':'基准 Y',o.y,-2048,2047))
   if(o.kind==='building'){
@@ -1210,7 +1213,7 @@ async function act(command:string){
     vp.focus(extent)
    },{road,inspect:cmd==='networkInspect',copy:cmd==='networkCopy',remove:cmd==='networkRemove',controls:draft.length?draft:undefined})
   }
-  case 'nature':case 'natureEdit':{
+  case 'river':case 'nature':case 'natureEdit':{
    if(drag||draft.length)throw Error('请先完成当前绘制')
    const revision=version,selection=area
    const layer=o?.kind==='terrain'&&o.nature?o:undefined
@@ -1219,7 +1222,7 @@ async function act(command:string){
     commit(next,(initial?'重算':'添加')+item.name,item.id)
     tab='objects';node=0;switchTool('select')
     if(!initial)vp.focus(bounds(item))
-   },initial)
+   },initial,cmd==='river')
   }
   case 'styleManager':{
    if(drag||draft.length)throw Error('请先完成当前绘制，再管理工程风格')

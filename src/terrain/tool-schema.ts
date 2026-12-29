@@ -5,7 +5,8 @@ import {materialResolver} from './properties'
 import {parseRecipe,validateMix,type MaterialMix} from './recipes'
 import {object,numberIn as num,bool,items} from './spec-helpers'
 import {same} from './tool-geometry'
-import type {NatureTool,Outlet,RiverPoint,ShoreSettings,Stroke} from './tool-types'
+import type {NatureTool,Outlet,RiverBank,RiverPoint,RiverSegment,ShoreSettings,Stroke} from './tool-types'
+import {riverNames,riverPreset} from './river-presets'
 
 type Input=Record<string,unknown>
 function choice<const T extends string>(v:unknown,values:T[],label:string):T{
@@ -50,7 +51,7 @@ function outlet(v:unknown):Outlet{
  return {edge:choice(a.edge,['north','south','east','west'],'出口边界'),min,max}
 }
 function bankSlope(v:unknown){return num(v??1,.05,16,'岸坡',false)}
-function riverPoints(input:unknown,level:number){
+function riverPoints(input:unknown,level:number,segments?:RiverSegment[]){
  const result:RiverPoint[]=[]
  for(const raw of items(input,'河流控制点',512,2)){
   const p=object(raw,['x','z','width','depth','level','drop','bankSlope'],'河流控制点')
@@ -58,8 +59,9 @@ function riverPoints(input:unknown,level:number){
   const drop=p.drop===undefined?false:bool(p.drop,'跌水口')
   if(next!==level&&!drop)throw Error('水位变化须在对应控制点设置跌水口')
   if(drop&&(!result.length||next>=level))throw Error('跌水口须在下游明确指定更低水位')
-  const q={x:coord(p.x),z:coord(p.z),width:num(p.width,2,512,'河宽',false),
-   depth:num(p.depth,1,128,'河深'),bankSlope:bankSlope(p.bankSlope),level:next,drop}
+  const segment=segments?.[Math.min(result.length,segments.length-1)]
+  const q={x:coord(p.x),z:coord(p.z),width:segment?.width??num(p.width,2,512,'河宽',false),
+   depth:segment?.depth??num(p.depth,1,128,'河深'),bankSlope:segment?.bankSlope??bankSlope(p.bankSlope),level:next,drop}
   if(result.length&&same(q,result.at(-1)!))throw Error('河流控制点不能相邻重合')
   result.push(q)
   level=next
@@ -67,10 +69,8 @@ function riverPoints(input:unknown,level:number){
  return result
 }
 
-/** Parse on every entry path, including recalculation of older projects.
- * Only immutable data and canonical full block states enter the layer. */
-export function validateNatureTool(raw:unknown,catalog?:CatalogData,archived=false):NatureTool{
- const kind=(raw as Input|null)?.kind,blocks=catalog?.blocks
+function materialReaders(catalog?:CatalogData,archived=false){
+ const blocks=catalog?.blocks
  const resolve=materialResolver(blocks)
  function state(value:unknown){
   const m=resolve(value as string)
@@ -95,6 +95,59 @@ export function validateNatureTool(raw:unknown,catalog?:CatalogData,archived=fal
   }
   return m
  }
+ return {state,materials,mix,resolve}
+}
+
+function segment(raw:unknown,index:number,mix:(v:unknown)=>MaterialMix):RiverSegment{
+ const label='第 '+(index+1)+' 段'
+ const a=object(raw,['preset','width','depth','bankSlope','bed','left','right','profile','nature'],label)
+ const preset=choice(a.preset,Object.keys(riverNames) as RiverSegment['preset'][],label+' 河道类型')
+ const base=riverPreset(preset)
+ const def=(value:unknown,fallback:unknown)=>value===undefined?fallback:value
+ function bank(side:'left'|'right'):RiverBank{
+  const name=label+(side==='left'?'左岸':'右岸')
+  const b=object(def(a[side],{}),['width','height','material','slope','steps','cap','wall','base','facilities'],name)
+  const width=num(def(b.width,base[side].width),0,64,name+'宽度')
+  const out:RiverBank={width,height:num(def(b.height,base[side].height),0,32,name+'高度'),
+   material:mix(def(b.material,base[side].material))}
+  if(b.slope!==undefined)out.slope=num(b.slope,0,16,name+'坡度',false)
+  if(b.steps!==undefined)out.steps=items(b.steps,name+'台阶',width,width).map(v=>num(v,0,32,name+'台阶高度'))
+  for(const k of ['cap','wall','base'] as const)if(b[k]!==undefined)out[k]=mix(b[k])
+  if(b.facilities!==undefined){
+   const f=object(b.facilities,['path','rail','lampSpacing','treeSpacing'],name+'沿岸设施')
+   out.facilities={path:bool(def(f.path,false),name+'步道'),rail:bool(def(f.rail,false),name+'栏杆'),
+    lampSpacing:num(def(f.lampSpacing,0),0,256,name+'路灯间距'),treeSpacing:num(def(f.treeSpacing,0),0,256,name+'树木间距')}
+  }
+  return out
+ }
+ const width=num(def(a.width,base.width),2,512,label+'水面宽度')
+ const out:RiverSegment={preset,width,depth:num(def(a.depth,base.depth),1,128,label+'水深'),
+  bankSlope:num(def(a.bankSlope,base.bankSlope),.05,16,label+'岸坡',false),
+  bed:mix(def(a.bed,base.bed)),left:bank('left'),right:bank('right')}
+ if(a.profile!==undefined){
+  out.profile=items(a.profile,label+'河床断面',width,width).map(v=>num(v,1,128,label+'断面水深'))
+  out.depth=Math.max(...out.profile)
+ }
+ if(a.nature!==undefined){
+  if(preset!=='natural')throw Error(label+'仅自然河可设置曲折、侵蚀和沙洲')
+  const n=object(a.nature,['meander','erosion','bars'],label+'自然河形态')
+  out.nature={meander:num(def(n.meander,0),0,1,'曲折度',false),erosion:num(def(n.erosion,0),0,1,'侵蚀程度',false),
+   bars:num(def(n.bars,0),0,1,'沙洲密度',false)}
+ }
+ return out
+}
+
+/** Presets carry no route or project catalog. Installation can defer checking
+ * mod registrations, but application always resolves them in the target project. */
+export function validateRiverSegment(value:unknown,catalog?:CatalogData,archived=false){
+ return segment(value,0,materialReaders(catalog,archived).mix)
+}
+
+/** Parse on every entry path, including recalculation of older projects.
+ * Only immutable data and canonical full block states enter the layer. */
+export function validateNatureTool(raw:unknown,catalog?:CatalogData,archived=false):NatureTool{
+ const kind=(raw as Input|null)?.kind,blocks=catalog?.blocks
+ const {state,materials,mix,resolve}=materialReaders(catalog,archived)
  function biome(value:unknown){
   if(archived&&typeof value==='string'&&value.length<=4096&&!value.startsWith('minecraft:')&&
     /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(value))return value
@@ -133,7 +186,7 @@ export function validateNatureTool(raw:unknown,catalog?:CatalogData,archived=fal
    return {kind,seed:seed(a),...line,...shore(a,!!line.line),...recipe(a)}
   }
   case 'river':case 'lake':case 'coast':{
-   const a=object(raw,[...waterFields,...(kind==='river'?['points']:['boundary','origin','depth','bankSlope'])],'水体')
+   const a=object(raw,[...waterFields,...(kind==='river'?['points','segments']:['boundary','origin','depth','bankSlope'])],'水体')
    const fluid=state(a.fluid??'minecraft:water').state
    if(fluid!=='minecraft:water[level=0]')throw Error('水体只接受静止源水')
    const outlets=a.outlets===undefined?[]:items(a.outlets,'出口',64,0).map(outlet)
@@ -144,7 +197,15 @@ export function validateNatureTool(raw:unknown,catalog?:CatalogData,archived=fal
     ...a.biome===undefined?{}:{biome:biome(a.biome)},...recipe(a),
     ...a.shore===undefined?{}:{shore:shore(object(a.shore,shoreFields,'岸带'),kind==='river')},
     ...a.bed===undefined?{}:{bed:mix(a.bed)}}
-   if(kind==='river')return {kind,...common,points:riverPoints(a.points,level)}
+   if(kind==='river'){
+    if(a.segments===undefined)return {kind,...common,points:riverPoints(a.points,level)}
+    if(a.bed!==undefined||a.shore!==undefined||a.recipe!==undefined)
+     throw Error('分段河道请分别设置各段河床与左右岸，不能同时指定整条河的材料或配方')
+    const segments=items(a.segments,'河段',511).map((s,i)=>segment(s,i,mix))
+    const points=riverPoints(a.points,level,segments)
+    if(segments.length!==points.length-1)throw Error('河段数量须等于控制点数量减一')
+    return {kind,...common,points,segments}
+   }
    const boundary=path(a.boundary,3,512)
    if(same(boundary[0],boundary.at(-1)!))boundary.pop()
    if(boundary.length<3)throw Error('水体边界需要至少三个顶点')

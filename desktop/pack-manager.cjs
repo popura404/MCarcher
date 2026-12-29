@@ -1,16 +1,27 @@
 'use strict'
 const fs=require('node:fs/promises')
 const {randomUUID}=require('node:crypto')
-const {installPack,readPack,removePack,setPackEnabled}=require('../world/pack-files.cjs')
-const {validateManifest}=require('../world/packs.cjs')
+const {installPack,readPack,removePack,setPackEnabled,manifestZip}=require('../world/pack-files.cjs')
+const {validateManifest,checkRiverEntries}=require('../world/packs.cjs')
 const {validateAdapter,refreshPacks}=require('../world/adapters.cjs')
 const {legacyManifest}=require('../world/pack-host.cjs')
-const {parseSkill}=require('../dist/pack-parser.cjs')
+const {parseSkill,validateRiverSegment}=require('../dist/pack-parser.cjs')
 const {readSkill,loadSkills}=require('../mcp/skill-files.cjs')
 
 function packManager(profile,changed){
  const home=process.env.MCARCHER_PACK_HOME||profile
- const validate=(m,files)=>validateManifest(m,files,validateAdapter,parseSkill)
+ const validate=(m,files)=>{
+  const names=validateManifest(m,files,validateAdapter,parseSkill)
+  for(const e of m.riverPresets??[])validateRiverSegment(e.segment,undefined,true)
+  return names
+ }
+ function exportRivers(entries){
+  checkRiverEntries(entries)
+  const manifest={format:'mcarcher-pack-1',id:'river-'+randomUUID(),version:'1.0.0',
+   title:entries.length===1?'河道 · '+entries[0].name:'我的河道预设',riverPresets:entries}
+  validate(manifest,{})
+  return manifestZip(manifest)
+ }
  const snapshot=()=>refreshPacks(parseSkill,home)
  let state=snapshot(),pending,tail=Promise.resolve()
  async function prepare(file){
@@ -56,7 +67,7 @@ function packManager(profile,changed){
   await changed(state.adapters)
   return state
  }
- return {prepare,get:()=>state,change:args=>{
+ return {prepare,exportRivers,get:()=>state,change:args=>{
   const next=tail.then(()=>change(args))
   tail=next.catch(()=>{})
   return next

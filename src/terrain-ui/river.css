@@ -1,0 +1,99 @@
+/* Keep selectors inside the river workspace. The terrain dialog shares
+   the same three columns and map controls. */
+.rvWorkspace #ntToolForm .ntFields,.rvWorkspace #rvInspector .ntFields{padding-block:12px}
+.rvWorkspace #ntToolForm h3,.rvWorkspace #rvInspector h3{font-size:13px;font-weight:600;letter-spacing:.03em}
+.rvWorkspace .ntFields .pair .field{margin:5px 0}
+.rvWorkspace .ntFields input:invalid{border-color:var(--warn)}
+.rvWorkspace #ntToolForm .pair+.pair,.rvWorkspace #ntToolForm .field+.pair{margin-top:0}
+.rvWorkspace #rvChoice{min-height:31px;display:grid;align-items:center;margin-bottom:7px}
+.rvWorkspace #rvChoice>*{margin:0}
+.rvWorkspace #rvChoice select{flex:1;font-weight:600}
+.rvPresets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.rvPresets button{border:1px solid #414955;justify-content:flex-start;padding:0 8px;gap:7px;font-size:12px}
+.rvWorkspace #rvLibrary{color:var(--a)}
+.rvPresets button[aria-pressed=true]{background:#1c3d52;border-color:#589ecc;color:#d8f4ff}
+.rvPresets button[aria-pressed=true]::after{content:"";width:5px;height:5px;border-radius:50%;margin-left:auto;background:#90deff}
+.rvPresets button svg{width:29px;height:13px}
+.rvWorkspace #rvSloped .field{margin-top:2px}
+.rvWorkspace .rvMaterial,.rvWorkspace .rvActions{display:flex;align-items:center;gap:5px}
+.rvWorkspace .rvMaterial label{flex:1}
+.rvWorkspace .rvMaterial input{font:12px var(--nums);padding-inline:6px}
+.rvWorkspace .rvMaterial button:has(svg:only-child){width:30px;padding:0;color:var(--a)}
+.rvWorkspace .rvActions{margin-top:5px}
+.rvWorkspace .rvActions button{flex:1;padding-inline:5px;font-size:12px}
+.rvWorkspace #rvInspector input[type=number]{height:29px;padding:0 5px}
+.rvWorkspace #rvInspector input[type=number]::-webkit-inner-spin-button{appearance:none}
+.rvWorkspace #rvInspector .pair{gap:10px}
+.rvWorkspace #rvInspector .pair .field{gap:6px}
+.rvWorkspace #rvInspector .pair button,.rvWorkspace #rvInspector .rvMaterial button{
+ display:inline-flex;align-items:center;justify-content:center;height:30px;text-align:center;padding:0 4px;
+}
+.rvWorkspace #rvInspector .rvMaterial button{width:30px;flex:none}
+.rvWorkspace #rvInspector .ntFields:has(#rvLeftHint) h3{color:#83e0b1}
+.rvWorkspace #rvInspector .ntFields:has(#rvRightHint) h3{color:#ffcd83}
+.rvWorkspace #rvInspector output{margin:0}
+.rvWorkspace #rvInspector .ntFields{padding-block:10px}
+.rvWorkspace #rvInspector h3{margin-bottom:5px}
+.rvWorkspace #rvInspector .ntFields:first-child h3{float:left}
+.rvWorkspace #rvInspector .ntFields .field{margin:4px 0}
+.rvWorkspace #rvInspector .ntFields:first-child .field{margin:7px 0 0}
+.rvWorkspace #rvInspector #rvSectionTitle{text-align:right}
+.rvWorkspace #rvSectionTitle{font-size:12px;color:#a3d6f0;margin-bottom:7px}
+.rvWorkspace #rvSection{clear:both;background:#161d25;border:1px solid var(--line);border-radius:5px}
+.rvWorkspace #rvSection svg{display:block;width:100%;max-height:150px;fill:#d2e3f2;font-size:13px}
+.rvWorkspace #rvInspector #rvDraw,.rvWorkspace #rvInspector [id$=Reset],.rvWorkspace #ntToolForm #rvResetProfile{
+ display:flex;align-items:center;justify-content:center;width:100%;margin-top:6px;padding:0 5px;height:29px;color:var(--a);font-size:12px
+}
+.rvWorkspace #rvInspector #rvDraw[aria-expanded=true]{background:var(--selected)}
+.rvWorkspace #rvInspector #rvHistory{margin-top:6px;gap:5px}
+.rvWorkspace #rvInspector #rvHistory button{gap:4px;padding-inline:2px;white-space:nowrap;color:var(--a)}
+.rvWorkspace #rvInspector summary,.rvWorkspace #rvNatural summary{font-size:12px;line-height:1.45}
+.rvWorkspace .rvFacility,.rvWorkspace .rvTuning{display:flex;align-items:center;gap:9px}
+.rvWorkspace .rvFacility .field:first-child{flex:0 0 39%}
+.rvWorkspace .rvFacility .field:last-child,.rvWorkspace .rvTuning .field{flex:1}
+.rvWorkspace .rvFacility input[type=number]{max-width:69px}
+.rvWorkspace .rvTuning span{min-width:52px}
+.rvWorkspace .rvTuning input[type=range]{padding:0;height:18px}
+.rvWorkspace #ntForm .rvTuning input[type=number]{flex:0 0 61px}
+.rvWorkspace #ntViewer{position:relative}
+.rvWorkspace #rvDrawing{
+ position:absolute;inset:0;z-index:2;background:var(--bg);overflow:auto;
+ display:flex;flex-direction:column;container-type:inline-size
+}
+.rvWorkspace .rvDrawTitle{display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--line);padding:8px 12px;background:var(--pane)}
+.rvWorkspace #rvDrawInfo{font-size:12px;color:var(--dim)}
+.rvWorkspace #rvDone{margin-left:auto;padding-inline:8px;color:var(--a)}
+.rvWorkspace .rvDrawBody{width:100%;padding:14px;margin:auto;max-width:1000px}
+.rvWorkspace #rvDrawing #rvSection{touch-action:none;cursor:crosshair;border-color:#394c5e}
+.rvWorkspace #rvDrawing #rvSection svg{display:block;max-height:none;font-size:14px}
+.rvWorkspace .rvPrecision,.rvWorkspace #rvArray{display:flex;align-items:center;gap:12px;margin:9px 0}
+.rvWorkspace .rvPrecision .field{flex:1;gap:6px;min-width:0;margin:0}
+.rvWorkspace .rvPrecision select,.rvWorkspace .rvPrecision input{width:0;flex:1}
+.rvWorkspace #rvArray input{font:13px var(--nums);letter-spacing:.08em}
+.rvWorkspace #rvDrawing input:invalid{border-color:var(--warn)}
+.rvWorkspace #rvDrawNote:not(.warn){color:var(--dim)}
+@container(max-width:570px){
+ .rvWorkspace .rvDrawBody{padding:8px}
+ .rvWorkspace .rvPrecision,.rvWorkspace #rvArray{gap:6px}
+ .rvWorkspace .rvPrecision .field{flex-direction:column;align-items:start}
+ .rvWorkspace .rvPrecision select,.rvWorkspace .rvPrecision input{width:100%;flex:none}
+ .rvWorkspace #rvDrawing #rvSection svg{font-size:18px}
+}
+.rvWorkspace #rvNodes .field select{flex:1}
+.rvWorkspace #ntReview #ntStats:empty::after{display:none}
+.rvWorkspace .rvResult>summary{padding:11px 13px;border-bottom:1px solid var(--line);cursor:pointer;color:var(--ok)}
+@media(max-height:800px){
+ .rvWorkspace #rvInspector .ntFields{padding-block:8px}
+ .rvWorkspace #rvInspector .ntFields:first-child p{display:none}
+ .rvWorkspace #rvInspector #rvSection svg{max-height:121px}
+}
+@media(max-width:1170px){
+ .rvPresets button{padding:0 5px;gap:5px}
+ .rvPresets button svg{width:23px}
+ .rvPresets button[aria-pressed=true]::after{display:none}
+}
+@media(max-width:1000px){
+ .rvWorkspace #rvInspector{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rvWorkspace #rvInspector .ntFields:first-child{grid-row:span 2}
+ .rvWorkspace #rvInspector .ntFields:last-of-type{grid-column:1/-1}
+}

@@ -14,7 +14,7 @@ $name = "MCarcher-$version-win-x64"
 if ($report.target -cne $name -or $report.version -cne $version -or $report.filesUnchanged -ne $true) {
     throw 'The portable audit does not identify an unchanged build for this version.'
 }
-foreach ($scene in 'smoke','road-network','mcp','city-planning','packs','skills') {
+foreach ($scene in 'smoke','road-network','mcp','city-planning','packs','skills','rivers') {
     if (-not $report.desktop.$scene) { throw "No desktop audit for $scene" }
 }
 $base = Join-Path $root $(if ($Trial) { ".qa/portable-$Trial" } else { 'release' })

@@ -12,6 +12,7 @@ import {defaultRecipe} from './recipes'
 import {readGrid,inspectGrid,raster,type Inspection} from './inspect'
 import {createGrid} from './grid'
 import {reviewReplacement,type ReplacementStats} from './replacement'
+import {riverCoverConflict} from './river-replacement'
 import {stageLayer} from './stage'
 import type {NatureStats} from './types'
 
@@ -112,6 +113,10 @@ export async function previewNature(source:SamplingContext,raw:unknown,options:P
   if(['minX','maxX','minZ','maxZ','minY','maxY'].some(k=>area[k as keyof Bounds]!==b[k as keyof Bounds])&&
     p.objects.some(o=>o.kind!=='terrain'&&touches(bounds(o),b)))
    throw Error('重算范围变化会影响已有对象的地基，请保留原范围或先移动受影响对象')
+  if(result.ready&&spec.kind==='river'&&spec.segments&&index+1<p.objects.length){
+   const conflict=riverCoverConflict(p,p.objects.slice(index+1),target,spec,result.item,check)
+   if(conflict){result.ready=false;result.stats.problems.push(conflict)}
+  }
  }
  let replacement:ReplacementStats|undefined
  const replacing=old?.nature&&(spec.kind==='heightmap'||spec.kind==='strata')

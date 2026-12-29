@@ -1,6 +1,9 @@
 import type {Adapter} from './adapters.cjs'
+export type RiverEntry={name:string,segment:unknown}
+export function checkRiverEntries(entries:unknown):asserts entries is RiverEntry[]
 export type Manifest=Partial<Omit<Adapter,'format'|'title'>> & {
  format:string,id:string,title:string,version?:string,documents?:string[]
+ riverPresets?:RiverEntry[]
 }
 export type Pack={manifest:Manifest,files:Record<string,string>,origin:'builtin'|'local'|'external'|'legacy',enabled:boolean,rulesLoaded?:boolean}
 export function setPacks(packs:Pack[]):void

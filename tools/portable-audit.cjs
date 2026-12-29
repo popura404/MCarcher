@@ -87,7 +87,7 @@ async function inspectPackage(){
   assert((await fs.stat(path.join(app,'dist',name))).size>0)
  const names=Object.keys(sums).filter(n=>n.startsWith('示例/'))
  for(const file of ['v0.3-city.mcs','v0.9-shaded.mcs'])assert(names.includes('示例/'+file),file)
- assert.deepEqual(names.filter(n=>n.endsWith('.zip')).sort(),['示例/v0.7-source.zip','示例/v0.9-strata-source.zip'])
+ assert.deepEqual(names.filter(n=>n.endsWith('.zip')).sort(),['示例/v0.10-river-presets.zip','示例/v0.7-source.zip','示例/v0.9-strata-source.zip'])
  const expected={'city-site.mcs':city.source,'city.mcs':city.finished,'city-sparse.mcs':city.changed,
   'scale-site.mcs':scale.geology.initial,'scale-site-r2.mcs':scale.source,'scale.mcs':scale.finished,
   'scale-sparse.mcs':scale.changed,'strata-source.zip':scale.geology.sample}
@@ -96,7 +96,7 @@ async function inspectPackage(){
  for(const name of projects)assert.equal((await project(path.basename(name))).world,undefined,name)
  const guide=preflight?source('使用说明.txt').toString('utf8'):await fs.readFile(source('使用说明.txt'),'utf8')
  assert(guide.includes(version)&&guide.includes(city.prompt))
- for(const [file] of guide.matchAll(/(?:v0\.[3-9]-[a-z0-9-]+\.(?:mcs|zip|json|png)|[a-z0-9.-]+\.jar)/g))
+ for(const [file] of guide.matchAll(/(?:v0\.(?:[3-9]|10)-[a-z0-9-]+\.(?:mcs|zip|json|png)|[a-z0-9.-]+\.jar)/g))
   assert(sums[(file.endsWith('.jar')?'Forge/':'示例/')+file],file)
  const screenshots=[]
  for(const key of Object.keys(sums))if(key.startsWith('截图/'))screenshots.push(await image(source(key)))
@@ -216,6 +216,7 @@ async function inspectScene(name,output,text){
  checkPackScene(name,text)
  if(name==='packs')for(const tag of ['pack-install','pack-sources','pack-review','pack-off','pack-restored'])await shot(tag)
  if(name==='skills')for(const tag of ['skills','skills-ai'])await shot(tag)
+ if(name==='rivers')for(const tag of ['river-draw-1366','river-library','river-terrace','river-shoals'])await shot(tag)
  // qa.cjs itself checks the opened project name after the renderer settles.
  // The earlier boot log can still contain the splash title.
  if(name==='smoke')await shot('first')
@@ -280,7 +281,7 @@ async function check(){
   assert(path.isAbsolute(relative)||relative.split(path.sep)[0]==='..','验收目录须位于便携包以外')
   await fs.mkdir(base)
   report.desktop={}
-  for(const name of ['smoke','road-network','mcp','city-planning','packs','skills']){
+  for(const name of ['smoke','road-network','mcp','city-planning','packs','skills','rivers']){
    console.error('便携包验收 '+name)
    report.desktop[name]=await desktop(name,base)
   }

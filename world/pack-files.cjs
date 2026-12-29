@@ -293,4 +293,28 @@ async function removePack(userDir,id){
  })
 }
 
-module.exports={readPacks,readPack,installPack,setPackEnabled,removePack}
+// Single stored entry for data-only packs. Never derive a path from the preset title.
+function manifestZip(manifest){
+ const data=Buffer.from(JSON.stringify(manifest))
+ check(data.length<=MANIFEST,'扩展包清单不能超过 512 KiB，请减少预设或材料种类')
+ const name=Buffer.from('pack.json')
+ const local=Buffer.alloc(30),dir=Buffer.alloc(46),end=Buffer.alloc(22)
+ local.writeUInt32LE(0x04034b50)
+ local.writeUInt16LE(20,4)
+ local.writeUInt16LE(33,12) // 1980-01-01
+ local.writeUInt32LE(crc32(data),14)
+ local.writeUInt32LE(data.length,18)
+ local.writeUInt32LE(data.length,22)
+ local.writeUInt16LE(name.length,26)
+ dir.writeUInt32LE(0x02014b50)
+ dir.writeUInt16LE(20,4)
+ local.copy(dir,6,4,30)
+ end.writeUInt32LE(0x06054b50)
+ end.writeUInt16LE(1,8)
+ end.writeUInt16LE(1,10)
+ end.writeUInt32LE(dir.length+name.length,12)
+ end.writeUInt32LE(local.length+name.length+data.length,16)
+ return Buffer.concat([local,name,data,dir,name,end])
+}
+
+module.exports={readPacks,readPack,installPack,setPackEnabled,removePack,manifestZip}

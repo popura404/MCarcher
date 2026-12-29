@@ -2,6 +2,7 @@ import {shoreDistances} from './factors'
 import type {TerrainGrid,TerrainSink} from './types'
 import type {BasinTool,RiverTool,XZ} from './tool-types'
 import {cross,inside,lerp,neighbours,projection,raster} from './tool-geometry'
+import {interpolate,riverLayout,type RiverLayout} from './river-layout'
 
 /** A water column occupies (bed, level] and always has a real bottom.
  * Coordinates are local array offsets, never hashes of rounded X/Z. */
@@ -78,16 +79,12 @@ export function basinShape(grid:TerrainGrid,sink:TerrainSink,spec:BasinTool):Wat
  return wet
 }
 
-/** Hermite interpolation with limited tangents prevents an overshoot
- * outside a straight reach or a local extremum at a control point. */
-function interpolate(values:number[],i:number,t:number){
- const a=values[i],b=values[i+1],s=b-a
- const tangent=(l:number,r:number)=>l*r>0?2*l*r/(l+r):0
- const m=i?tangent(a-values[i-1],s):s
- const n=i+2<values.length?tangent(s,values[i+2]-b):s
- return lerp(a,b,t*t*(3-2*t))+t*(1-t)*((1-t)*m-t*n)
-}
-export function riverShape(grid:TerrainGrid,sink:TerrainSink,spec:RiverTool):WaterMap{
+export function riverShape(grid:TerrainGrid,sink:TerrainSink,spec:RiverTool,layout?:RiverLayout):WaterMap{
+ if(spec.segments){
+  const {wet}=layout??riverLayout(grid.area,spec,sink.check)
+  if(!wet.size)sink.issue('河流没有经过选区',{...spec.points[0],y:spec.level})
+  return wet
+ }
  const {area}=grid,{points}=spec,{size,index}=raster(area)
  const distances=new Float64Array(size).fill(Infinity),wet:WaterMap=new Map()
  const xs=points.map(p=>p.x),zs=points.map(p=>p.z)

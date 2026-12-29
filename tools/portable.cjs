@@ -17,8 +17,8 @@ const mods=[
  {file:'mcarcher-strata-1.20.1-0.1.0.jar',id:'mcarcher_strata',version:'0.1.0',entry:'dev/mcarcher/strata/Strata.class'}
 ]
 // Local world exports must not leak into a portable build.
-const examples=/^(?:v0\.3-city\.mcs|v0\.[4-9]-[a-z0-9-]+\.(mcs|json|png)|v0\.7-source\.zip|v0\.9-strata-source\.zip)$/
-const screenshots=/^v0\.9-[a-z0-9-]+\.png$/
+const examples=/^(?:v0\.3-city\.mcs|v0\.[4-9]-[a-z0-9-]+\.(mcs|json|png)|v0\.7-source\.zip|v0\.9-strata-source\.zip|v0\.10-(?:rivers\.mcs|river-design\.mcs|river-presets\.zip))$/
+const screenshots=/^(?:v0\.9-[a-z0-9-]+|v0\.10-river-(?:design|section))\.png$/
 
 function guide(withForge){
  const {prompt}=require('../docs/verification/v0.9-city.json')
@@ -26,6 +26,8 @@ function guide(withForge){
   '方域 MCarcher '+pkg.version+'　适用 Minecraft Java 1.20.1','',
   '解压后双击 MCarcher.exe 启动，移动时保留整个目录。无需安装 Minecraft 即可编辑工程。',
   '按 Ctrl+Shift+O 打开“示例”中的 .mcs 工程，按 Ctrl+Shift+S 另存副本后编辑。',
+  'v0.10-rivers.mcs 收录五种河道和一条混合河道。左侧「河流与水系」可新建，选中河道后点「编辑河段与左右岸」可续编。',
+  'v0.10-river-design.mcs 展示手绘断面、阶梯岸、林荫步道与沙洲。将 v0.10-river-presets.zip 导入「扩展包」，再到「河道预设库」套用。',
   'v0.9-irregular.mcs 收录五套原版异形建筑，从左侧书签可到达各入口。在“扩展包”搜索“异形建筑”可单独放置。',
   'v0.9-shaded.mcs 是榕荫路第一人称工程，v0.3-city.mcs 是八区全景。打开后用「生成存档」创建 Java 1.20.1 原版世界。',
   '“截图”收录编辑器实际运行画面，可对照设计前后、地表水深与住宅间距。',
@@ -120,7 +122,7 @@ async function distribution(requireForge=false){
   add('resources/app/packs/'+file,path.join(root,'packs',file))
  await group('data',/^(blocks|biomes)-1\.20\.1\.json$/)
  await group('dist',/^(index\.html|session\.cjs|pack-parser\.cjs|app\.js|[a-z-]+-worker\.js|[a-z-]+\.css)$/)
- await group('dist/terrain-ui',/^recipe\.css$/)
+ await group('dist/terrain-ui',/^(recipe|river)\.css$/)
  await group('dist/planning',/^worker\.js$/)
  await group('dist/districts',/^[a-z]+(-near|-street)?\.jpg$/)
  for(const lib of ['three','lucide'])add('LICENSE-'+lib+'.txt',path.join(root,'desktop/node_modules',lib,'LICENSE'))
@@ -138,7 +140,7 @@ async function distribution(requireForge=false){
   console.warn(message+'本次仅组装编辑器。')
  }
  add('使用说明.txt',Buffer.from(guide(withForge)))
- for(const file of ['desktop/main.cjs','dist/pack-parser.cjs','dist/session.cjs','dist/index.html','dist/planning/worker.js','dist/terrain-ui/recipe.css',
+ for(const file of ['desktop/main.cjs','dist/pack-parser.cjs','dist/session.cjs','dist/index.html','dist/planning/worker.js','dist/terrain-ui/recipe.css','dist/terrain-ui/river.css',
   ...['render','compile','building','file','agent-check','detour'].map(n=>'dist/'+n+'-worker.js')]){
   assert(files.has('resources/app/'+file),'请先构建 '+file)
  }

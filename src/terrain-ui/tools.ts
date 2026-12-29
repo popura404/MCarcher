@@ -9,7 +9,7 @@ import type {Project} from '../model'
 import type {MapHandlers,Pair} from './map'
 import {f,row,button,extent} from './form'
 
-export const actions={brush:'地形与材质笔刷',river:'弯曲河道',lake:'封闭湖泊',coast:'海湾与入海口',shore:'沿岸铺设',plants:'植被与林地',biome:'三维群系'}
+export const actions={brush:'地形与材质笔刷',river:'弯曲河道 · 逐点配方',lake:'封闭湖泊',coast:'海湾与入海口',shore:'沿岸铺设',plants:'植被与林地',biome:'三维群系'}
 const modeNames={raise:'抬升',lower:'降低',smooth:'平滑',flatten:'定高整平',grade:'两端定坡',noise:'种子噪声',paint:'涂绘材质'}
 type Mode=keyof typeof modeNames
 const decimal=(key:string,label:string,n:number,min=0,max=1)=>field(label,input('nt'+key,n,'number','min="'+min+'" max="'+max+'" step="any"'))
@@ -139,7 +139,7 @@ export function toolForm(project:Project,s:Start,hooks:ToolHooks){
    fields=f('WaterY','水面 Y',p?.level??ground-1,-2048,2047)+
     (basin()?pair(f('LakeD','水深',q?.depth??4,1,128),decimal('Slope','岸坡',q?.bankSlope??1,.05,16))+
      yes('Existing','仅填现有洼地',!!q&&q.depth===undefined)+button('Origin','设置种子点','MapPin'):'')+
-    '<p>'+(basin()?'边界自动闭合。':'沿水流方向布点。')+pointsInfo+'</p>'+points+
+    '<p>'+(basin()?'边界自动闭合。':'沿水流方向布点。分段河道与独立护岸请用左侧「河流与水系」。')+pointsInfo+'</p>'+points+
     (kind==='lake'?'':states('Outlet','开放边界 · 例如 east 0 15',p?.outlets?.map(t=>[t.edge,t.min,t.max].join(' ')).join(' | ')??''))+
     yes('Fill','注入源水',p?.fillWater!==false)+materials('Bed','河床材料 · 留空使用配方或黏土',p?.bed)+
     yes('UseRecipe','使用配方',!!p?.recipe)+yes('Bank','铺设岸带',!!p?.shore)+

@@ -6,15 +6,23 @@ import type {BasinTool,NatureReport,Outlet,RiverTool} from './tool-types'
 import type {TerrainGrid,TerrainSink} from './types'
 import {blockedSpan,inside,neighbours,raster} from './tool-geometry'
 import {basinShape,riverShape,type WaterMap} from './water-shape'
+import {riverLayout} from './river-layout'
+import {buildRiverBanks,type BuiltBanks} from './river-banks'
+import {buildRiverFacilities} from './river-facilities'
 
 type WaterTool=RiverTool|BasinTool
 
 /** Inspect every face exposed to the proposed source blocks, not just
  * the 2-D silhouette. A tunnel may drain an apparently well-sealed bank. */
-function containment(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool,wet:WaterMap){
+function containment(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool,wet:WaterMap,banks?:BuiltBanks){
  const {area}=grid,{index,point}=raster(area),resolve=materialResolver(grid.catalog?.blocks)
  const outlets=spec.outlets??[],connected=new Set<Outlet>()
- const drops=spec.kind==='river'?spec.points.filter(p=>p.drop):[]
+ // At a right-angle joint the inside corner is a diagonal away from
+ // the center. Restrict a drop to its local junction and upstream level.
+ const drops=spec.kind==='river'?spec.points.flatMap((p,i)=>p.drop?[{
+  ...p,upstream:spec.segments?spec.points[i-1].level:undefined,
+  radius:spec.segments?Math.hypot(p.width,spec.segments[i-1].width)/2+2:p.width/2+2
+ }]:[]):[]
  const joined=new Set<typeof drops[number]>()
  let inspected=0
  for(const [i,c] of wet){
@@ -24,7 +32,8 @@ function containment(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool,wet:WaterM
    const u=x+dx,v=z+dz,insideArea=inside(area,u,v)
    const next=insideArea?wet.get(index(u,v)):undefined
    if(next&&next.level!==c.level){
-    const drop=drops.find(p=>p.level===Math.min(c.level,next.level)&&Math.hypot(x-p.x,z-p.z)<=p.width/2+2)
+    const drop=drops.find(p=>p.level===Math.min(c.level,next.level)&&
+     (p.upstream===undefined||p.upstream===Math.max(c.level,next.level))&&Math.hypot(x-p.x,z-p.z)<=p.radius)
     if(drop)joined.add(drop)
     else sink.issue('不同水位相邻，缺少对应跌水口',{x,y:c.level,z})
    }
@@ -36,8 +45,12 @@ function containment(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool,wet:WaterM
    }
    if(next&&next.bed<=c.bed)continue
    const hi=next?Math.min(c.level,next.bed-1):c.level
+   const wall=insideArea&&banks?.get(index(u,v))
    for(let y=c.bed+1;y<=hi;y++){
-    const raw=grid.block(u,y,v),at={x:u,y,z:v}
+    // Test the finished wall, including space cleared above a lowered
+    // crest. A low bank may be safe only after the new wall is built.
+    if(wall&&wall.base<=y&&y<=wall.top)continue
+    const raw=wall&&y>wall.top?'minecraft:air':grid.block(u,y,v),at={x:u,y,z:v}
     if(raw===undefined){sink.issue('水体邻区块缺失，外泄风险未知',at);break}
     const m=resolve(raw)
     if(m.support===true&&!m.blockEntity)continue
@@ -80,11 +93,24 @@ function containment(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool,wet:WaterM
 export function applyWater(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool):NatureReport{
  const {area,catalog}=grid,{point,index}=raster(area)
  const resolve=materialResolver(catalog?.blocks),seed=spec.seed??1997
- const wet=spec.kind==='river'?riverShape(grid,sink,spec):basinShape(grid,sink,spec)
+ const segments=spec.kind==='river'?spec.segments:undefined
+ const layout=spec.kind==='river'&&segments?riverLayout(area,spec,sink.check):undefined
+ const wet=spec.kind==='river'?riverShape(grid,sink,spec,layout):basinShape(grid,sink,spec)
+ const banks=segments&&layout?buildRiverBanks(grid,sink,segments,layout.banks,seed):undefined
+ const shoreline=banks?.size
+ if(spec.kind==='river'&&spec.segments&&layout&&banks){
+  if(banks.size===layout.banks.size)buildRiverFacilities(grid,sink,spec,layout,banks)
+  // Islands are solid hydraulic boundaries too. Keep them out of the
+  // bank fixtures and the shoreline statistic.
+  if(layout.bars.size){
+   const bars=buildRiverBanks(grid,sink,spec.segments,layout.bars,seed)
+   for(const [i,wall] of bars)banks.set(i,wall)
+  }
+ }
  const recipe=spec.recipe&&compileRecipe(spec.recipe,catalog?.blocks)
  const fluid=spec.fluid??'minecraft:water[level=0]',fill=spec.fillWater!==false
  const at=(x:number,z:number)=>inside(area,x,z)?wet.get(index(x,z)):undefined
- if(fill)containment(grid,sink,spec,wet)
+ if(fill)containment(grid,sink,spec,wet,banks)
  let maxDepth=0,seen=0
  for(const [i,{bed,level}] of wet){
   if(!(seen++%256))sink.check()
@@ -116,9 +142,19 @@ export function applyWater(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool):Nat
   const strata=recipe?.layers({x,z,elevation:bed,depth:level-bed,distance:0,original:grid.block(x,old.ground,z),
    biome:grid.biome(x,bed,z),slope:Math.atan(Math.hypot(dx,dz))*180/Math.PI,
    aspect:(360+Math.atan2(-dx,dz)*180/Math.PI)%360},area.minY)??[]
-  const bedLayer=strata.find(s=>s.role==='bed'),mix=spec.bed??bedLayer?.material
+  const segment=layout&&segments?.[layout.wet.get(i)!.segment]
+  const bedLayer=strata.find(s=>s.role==='bed'),mix=segment?.bed??spec.bed??bedLayer?.material
   const bedId=spec.bed?'water-bed':bedLayer?.id??'water-bed'
-  const lo=bedLayer&&!spec.bed?Math.max(area.minY,bed-(bedLayer.hi-bedLayer.lo)):bed
+  let lo=bedLayer&&!spec.bed?Math.max(area.minY,bed-(bedLayer.hi-bedLayer.lo)):bed
+  // Clad the exposed risers too. On a steep concrete channel, painting
+  // only the horizontal tread would leave strips of bare soil underwater.
+  if(segment&&segment.preset!=='natural'){
+   for(const [dx,dz] of neighbours)lo=Math.min(lo,at(x+dx,z+dz)?.bed??bed)
+   if(lo<bed){
+    const footing=grid.block(x,lo-1,z)
+    if(lo<area.minY||!footing||!resolve(footing).support){fail('河床衬砌下方支撑未知或超出选区',lo-1);continue}
+   }
+  }
   for(let y=lo;y<=bed;y++){
    const state=mix?pickMaterial(mix,seed,bedId,x,y,z):
     spec.kind!=='river'&&spec.depth===undefined?grid.block(x,y,z)!:'minecraft:clay'
@@ -139,6 +175,7 @@ export function applyWater(grid:TerrainGrid,sink:TerrainSink,spec:WaterTool):Nat
   if((old.top??bed)>=clear)sink.fill(x,z,clear,old.top!,'minecraft:air','water-excavate')
  }
  const report:NatureReport={wetColumns:wet.size,maxDepth}
+ if(shoreline!==undefined)report.shoreline=shoreline
  if(spec.shore)Object.assign(report,applyShore(grid,sink,{...spec.shore,kind:'shore',seed,
   line:spec.kind==='river'?spec.points:undefined,recipe:spec.recipe},wet))
  if(spec.biome)Object.assign(report,paintBiomes(grid,sink,{kind:'biome',id:spec.biome,mode:'surface'},

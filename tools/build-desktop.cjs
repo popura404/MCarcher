@@ -37,7 +37,7 @@ buildSync({
 })
 for(const name of ['index.html','app.css','planning.css','styles.css','nature.css','transport.css'])fs.copyFileSync('src/'+name,'dist/'+name)
 fs.mkdirSync('dist/terrain-ui',{recursive:true})
-if(fs.existsSync('src/terrain-ui/recipe.css'))fs.copyFileSync('src/terrain-ui/recipe.css','dist/terrain-ui/recipe.css')
+for(const name of ['recipe.css','river.css'])fs.copyFileSync('src/terrain-ui/'+name,'dist/terrain-ui/'+name)
 fs.mkdirSync('dist/districts',{recursive:true})
 for(const name of fs.readdirSync('docs/images/districts')){
  if(/^[a-z]+(-near|-street)?\.jpg$/.test(name))fs.copyFileSync('docs/images/districts/'+name,'dist/districts/'+name)

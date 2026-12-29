@@ -24,6 +24,7 @@ function requiredCommands(version,{legacy=false}={}){
  if(major||minor>=8)commands.push('qa-road-network')
  if(major||minor>=9)commands.push('qa-city-planning','forge-city')
  if(major||minor>=10||(minor===9&&!legacy))commands.push('qa-packs','qa-skills')
+ if(major||minor>=10)commands.push('qa-rivers')
  return commands
 }
 
@@ -35,13 +36,14 @@ function checkCommands(version,commands,options){
   names.add(c.name)
   assert.equal(c.exit,0,c.name)
   assert(Number.isFinite(c.milliseconds)&&c.milliseconds>0,c.name)
-  if(['qa-city-planning','qa-packs','qa-skills'].includes(c.name))assert.equal(c.command,'node tools/qa.cjs --'+c.name.slice(3))
+  if(['qa-city-planning','qa-packs','qa-skills','qa-rivers'].includes(c.name))assert.equal(c.command,'node tools/qa.cjs --'+c.name.slice(3))
   if(c.name==='forge-city')assert.match(c.command,/^\.\\gradlew\.bat --no-daemon (?:--offline )?verifyCity$/)
  }
  for(const name of requiredCommands(version,options))assert(names.has(name),'Missing '+name)
 }
 
 function checkPackScene(name,log){
+ if(name==='rivers')assert.match(log,/River editor verified: segments, freehand, .*ZIP installation, .*reopen, revision/)
  if(name==='packs'){
   assert.match(log,/Pack ZIP drop, folder, opt-in, .*preview and removal OK/)
   const expected=require('../packs/builtins.cjs').reduce((n,p)=>n+p.documents.length,0)

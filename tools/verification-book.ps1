@@ -7,7 +7,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $docs = Join-Path $root 'docs'
-$version = (Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json).version
+# This book contains the archived 0.7–0.9 verification records.
+$version = '0.9.0'
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root "release/MCarcher-$version-reports" }
 $folder = [IO.Path]::GetFullPath($OutputDirectory)
 $zip = "$folder.zip"

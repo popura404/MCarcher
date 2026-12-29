@@ -5,6 +5,7 @@ import {natureInWorker,inspectInWorker,verifyInWorker} from '../planning/client'
 import {previewProposal} from '../proposal-preview'
 import {encodeFile} from '../files'
 import {toolForm,actions} from './tools'
+import {riverForm} from './river'
 import {natureProject,natureRequest,isTerrainSource,toolNames,type NatureRequest,type NaturePreview} from '../terrain/plan'
 import type {TerrainRaster,Inspection} from '../terrain/inspect'
 import type {ExtractOptions} from '../terrain/recipe-types'
@@ -55,40 +56,47 @@ function columnContent(c:Column){
    '<small>'+esc(r.biome??'群系未知')+' · '+esc(r.rule??'底图')+
    (r.entity?' · 已保护 '+esc(r.entity):'')+'</small></button>').join(''))
 }
-function initialArea(vp:Viewport,selection:Bounds|undefined,center:Point){
+function initialArea(vp:Viewport,selection:Bounds|undefined,center:Point,river=false){
  const y=vp.world?center.y:vp.project.ground
  const minY=Math.max(vp.world?.minY??-63,y-16),maxY=Math.min(vp.world?.maxY??319,y+24)
- const a=selection??{minX:center.x-32,maxX:center.x+31,minZ:center.z-24,maxZ:center.z+23,minY,maxY}
+ const w=river?80:32,d=river?56:24
+ const a=selection??{minX:center.x-w,maxX:center.x+w-1,minZ:center.z-d,maxZ:center.z+d-1,minY,maxY}
  const fields={minX:a.minX,maxX:a.maxX,minY:a.minY,maxY:a.maxY,minZ:a.minZ,maxZ:a.maxZ}
  checkArea(fields)
  return fields
 }
 
-function shell(a:Bounds,kind:string,initial?:Initial){
+function shell(a:Bounds,kind:string,river:boolean,initial?:Initial){
  const lock=!!initial?.request.replaceId
  const options={...sources,...actions,...(kind==='extension'?{extension:'已注册扩展'}:{})}
- const form=row(lock?'重算当前图层':'地形来源与工具',
-  select('ntKind',kind,options)+field('图层名',input('ntName',initial?.request.name??toolNames[kind],'text','maxlength="128"'))+
-  (initial?.summary?'<p>'+esc(initial.summary)+'</p>':''))+
-  row('选区 · 包含两端',region(a)+'<div class="ntScale">'+button('Reload','重新取样','RefreshCw')+
-   field('剖切 Y',input('ntSlice','','number','step="1" placeholder="地表"'))+'</div>')+
-  '<div id="ntToolForm"></div><div id="ntSourceForm"></div>'
+ const name=field(river?'河道名':'图层名',input('ntName',initial?.request.name??toolNames[kind],'text','maxlength="128"'))+
+  (initial?.summary?'<p>'+esc(initial.summary)+'</p>':'')
+ const extentFields=region(a)+'<div class="ntScale">'+button('Reload','重新取样','RefreshCw')+
+   field('剖切 Y',input('ntSlice','','number','step="1" placeholder="地表"'))+'</div>'
+ const editor='<div id="ntToolForm"></div>'
+ const form=river?'<section class="ntFields">'+name+'</section>'+editor+
+  '<details class="ntFields" id="rvExtent"><summary>选区与剖切</summary>'+extentFields+'</details>':
+  row(lock?'重算当前图层':'地形来源与工具',select('ntKind',kind,options)+name)+
+  row('选区 · 包含两端',extentFields)+editor+'<div id="ntSourceForm"></div>'
  const foot='<span id="ntNote" role="status"></span><progress id="ntProgress" hidden></progress>'+btn('close','','取消')+
   '<button type="button" id="ntStop" hidden>停止计算</button>'+
   '<button type="button" id="ntRun" class="primary">'+icon('Mountain')+'试算</button>'+
   '<button type="button" id="viewProposal" class="bordered" disabled>'+icon('Box')+'三维预览</button>'+
   '<button type="button" id="ntApply" disabled>确认图层</button>'
- return '<div id="ntWorkspace"><div id="ntForm">'+form+'</div><div id="ntViewer">'+mapMarkup+
-  '</div><div id="ntReview"><div id="ntProbe"></div><div id="ntStats"></div></div><div class="nt-actions">'+foot+'</div></div>'
+ const review=river?'<div id="ntStats"></div><div id="rvInspector"></div><div id="ntProbe"></div>':
+  '<div id="ntProbe"></div><div id="ntStats"></div>'
+ return '<div id="ntWorkspace"'+(river?' class="rvWorkspace"':'')+'><div id="ntForm">'+form+'</div><div id="ntViewer">'+mapMarkup+
+  '</div><div id="ntReview">'+review+'</div><div class="nt-actions">'+foot+'</div></div>'
 }
-export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,current:()=>boolean,publish:Publish,initial?:Initial){
+export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,current:()=>boolean,publish:Publish,initial?:Initial,newRiver=false){
  if(vp.original)throw Error('请按 Q 返回设计再编辑自然环境')
  const {project,world}=vp,serial=world?.serial
  const request=initial&&natureRequest(project,initial.request)
  const start=request?.spec
- const a=start&&(start.kind==='snapshot'||start.kind==='surface')?start.bounds:request?.area??initialArea(vp,selection,center)
+ const river=newRiver||!!(start?.kind==='river'&&start.segments)
+ const a=start&&(start.kind==='snapshot'||start.kind==='surface')?start.bounds:request?.area??initialArea(vp,selection,center,river)
  const first=start?.kind??(world?'snapshot':'heightmap')
- dialog('自然环境',shell(a,first,initial))
+ dialog(river?'河流与水系':'自然环境',shell(a,river?'river':first,river,initial))
  const host=$('ntWorkspace'),fields=$('ntForm'),note=$('ntNote'),progress=$<HTMLProgressElement>('ntProgress')
  const accept=$<HTMLButtonElement>('ntApply'),run=$<HTMLButtonElement>('ntRun'),stop=$('ntStop'),view=$<HTMLButtonElement>('viewProposal')
  const report=$('ntStats'),probe=$('ntProbe'),review=$('ntReview')
@@ -105,7 +113,7 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
  function enable(){
   progress.hidden=stop.hidden=!worker;run.disabled=!!worker
   view.disabled=accept.disabled=!!worker||!candidate?.ready
-  accept.textContent=candidate?.independent?'另存独立工程':request?.replaceId?'确认重算':'确认图层'
+  accept.textContent=candidate?.independent?'另存独立工程':request?.replaceId?'确认重算':river?'确认河道':'确认图层'
   accept.classList.toggle('primary',!accept.disabled)
   run.classList.toggle('primary',accept.disabled)
  }
@@ -133,7 +141,7 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
   try{
    const result=await fn({signal,onProgress})
    signal.throwIfAborted()
-   if(live())check()
+   check()
    return result
   }finally{
    if(worker===job){worker=undefined;enable()}
@@ -145,10 +153,14 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
   invalidate()
   const a=extent()
   const op=slice()
-  const r=await task(o=>inspectInWorker(vp,a,op,o))
+  const loading=river&&!original?[$('rvInspector'),fields]:[]
+  for(const el of loading)el.inert=true
+  let r
+  try{r=await task(o=>inspectInWorker(vp,a,op,o))}
+  finally{for(const el of loading)el.inert=false}
   if(!candidate)probe.innerHTML=''
   original=r.map;originalY=op.y;map.show(original)
-  notice('原图已载入。点击取样，右键平移，滚轮缩放。')
+  notice(river?'沿水流方向点选河道，拖动节点改线。左岸和右岸以面向下游为准。':'原图已载入。点击取样，右键平移，滚轮缩放。')
  }
  async function extract(options:ExtractOptions){
   const a=extent()
@@ -181,11 +193,12 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
    if(!hover){
     const target=c.ground??c.top??a.maxY
     select(Math.max(0,c.runs.findIndex(r=>r.lo<=target&&r.hi>=target)))
-    review.scrollTop=0
+    if(river)probe.scrollIntoView({block:'nearest'})
+    else review.scrollTop=0
    }
   }
  }
- let tools:ReturnType<typeof toolForm>|undefined
+ let tools:ReturnType<typeof toolForm>|ReturnType<typeof riverForm>|undefined
  const map=terrainMap({
   paint:(p,phase,e)=>tools?.paint(p,phase,e)??false,
   overlay:(g,m)=>tools?.overlay(g,m),
@@ -197,23 +210,12 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
   },
   section(start,end,before){clearTimeout(timer);safe(()=>inspect({kind:'section',start,end},before))}
  })
- const form=sourceForm(project,request,{change:invalidate,notice,run:safe,extract,sample:()=>sample})
- tools=toolForm(project,start&&!isTerrainSource(start)?start:undefined,{
-  change:invalidate,draw:map.draw,notice,run:safe,recipe:()=>form.recipe,sample:()=>sample,preview,reviewOnly:!!initial?.reviewOnly
- })
- function changeKind(){
-  const kind=val('ntKind')
-  form.showSource(kind);tools?.start(kind)
-  map.layer(kind==='biome'?'biome':'relief')
-  if(!initial?.request.replaceId)get('ntName').value=toolNames[kind]
-  if(kind==='surface')get('ntLossless').checked=false
-  else if(kind==='snapshot')get('ntLossless').checked=true
-  $('ntForm').scrollTo({top:0})
- }
+ const hooks={change:invalidate,draw:map.draw,notice,sample:()=>sample,reviewOnly:!!initial?.reviewOnly}
+ const form=river?undefined:sourceForm(project,request,{change:invalidate,notice,run:safe,extract,sample:hooks.sample})
  function read(){
   if(request&&initial?.reviewOnly)return request
-  const kind=val('ntKind')
-  const params=Object.hasOwn(actions,kind)?tools!.read():form.read(kind)
+  const kind=river?'river':val('ntKind')
+  const params=Object.hasOwn(actions,kind)?tools!.read():form!.read(kind)
   return natureRequest(project,{...params,name:val('ntName'),replaceId:request?.replaceId})
  }
  async function preview(){
@@ -225,8 +227,10 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
   const cached=!world&&original&&originalY===y&&Object.entries(area).every(([k,v])=>original!.area[k as keyof Bounds]===v)
   const {preview:c,before,after}=await task(o=>natureInWorker(vp,input,o,y,cached?undefined:area))
   original=before??original;originalY=y;design=after;candidate=c
+  const details=stats(c)
+  report.innerHTML=river&&c.ready?
+   '<details class="rvResult"><summary>试算通过 · '+count(c.stats.changed)+' 格改动</summary>'+details+'</details>':details
   map.show(original,design)
-  report.innerHTML=stats(c)
   report.querySelectorAll<HTMLButtonElement>('[data-issue]').forEach((b,i)=>b.onclick=()=>{
    const q=c.stats.problems[i].point;map.locate(q)
    notice('定位 '+[q.x,q.y,q.z].join(' / ')+' · '+c.stats.problems[i].reason)
@@ -242,6 +246,7 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
    await verifyInWorker(vp,c,o)
    return natureProject(project,c)
   })
+  check()
   if(c.independent){
    const b=c.item.nature!.area
    const bytes=await encodeFile(next,{...vp.view,x:(b.minX+b.maxX+1)/2,z:(b.minZ+b.maxZ+1)/2,y:(b.maxY+b.minY)/2,selected:c.item.id})
@@ -260,14 +265,33 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
   let low=Infinity,high=-Infinity
   if(design)for(const v of design.tops)if(v>=a.minY&&v<=a.maxY){low=Math.min(low,v);high=Math.max(high,v)}
   const frame=low<=high?{...a,minY:Math.max(a.minY,low-5),maxY:Math.min(a.maxY,high+2)}:a
-  previewProposal(vp,project,next.objects,{nature:true,site:a,frame,independent:c.independent?next:undefined})
+  previewProposal(vp,project,next.objects,{nature:river?'river':true,site:a,frame,independent:c.independent?next:undefined})
  }
 
- form.showSource(first);tools.start(first)
- if(first==='biome')map.layer('biome')
- if(first==='surface'&&!request)get('ntLossless').checked=false
- get('ntKind').disabled=!!request?.replaceId
- get('ntKind').onchange=changeKind
+ if(form){
+  const regular=toolForm(project,start&&!isTerrainSource(start)?start:undefined,{
+   ...hooks,run:safe,recipe:()=>form.recipe,preview
+  })
+  tools=regular
+  form.showSource(first);regular.start(first)
+  if(first==='biome')map.layer('biome')
+  if(first==='surface'&&!request)get('ntLossless').checked=false
+  get('ntKind').disabled=!!request?.replaceId
+  get('ntKind').onchange=()=>{
+   const kind=val('ntKind')
+   form.showSource(kind);regular.start(kind)
+   map.layer(kind==='biome'?'biome':'relief')
+   if(!request?.replaceId)get('ntName').value=toolNames[kind]
+   if(kind==='surface')get('ntLossless').checked=false
+   else if(kind==='snapshot')get('ntLossless').checked=true
+   fields.scrollTo({top:0})
+  }
+ }else{
+  tools=riverForm(project,start?.kind==='river'?start:undefined,hooks)
+  const inspector=$('rvInspector')
+  inspector.oninput=()=>{pinned=false;invalidate()}
+  if(initial?.reviewOnly){get('ntName').disabled=true;$('rvExtent').inert=true}
+ }
  fields.oninput=e=>{
   pinned=false
   if((e.target as HTMLInputElement).dataset.field==='ntSlice')return
@@ -286,7 +310,7 @@ export function showNature(vp:Viewport,selection:Bounds|undefined,center:Point,c
    notice('已按指定高度重新取样')
   })
  })
- if(initial?.reviewOnly)fields.inert=true
+ if(initial?.reviewOnly&&!river)fields.inert=true
  run.onclick=()=>safe(preview)
  $('ntReload').onclick=()=>safe(load)
  stop.onclick=()=>{cancel();notice('已停止计算，工程保持不变')}

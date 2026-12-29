@@ -45,6 +45,7 @@ function rpc(op,input){
  })
 }
 const filter={
+ riverPack:['河道预设扩展包','zip'],
  project:['方域工程','mcs'],patch:['MCarcher 施工包','json'],schem:['Sponge 建筑投影','schem'],
  template:['建筑投影','schem','nbt','litematic'],plan:['设计提案','json'],recipe:['地层配方','json'],catalog:['Forge 方块目录','json'],
  skill:['扩展包或设计文档','zip','json','md','skill'],skillDoc:['设计文档','md'],
@@ -267,6 +268,11 @@ const api={
   return write(dst,Buffer.from(text,'utf8'))
  },
  async export({kind,name,bytes}){
+  if(kind==='riverPack'){
+   const zip=packs.exportRivers(bytes)
+   const dst=await saveTarget(kind,'河道预设.zip')
+   return dst?write(dst,zip):null
+  }
   if(!['schem','summary','plan','recipe'].includes(kind))throw Error('不支持的格式')
   const dst=await saveTarget(kind,name)
   if(!dst)return null

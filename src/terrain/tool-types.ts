@@ -71,7 +71,37 @@ type WaterBody=Seeded&{
  /** Optional, restricted to the surface of wet columns. */
  biome?:string
 }
-export type RiverTool=WaterBody&{kind:'river',points:RiverPoint[]}
+/** A bank is relative to the direction of drawing. Width zero preserves
+ * the shore. Without a grade or steps, height zero follows the ground. */
+export type RiverBank={
+ width:number
+ height:number
+ material:MaterialMix
+ /** Rise per outward block. Explicit steps take precedence, water to land. */
+ slope?:number
+ steps?:number[]
+ cap?:MaterialMix
+ wall?:MaterialMix
+ base?:MaterialMix
+ /** Spacings in blocks. Zero disables that fixture. */
+ facilities?:{path:boolean,rail:boolean,lampSpacing:number,treeSpacing:number}
+}
+export type RiverSegment={
+ preset:'natural'|'urban'|'canal'|'flood'|'irrigation'
+ width:number
+ depth:number
+ bankSlope:number
+ bed:MaterialMix
+ left:RiverBank
+ right:RiverBank
+ /** Per-column depths, left to right facing downstream. */
+ profile?:number[]
+ nature?:{meander:number,erosion:number,bars:number}
+}
+/** With segments, points only specify the route and drops. Each adjacent
+ * pair owns an immutable section snapshot. Old point-based rivers keep
+ * their own interpolation, recipes and material rules unchanged. */
+export type RiverTool=WaterBody&{kind:'river',points:RiverPoint[],segments?:RiverSegment[]}
 export type BasinTool=WaterBody&{
  kind:'lake'|'coast'
  /** Last point connects back to the first, no repeated end required. */

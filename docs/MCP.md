@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [联合规划说明](联合规划.md) · [v0.9 验收](verification/v0.9.md) · [区块管理与恢复](区块管理.md) · [Agent 指令](../skills/map-studio/SKILL.md) · [构建与测试](开发与构建.md) · [Forge 施工](../forge/README.md)
 
-**MCarcher v0.9.0**　[独立服务的 42 个工具](../mcp/tools.cjs)读写本进程的工程草稿。[桌面协作的 21 个工具](../mcp/editor-tools.cjs)连接作者当前分享的工程，设计变更须经作者复核。两端都支持[自然地貌与城市联合规划](#自然地貌与城市联合规划)。使用前先核对 `studio_status`，两个进程的版本号、候选和提案编号不能互用。
+**MCarcher v0.10.0**　[独立服务的 42 个工具](../mcp/tools.cjs)读写本进程的工程草稿。[桌面协作的 21 个工具](../mcp/editor-tools.cjs)连接作者当前分享的工程，设计变更须经作者复核。两端都支持[自然地貌与城市联合规划](#自然地貌与城市联合规划)。使用前先核对 `studio_status`，两个进程的版本号、候选和提案编号不能互用。
 
 ## 连接与状态
 
@@ -108,6 +108,45 @@
 在空白场地可将 `spec` 设为 `{"kind":"brush","mode":"raise","path":[{"x":0,"z":0}],"radius":6,"hardness":1,"amount":4,"seed":1997}`。沿河绘制用 `river`、`level`、`points`，湖泊和海湾用 `lake` 或 `coast` 加 `boundary` 和 `origin`。岸带用 `shore`，植被用 `plants`。群系用 `{"kind":"biome","id":"minecraft:river","mode":"column"}`，改动范围按 4³ 采样。参数详见[工具类型](../src/terrain/tool-types.ts)与[来源类型](../src/terrain/source-types.ts)。
 
 桌面协作用 `inspect_terrain` 和 `submit_terrain`，禁止传文件路径。已有选区时，取样、替换的原图层和目标范围必须在选区内。大图请在编辑器中导入。提案必须由作者在桌面确认，外部进程不能借此写入存档。
+
+### 分段河道
+
+在 `preview_terrain` 或 `submit_terrain` 中传入 `area` 和下列 `spec`。这条河从西向东流。前段为带沙洲的自然河，后段为手绘断面的城市内河，北侧是带步道、栏杆、路灯和树木的阶梯砖堤，南侧为缓坡。在空白平地试算，可用 X −64 至 63、Z −32 至 31、Y 48 至 80 的范围。
+
+```json
+{
+  "kind": "river",
+  "level": 63,
+  "points": [{"x":-46,"z":-6},{"x":0,"z":4},{"x":46,"z":4}],
+  "segments": [
+    {"preset":"natural","nature":{"meander":0.6,"erosion":0.4,"bars":0.5}},
+    {
+      "preset":"urban","width":8,"profile":[1,2,4,5,5,3,3,1],
+      "left":{
+        "width":6,"steps":[1,1,2,2,4,4],
+        "cap":[{"state":"minecraft:smooth_stone","weight":1}],
+        "wall":[{"state":"minecraft:bricks","weight":1}],
+        "base":[{"state":"minecraft:stone","weight":1}],
+        "facilities":{"path":true,"rail":true,"lampSpacing":16,"treeSpacing":10}
+      },
+      "right":{"width":4,"height":1,"slope":0.5}
+    }
+  ]
+}
+```
+
+控制点顺流排列，共 2–512 个。`segments[i]` 连接第 i 个点与下一个点，段数必须等于点数减一。五种 `preset` 为 `natural`、`urban`、`canal`、`flood` 和 `irrigation`，对应[河道图册](桌面编辑器.md#河流与水系)。每段可指定 `width`（2–512 格）、`depth`（1–128 格）、`bankSlope`（0.05–16，矩形断面忽略）、`bed`、`left` 和 `right`。
+
+| 可选项 | 生成规则 |
+| --- | --- |
+| `profile` | 长度等于段宽的整数数组，顺流从左到右每列水深 1–128。覆盖自动断面，最大值成为该段水深。 |
+| `nature` | 仅自然河。曲折度 `meander`、侵蚀程度 `erosion`、沙洲密度 `bars` 均为 0–1，省略为 0。依赖全线种子。 |
+| `left`、`right` | 各有 `width`（0–64）、`height`（0–32）和 `material`。宽 0 保留原岸。未设置坡度或台阶时，高 0 贴地铺材。 |
+| 岸内的 `slope` 和 `steps` | 坡度 0–16，从 `height` 开始，每向外一格抬升指定值，四舍五入并封顶 32。台阶优先，数组长度等于该岸宽度，从水边向外各列相对高度 0–32，0 齐水面。 |
+| 岸内的 `cap`、`wall` 和 `base` | 顶部、墙身、基座可分别设置加权材料，格式同 `bed`，省略时沿用 `material`。贴地铺材只用顶部。 |
+| 岸内的 `facilities` | `path`、`rail` 分别启用步道和栏杆。`lampSpacing`、`treeSpacing` 为 0–256 的整数，0 关闭，正值按至少 4 格灯距、6 格树距安排。设施默认全关。 |
+
+省略的段参数取预设值，试算后完整保存到工程。水面在带 `"drop":true` 和更低 `level` 的控制点下降。仅开挖时设 `"fillWater":false`。跨界水面需明确开放范围，如 `"outlets":[{"edge":"east","min":0,"max":7}]`。分段模式不接收顶层 `bed`、`shore`、`recipe`。省略 `segments` 时继续使用逐点宽深与配方。
 
 ### 核对地层材料替换
 

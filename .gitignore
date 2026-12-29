@@ -21,10 +21,11 @@ release/
 /*.zip
 /*.exe
 
-# Export worlds from editable projects. Only the two independent inputs belong in Git.
+# Export worlds from editable projects. Keep independent inputs and the preset pack.
 /docs/examples/*.zip
 !/docs/examples/v0.7-source.zip
 !/docs/examples/v0.9-strata-source.zip
+!/docs/examples/v0.10-river-presets.zip
 
 # Machine-specific settings
 .env

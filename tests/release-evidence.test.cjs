@@ -57,7 +57,11 @@ test('发布核验保留 v0.6 至 v0.8 的历史命令，v0.9 明确增加联合
  assert.throws(()=>checkCommands('0.9.0',[...historical,scenesNow[0]]),/Missing qa-skills/)
  const script=fs.readFileSync(require.resolve('../tools/verify-release.ps1'),'utf8')
  const scenes=script.match(/\$Scenes = @\(([^)]*)\)/)[1].split(',').map(s=>'qa-'+s.trim().replaceAll("'",''))
- assert.deepEqual(scenes,requiredCommands('0.9.0').filter(s=>s.startsWith('qa-')))
+ const rivers={name:'qa-rivers',command:'node tools/qa.cjs --rivers',exit:0,milliseconds:1}
+ assert.throws(()=>checkCommands('0.10.0',[...historical,...scenesNow]),/Missing qa-rivers/)
+ checkCommands('0.10.0',[...historical,...scenesNow,rivers])
+ assert.deepEqual(scenes,requiredCommands(require('../package.json').version).filter(s=>s.startsWith('qa-')))
+ assert.equal(requiredCommands('0.10.0').length,31)
  assert.equal(requiredCommands('0.9.0').length,30)
  assert.equal(requiredCommands('0.9.0',{legacy:true}).length,28)
  assert.match(script,/\$env:MAP_STUDIO_WORLD_LIMIT_TEST = '1'\s+Invoke-ReleaseCheck test /)
