@@ -1,6 +1,8 @@
 import type {Viewport} from './viewport'
-import {bounds,limit,type Bounds,type Item,type Point,type Project,type View} from './model'
-import {changedItems,groupBounds,itemsBounds} from './assembly'
+import {bounds,design,limit,type Bounds,type Item,type Point,type Project,type View} from './model'
+import {AIR} from '../engine/model.ts'
+import {changedItems,groupItems,itemsBounds} from './assembly'
+import {linked} from './editor-assembly'
 import {escapeHtml as esc,$} from './api'
 import {icon,modal} from './ui'
 
@@ -8,6 +10,53 @@ const button=(key:string,glyph:string,text:string,cls='')=>'<button type="button
 let showing=false,documentView:View|undefined
 export const isPreviewing=()=>showing
 export const savedView=(vp:Viewport)=>documentView??vp.view
+
+// Compare one bounded shop-house at a time, in paint order. An explicit air
+// write clears an earlier block. The counts describe the group, not the world.
+function shopComparison(panel:HTMLElement,before:Item[],after:Item[],locate:(q?:Point)=>void){
+ const range=(items:Item[])=>{
+  if(!items.length)return '无'
+  const b=itemsBounds(items)
+  return [b.minX,b.minY,b.minZ].join(', ')+' 至 '+[b.maxX,b.maxY,b.maxZ].join(', ')
+ }
+ const blocks=(items:Item[])=>{
+  const cells=new Map<string,string>()
+  design(items,(x,y,z,state)=>{
+   const key=[x,y,z].join(', ')
+   if(state===AIR)cells.delete(key)
+   else cells.set(key,state)
+  })
+  return cells
+ }
+ const old=blocks(before),next=blocks(after)
+ const rows=['新增','删除','替换'].map(label=>({label,keys:[] as string[]}))
+ for(const key of new Set([...old.keys(),...next.keys()])){
+  const a=old.get(key),b=next.get(key)
+  if(a===b)continue
+  rows[a===undefined?0:b===undefined?1:2].keys.push(key)
+ }
+ panel.innerHTML='原范围　'+range(before)+'<br>新范围　'+range(after)+
+  '<details><summary>'+rows.map(r=>r.label+' '+r.keys.length).join('　')+'</summary>整组非空气方块 · 拖动或按方向键逐格核对</details>'
+ const details=panel.querySelector('details')!
+ details.ontoggle=()=>{if(!details.open)locate()}
+ for(const {label,keys} of rows){
+  if(!keys.length)continue
+  const bar=document.createElement('input'),sample=document.createElement('p')
+  bar.type='range';bar.min='1';bar.max=String(keys.length);bar.value='1';bar.hidden=keys.length===1
+  bar.setAttribute('aria-label',label+'方块序号')
+  const show=(mark=false)=>{
+   const key=keys[bar.valueAsNumber-1]
+   sample.textContent=label+' '+bar.value+' / '+keys.length+'　'+key+'　'+(old.get(key)??'空')+' → '+(next.get(key)??'空')
+   if(mark){
+    const [x,y,z]=key.split(', ').map(Number)
+    locate({x,y,z})
+   }
+  }
+  bar.oninput=bar.onfocus=sample.onclick=()=>show(true)
+  show()
+  details.append(sample,bar)
+ }
+}
 
 // Terrain keeps the full permitted Y interval for painting and biomes. Use
 // real column tops for framing, otherwise the camera aims at empty sky.
@@ -37,8 +86,15 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{ci
  const removed=options.network?p.objects.filter(r=>r.kind==='road'&&!objects.some(o=>o.id===r.id)):[]
  const changes=[...changed.filter(o=>o.kind!=='prefab'||!o.binding),...removed]
  if(!changes.length&&!(options.cityStage&&options.site))throw Error('请先勾选一项改动')
- const footprints=changes.map(o=>o.kind==='building'&&o.assembly?groupBounds(objects,o):bounds(o))
- const extent=changes.length?itemsBounds([...changed,...removed]):options.site!
+ const changedIds=new Set(changed.map(o=>o.id))
+ const originalMembers=p.objects.filter(o=>changedIds.has(o.id)&&linked(o))
+ const groups=changes.map(o=>{
+  if(o.kind!=='building'||!o.assembly)return
+  const old=originalMembers.find(v=>v.id===o.id)
+  return {before:old?groupItems(p.objects,old):[],after:groupItems(objects,o)}
+ })
+ const footprints=changes.map((o,i)=>groups[i]?itemsBounds([...groups[i].before,...groups[i].after]):bounds(o))
+ const extent=changes.length?itemsBounds([...changed,...removed,...originalMembers]):options.site!
  const site=options.site
  const panorama=!!site&&!vp.world&&(site.maxX-site.minX>=300||site.maxZ-site.minZ>=240)
  const frame=options.frame??(panorama?{...site,minY:extent.minY,maxY:extent.maxY}:extent)
@@ -61,6 +117,7 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{ci
   button('fit','Focus','聚焦')+'<i class="sep"></i>'+button('map','Map','俯视')+button('3d','Box','三维')+
   '<i class="sep"></i>'+(previous?button('previous','History','上一方案'):'')+button('before','Eye','查看原设计')+button('return','ChevronRight',options.building?'返回设计':'返回复核','primary')+'</div>'+
   '<div class="previewNote"><b id="previewState"></b><span id="previewKeys"></span><span id="previewLoading"></span></div>'+
+  '<div id="previewComparison" hidden></div>'+
   '<label class="previewSlice"><span id="previewHeight">全部高度</span><input id="previewCut" aria-label="预览剖切高度" type="range" step="1"></label>'
  showing=true;documentView=initial.view
  document.body.classList.add('preview-mode')
@@ -72,9 +129,11 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{ci
  const displayed=()=>prior?p:comparePrior&&previous?previous:draft
  vp.original=false
  const point=options.locate
+ let marker:Point|undefined
  vp.overlay=g=>{
-  if(!point)return
-  const {x,y,z}=point
+  const current=marker??point
+  if(!current)return
+  const {x,y,z}=current
   const at=vp.screen(x+.5,y+1,z+.5)
   g.save()
   g.beginPath();g.arc(at.x,at.y,Math.max(10,view.zoom*.7),0,2*Math.PI)
@@ -174,7 +233,19 @@ export function previewProposal(vp:Viewport,p:Project,objects:Item[],options:{ci
  modal.addEventListener('cancel',cancel)
  modal.addEventListener('close',restore)
  modal.addEventListener('keydown',key)
- const focus=()=>fit(footprints[Number(target.value)]||frame)
+ const focus=()=>{
+  const i=changes.length===1?0:Number(target.value)
+  const o=changes[i],group=groups[i],panel=$('previewComparison')
+  panel.hidden=true;marker=undefined
+  if(o?.kind==='building'&&o.assembly?.recipe==='shop-house'&&group){
+   shopComparison(panel,group.before,group.after,q=>{marker=q;vp.invalidate(false,false)})
+   panel.hidden=false
+  }else if(i===-1&&changes.some(v=>v.kind==='building'&&v.assembly?.recipe==='shop-house')){
+   panel.textContent='选择单栋商住楼，查看整组范围和方块变化。'
+   panel.hidden=false
+  }
+  fit(footprints[Number(target.value)]||frame)
+ }
  try{
   vp.resize()
   display(draft,initial.original||initial.view.cut!==null)

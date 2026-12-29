@@ -37,7 +37,7 @@ export function planFields(area:Bounds,choices:string){
  <div class="planGroup">
   <div class="planRow"><b>建筑目标</b><span>单位 · 栋</span><button type="button" id="planOnlyRoads">仅规划路网</button></div>
   <label class="planRow">${check('shaded',false)}林荫商住街</label>
-  <p id="shadedHint" hidden>住宅按商住楼计，每栋 4 间底商。请选平地，用东西向或南北向直路，退距 5–12 格。可排除整栋地块。</p>
+  <p id="shadedHint" hidden>住宅按商住楼计，每栋 4 间底商。请选平地，用东西向或南北向直路，退距 5–12 格。可排除整栋地块。整街为静态组合，单独编辑主体时门面保持原位。</p>
   ${pair(field('仓库',number('warehouse',DEFAULT_COUNTS.warehouse,0,128),true),field('住宅',number('residential',DEFAULT_COUNTS.residential,0,128),true),field('商铺',number('shop',DEFAULT_COUNTS.shop,0,128),true))}
   ${pair(setting('setback','临街退距',1,14),setting('gap','楼间距',1,32))}
  </div>${choices}

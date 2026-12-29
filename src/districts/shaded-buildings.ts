@@ -175,7 +175,7 @@ function balcony(a:Layer,y:number,kind:number,trim:string){
 // Native floor details are relative to the rear-left corner, before
 // rotation. The 2-wide corridor at X 18–19 joins both stair landings.
 // Keeping this layout on the building makes the furniture editable by floor.
-function flat(index:number){
+export function flat(index:number){
  const a=new Layer(),plaster=index%2?'white_terracotta':white
  const wood=index%2?'spruce_planks':'jungle_planks'
  const bedding=['cyan_wool','red_wool','light_blue_wool','green_wool']
@@ -237,20 +237,35 @@ function flat(index:number){
  return {furnished:false,split:false,details:a.boxes}
 }
 
+export function shopGroundFloor(){
+ return {use:'retail',facade:'frame',floor:'polished_andesite',furnished:false,split:false} as const
+}
+
+export function shopBody(index:number){
+ return {
+  style:'residential',use:'apartment',split:true,finish:'warm',doorOffset:lobbyDoorOffset,
+  facade:index%3===1?'frame':'ribbon',bay:5,wall:walls[index%walls.length],
+  trim:index%3===0?'light_gray_concrete':tile,glass:index%2?'glass':'light_gray_stained_glass',
+  crown:index%3===1?'plant':'parapet',roof:'light_gray_concrete',floor:'birch_planks'
+ } as const
+}
+
 /** A 25 × 13 walk-up. x,z is the centre of its front wall, not the
  * residential door. The sole overlay touches the body at y=1…4, x=-12…8,
  * z=-11…0 only. Anything above the shops is on the street side z=1…2.
  */
 export function shopHouse(s:Site,x:number,z:number,rotation:number,levels:number,index:number):void{
- const n=index+1,wall=walls[index%walls.length],trim=index%3===0?'light_gray_concrete':tile
+ const n=index+1
  s.building('榕荫路 · '+n+'号商住楼',x,z,25,13,levels,{
-  rotation,style:'residential',use:'apartment',split:true,finish:'warm',doorOffset:lobbyDoorOffset,
-  facade:index%3===1?'frame':'ribbon',bay:5,wall,trim,glass:index%2?'glass':'light_gray_stained_glass',
-  crown:index%3===1?'plant':'parapet',roof:'light_gray_concrete',floor:'birch_planks',
+  rotation,...shopBody(index),
   floorRanges:[{from:1,to:levels-1,set:flat(index)}],
-  floorPlans:{0:{use:'retail',facade:'frame',floor:'polished_andesite',furnished:false,split:false}}
+  floorPlans:{0:shopGroundFloor()}
  })
- const a=s.layer(n+'号 · 四铺门面与住户阳台').at(x,z,rotation)
+ drawShopFront(s.layer(n+'号 · 四铺门面与住户阳台').at(x,z,rotation),levels,index)
+}
+
+export function drawShopFront(a:Layer,levels:number,index:number){
+ const {trim}=shopBody(index)
  for(const [i,offset] of shopDoorOffsets.entries())storefront(a.at(offset,0),(index*3+i*5)%shops.length)
  a.box(8,1,-11,8,4,0,'light_gray_concrete')
  // Residential lobbies share a shallow, lit concrete hood and blue plaque.

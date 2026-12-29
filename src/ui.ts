@@ -25,7 +25,8 @@ export const check=(k:string,v:boolean)=>input(k,1,'checkbox',v?'checked':'')
 export const pair=(...parts:string[])=>'<div class="pair">'+parts.join('')+'</div>'
 export const select=(k:string,v:string|number,options:Record<string,string>)=>'<select data-field="'+esc(k)+'">'+Object.entries(options).map(([val,s])=>'<option value="'+esc(val)+'" '+(String(v)===val?'selected':'')+'>'+esc(s)+'</option>').join('')+'</select>'
 const compass=['南','西南','西','西北','北','东北','东','东南']
-export function buildingAngle(degrees:number){
+export function buildingAngle(degrees:number,orthogonal=false){
+ if(orthogonal)return field('朝向',select('rotation',degrees,{0:'南 · 0°',90:'西 · 90°',180:'北 · 180°',270:'东 · 270°'}))
  return '<div class="field buildingAngle"><span>朝向 °</span><div class="angleControls">'+
   '<span class="angleArrow" aria-hidden="true">↓</span>'+
   input('rotation',degrees,'number','step="any" required aria-label="建筑朝向（度）" title="正门朝南为 0°，顺时针旋转，可输入小数或负数"')+

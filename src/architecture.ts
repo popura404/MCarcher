@@ -1,4 +1,5 @@
-import {CROWNS,FACADES,FINISHES,FLOOR_USES,type Building,type FloorPlan,type FloorUse,type Facade,type Finish,type Crown} from '../engine/model.ts'
+import {CROWNS,FACADES,FINISHES,FLOOR_USES,type FloorPlan,type FloorUse,type Facade,type Finish,type Crown} from '../engine/model.ts'
+import type {Building} from './model'
 import {canonicalState} from '../engine/states.ts'
 import {buildingPlan,floorLayout} from '../engine/buildings.ts'
 
@@ -112,7 +113,8 @@ export function changeFloor<T extends Building>(b:T,i:number,plan:FloorPlan):T{
  if(!Number.isInteger(i)||i<0||i>=b.floors)throw Error('楼层编号超出建筑范围')
  const plans={...b.floorPlans}
  const clean=Object.fromEntries(Object.entries(plan).filter(([,value])=>value!==undefined))
- if(!Object.keys(clean).length)delete plans[i]
+ // A cleared apartment must stay empty when a later edit restores this floor.
+ if(!Object.keys(clean).length&&!(i>0&&b.assembly?.recipe==='shop-house'))delete plans[i]
  else{validatePlans({[i]:clean});plans[i]=clean}
  return {...b,floorPlans:Object.keys(plans).length?plans:undefined}
 }

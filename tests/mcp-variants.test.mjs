@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {copyFile,mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {bundle} from './bundle.mjs'
@@ -16,8 +16,9 @@ const {createSession,createSkills,skillInfo,planText}=bundle(`
 const name='china-millennium',origin={x:231,y:65,z:-117}
 const validate=(tools,method,args)=>check(args,tools.find(t=>t.name===method).inputSchema)
 
-async function client(t,template=name){
+async function client(t,template=name,prepare){
  const root=await mkdtemp(join(tmpdir(),'millennium-'))
+ if(prepare)await prepare(root)
  const session=await createSession({root,enabled:[template]})
  t.after(async()=>{await session.close();await rm(root,{recursive:true,force:true})})
  let {revision}=await session.call('studio_status',{},new AbortController().signal)
@@ -150,6 +151,46 @@ test('a validated assembly keeps IDs through atomic edits, save, detach, remove 
  assert.deepEqual((await call('list_objects')).entries.map(e=>e.id),placed.ids)
 })
 
+test('S11 protect old v1–v4 files on first shop-house save, then allow edits to the new copy',async t=>{
+ let folder
+ const call=await client(t,name,async root=>{
+  folder=root
+  for(const [v,file] of [[1,'v0.7-site'],[3,'v0.7-heightmap'],[4,'v0.8-crossing']])
+   await copyFile(new URL('../docs/examples/'+file+'.mcs',import.meta.url),join(root,'old'+v+'.mcs'))
+ })
+ const home=await call('apply_design',{template:name,origin})
+ await call('save_project',{path:'old2.mcs'})
+ for(const v of [1,2,3,4]){
+  const path='old'+v+'.mcs',copy='new'+v+'.mcs'
+  const original=await readFile(join(folder,path))
+  assert.equal((await call('open_project',{mode:'open',path})).format,'mc-map-studio-'+v)
+  const {ids:[id,front]}=await call('apply_design',{operations:[{type:'building.add',
+   x:-1200,y:64,z:1200,assembly:{recipe:'shop-house',version:1}}]})
+  const oldStatus=await call('studio_status')
+  await assert.rejects(call('save_project'),/商住楼.*新文件名/)
+  await assert.rejects(call('save_project',{path}),/新文件名/)
+  assert.deepEqual(await call('studio_status'),oldStatus)
+  assert.equal((await call('save_project',{path:copy})).format,'mc-map-studio-'+Math.max(v,2))
+  await call('open_project',{mode:'open',path:copy})
+  await call('apply_design',{operations:[{type:'edit',id,set:{floors:7}}]})
+  assert.equal((await call('save_project')).path,copy)
+  await call('open_project',{mode:'open',path:copy})
+  const root=await call('read_object',{id})
+  assert.equal(root.floors,7)
+  assert.deepEqual(root.assembly.slots,{front})
+  if(v===2)assert.equal((await call('read_object',{id:home.ids[0]})).assembly.recipe,'cn-residence')
+  assert.deepEqual(await readFile(join(folder,path)),original)
+ }
+})
+
+test('S12 template pages describe linked, independent and static placement',async t=>{
+ const call=await client(t)
+ const scope=async variant=>(await call('read_skill',{name,part:'template',variant,limit:42})).editScope
+ assert.match(await scope('shop-house'),/商住楼联动/)
+ assert.match(await scope('campus'),/仅编辑主体/)
+ assert.match(await scope('arena'),/静态投影/)
+})
+
 for(const [template,count] of [[name,18],['china-districts',9],['street-layout',4],['irregular-building',5]])
 test('all '+count+' '+template+' templates validate, apply and reopen with the original object order',async t=>{
  const call=await client(t,template)
@@ -163,9 +204,18 @@ test('all '+count+' '+template+' templates validate, apply and reopen with the o
   const placed=await call('apply_design',{planId:plan.planId})
   assert.deepEqual(placed.ids,plan.ids)
   const saved=await call('save_project',{path})
-  assert.equal(saved.format,template===name&&!variant?'mc-map-studio-2':'mc-map-studio-1')
+  const shop=template===name&&variant==='shop-house'
+  assert.equal(saved.format,template===name&&(!variant||shop)?'mc-map-studio-2':'mc-map-studio-1')
   await call('open_project',{mode:'open',path})
   assert.deepEqual((await call('list_objects',{limit:64})).entries.map(o=>o.id),plan.ids)
+  if(shop){
+   const [rootId,front]=plan.ids
+   assert.equal(plan.ids.length,2)
+   assert.deepEqual(plan.groups,[{rootId,childIds:[front]}])
+   assert.deepEqual((await call('read_object',{id:rootId})).assembly,{recipe:'shop-house',version:1,slots:{front}})
+   assert.deepEqual((await call('read_object',{id:front})).binding,{parentId:rootId,slot:'front'})
+   assert.match(plan.warnings.join(),/商住楼联动/)
+  }
  }
 })
 

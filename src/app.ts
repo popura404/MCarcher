@@ -24,7 +24,8 @@ import {changedItems,groupRoot,groupItems,groupBounds,copyGroup,updateGroup,remo
 import {checkLinkedPlacement,linked,movedFootprint} from './editor-assembly'
 import {validateCatalogData} from './catalog-data'
 import {baseBlocks,loadCatalog,loadBiomeCatalog,type BlockInfo} from './registry'
-import {projectFormat,requiresNewFile} from './assembly-data'
+import {hasShopHouse,projectFormat,requiresNewFile} from './assembly-data'
+import {templateScope} from './template-scope'
 for(const {id} of baseBlocks)materials[id]??=id.slice(10).replaceAll('_',' ')
 import {encodeFile,decodeFile,releaseProject} from './files'
 import type {Verification} from './verify'
@@ -101,6 +102,7 @@ const mat=(k:string,label:string,s:string)=>field(label,'<button class="mat" dat
 const fmt=(s:string)=>s.replace(/[<>:"/\\|?*]/g,'_').slice(0,75)
 let auto=0,projectSession=1,saving=false,autoRunning=false,legacyFile=false
 let originalFormat:Project['format']|undefined
+let savedShopHouse=false
 async function autosave(){
  if(!dirty||saving)return
  if(autoRunning){auto=window.setTimeout(()=>void autosave(),1000);return}
@@ -153,6 +155,7 @@ function reset(next:Project,w?:World,view?:View,file?:string,models=false){
  }
  legacyFile=!!file&&p.format==='mc-map-studio-1'
  originalFormat=file?p.format:undefined
+ savedShopHouse=!!file&&hasShopHouse(p)
  const session=projectSession
  undos.length=redos.length=0;hasFile=!!file;void invoke('setProject',{file:file||null,linked:!!w,sources:next.catalog?.sources||[]}).then(()=>{
   if(session===projectSession&&models&&!vp.decorations.enabled){vp.setDecorations(true);render()}
@@ -301,8 +304,10 @@ function inspector(){
  let s=section('',btns(icon(objIcon(o))+input('name',o.name,'text','maxlength="80"')+ico('focus','Scan','聚焦')+ico('lock:'+o.id,o.locked?'Lock':'LockOpen',o.locked?'解锁':'锁定'))+'<p class="code">'+(o.kind==='road'?'约 '+lengthOf(o)+' 格 · '+o.points.length+' 个节点':dims(bounds(o)).join(' × ')+' 格')+'</p>')
  if(o.kind==='building'&&o.assembly){
   const parts=groupItems(p.objects,o).flatMap(t=>t.kind==='prefab'&&t.binding?['<p>'+esc(t.binding.slot)+' · '+esc(t.name)+'</p>']:[])
-  s+=propertyGroup('联动构件 · '+parts.length,parts.join('')+'<p>整组 '+dims(selectionBox(o)).join(' × ')+' 格。移动、旋转、楼层、显示和锁定同步。单独编辑构件前请先解除关联。</p>'+(o.locked?'':b('detachGroup','Scissors','解除整组关联')))
- }
+  const info=o.assembly.recipe==='shop-house'?'<p>商住楼 · 首层四铺，上层住宅。街区巡检只检查住宅主入口，请另行核对各店铺通道。</p>':''
+  s+=propertyGroup('联动构件 · '+parts.length,parts.join('')+info+'<p>整组 '+dims(selectionBox(o)).join(' × ')+' 格。移动、旋转、楼层、显示和锁定同步。单独编辑构件前请先解除关联。</p>'+(o.locked?'':b('detachGroup','Scissors','解除整组关联')))
+ }else if(o.kind==='building')s+=section('','<p>未联动 · 仅编辑主体。如有独立附属构件，它们会保持原位。</p>')
+ else if(o.kind==='prefab')s+=section('','<p>静态投影 · 可单独移动、旋转和替换材质。</p>')
  if(o.kind==='building'&&o.id===levelId&&!o.locked){
   levelIndex=limit(levelIndex,0,o.floors-1)
   s+=floorPanel(o,levelIndex)
@@ -331,7 +336,11 @@ function inspector(){
  }else{
   s+=propertyGroup('位置 · 方块坐标',pair(fx('x','X',o.x),fx('z','Z',o.z))+fx('y',o.kind==='terrain'?'原地面 Y':'基准 Y',o.y,-2048,2047))
   if(o.kind==='building'){
-   s+=propertyGroup('建筑布局',btn('architecture','Building2','整楼设计 · 外墙与内饰','查看立面、平面、布置家具或复制标准层','archOpen bordered')+field('类型',select('style',o.style,styles))+pair(fx('width','面宽',o.width,11,512),fx('depth','进深',o.depth,11,512))+pair(fx('floors','楼层',o.floors,1,48),fx('doorOffset','门偏移',o.doorOffset,-256,256))+buildingAngle(o.rotation)+field('室内陈设',check('furnished',o.furnished))+field('房间隔断',check('split',o.split))+pair(b('floor','Layers2','逐层查看'),b('editLevel','PencilRuler','分层微调')))
+   const shop=o.assembly?.recipe==='shop-house'
+   const shape=shop?'<p>固定住宅主体 25 × 13 格，门偏移 +10。降层时保留上层装修，首次加层时自动布置住宅。</p>'+fx('floors','楼层（2–17）',o.floors,2,17):
+    field('类型',select('style',o.style,styles))+pair(fx('width','面宽',o.width,11,512),fx('depth','进深',o.depth,11,512))+pair(fx('floors','楼层',o.floors,1,48),fx('doorOffset','门偏移',o.doorOffset,-256,256))
+   s+=propertyGroup('建筑布局',btn('architecture','Building2','整楼设计 · 外墙与内饰','查看立面、平面、布置家具或复制标准层','archOpen bordered')+
+    shape+buildingAngle(o.rotation,shop)+field('室内陈设',check('furnished',o.furnished))+field('房间隔断',check('split',o.split))+pair(b('floor','Layers2','逐层查看'),b('editLevel','PencilRuler','分层微调')))
    s+=propertyGroup('建筑材质',mat('wall','外墙',o.wall)+mat('roof','屋面',o.roof)+mat('floor','地板',o.floor)+mat('glass','窗户',o.glass)+(o.facade&&o.facade!=='classic'?mat('trim','收边',o.trim||defaultTrim):''))
   }else if(o.kind==='prefab')s+=propertyGroup('投影参数',field('旋转',select('rotation',o.rotation,{0:'0°',90:'90°',180:'180°',270:'270°'}))+field('镜像',check('mirror',o.mirror))+field('用空气清除原方块',check('includeAir',o.includeAir))+b('palette','Paintbrush','替换投影材质')+o.template.warnings.map(s=>'<p class="warn">'+esc(s)+'</p>').join(''))
   else s+=propertyGroup('地形尺寸','<p>源图 '+(o.sourceWidth??o.width)+' × '+(o.sourceDepth??o.depth)+' 像素</p>'+pair(fx('width','宽',o.width,1,1048576),fx('depth','深',o.depth,1,1048576))+field('采样',select('sampling',o.sampling||'linear',{linear:'双线性 · 平滑',nearest:'最近邻 · 保持台阶'}))+field('东西翻转',check('flipX',!!o.flipX))+field('南北翻转',check('flipZ',!!o.flipZ)))+propertyGroup('高度映射',pair(fx('min','黑点',o.min,-2048,2047),fx('max','白点',o.max,-2048,2047))+field('黑白反转',check('invert',o.invert))+field('低地填水',check('water',o.water))+(o.water?fx('sea','填水至 Y',o.sea,-2048,2047):'')+mat('material','表层',o.material)+'<p>以原地面 Y 为基准挖填。启用填水时所有低于水位的列都会填入水。</p>')
@@ -775,10 +784,11 @@ async function save(as=false){
  const hasLinks=p.objects.some(linked)
  if(legacyFile&&hasLinks)as=true
  const format=projectFormat(p.objects,p.patches)
- const preserveOriginal=requiresNewFile(originalFormat,format)
+ const shop=hasShopHouse(p)
+ const preserveOriginal=requiresNewFile(originalFormat,format,savedShopHouse,shop)
  if(preserveOriginal){
   as=true
-  toast('工程使用新版数据，将另存为 v'+format.at(-1)+'，保留旧文件')
+  toast(shop&&!savedShopHouse?'首次保存联动商住楼，请另存新文件以保留原工程':'工程使用新版数据，将另存为 v'+format.at(-1)+'，保留旧文件')
  }
  saving=true
  try{
@@ -786,7 +796,7 @@ async function save(as=false){
   if(sid!==projectSession)return false
   const res=await invoke('project',{bytes,name,as,preserveOriginal})
   if(!res||sid!==projectSession)return false
-  hasFile=true;legacyFile=!hasLinks;originalFormat=format
+  hasFile=true;legacyFile=!hasLinks;originalFormat=format;savedShopHouse=shop
   if(id===version)mark(false)
   toast(id===version?'工程已保存 · '+res:'已保存上一版，仍有新修改')
   return id===version
@@ -1059,7 +1069,7 @@ function place(t:Template){
  add(makePrefab(uid(),q.x-(t.width>>1),q.y,q.z-(t.depth>>1),t))
 }
 function review(text:string,template?:SkillDoc){
- reviewProposal(vp,text,p,area,options=>{
+ reviewProposal(vp,text,p,area,(options,selectedText)=>{
   const changed=changedItems(p.objects,options.objects)
   tool='select';area=undefined;tab='objects'
   commit({...p,objects:options.objects},template?'模板 · '+template.title:'AI 提案',template?changed[0].id:options.id)
@@ -1068,7 +1078,11 @@ function review(text:string,template?:SkillDoc){
    vp.focus(template?itemsBounds(changed):selectionBox(o))
    render()
   }
- },template?'复核模板 · '+template.title:undefined)
+  if(template){
+   const scope=templateScope(JSON.parse(selectedText).operations)
+   if(scope)toast(scope,false,5500)
+  }
+ },template?'复核模板 · '+template.title:undefined,undefined,template?JSON.parse(text).operations:undefined)
 }
 function openCity(key:City){
  return ensureSaved(()=>{

@@ -10,7 +10,8 @@ import {proposal,schema,cleanName} from '../src/planner'
 import {reviewPlan,objectPage,objectInfo,buildingInfo,findMaterials,type Args} from '../src/agent-plan'
 import {exercise,parseSkill} from '../src/skills'
 import {editSelection} from '../src/selection'
-import {requiresNewFile} from '../src/assembly-data'
+import {hasShopHouse,requiresNewFile} from '../src/assembly-data'
+import {templateScope} from '../src/template-scope'
 import {workspace,type SavedFile} from './workspace'
 import {createSkills} from './skills'
 import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
@@ -61,7 +62,7 @@ export async function createSession(opts:Options){
  let counter=0
  const revision=()=>prefix+'-'+counter
  let project=fresh('MCarcher'),world:World|undefined,file:SavedFile|undefined
- let saved=project,fileFormat=project.format
+ let saved=project,fileFormat=project.format,fileHasShop=hasShopHouse(project)
  const terrain=new TerrainReviews()
  const networks=new NetworkReviews()
  const undo:Project[]=[],redo:Project[]=[]
@@ -136,7 +137,10 @@ export async function createSession(opts:Options){
   }catch(e){await linked?.close();throw e}
   const prior=world,dirty=project!==saved
   world=linked;project=next;file=nextFile
-  if(a.mode!=='refresh')fileFormat=next.format
+  if(a.mode!=='refresh'){
+   fileFormat=next.format
+   fileHasShop=hasShopHouse(next)
+  }
   if(a.mode!=='refresh'||!dirty)saved=next
   if(a.mode==='open'&&a.worldPath)saved=fresh()
   undo.length=0;redo.length=0;advance()
@@ -184,7 +188,13 @@ export async function createSession(opts:Options){
   }
   const ids=changed.map(o=>o.id)
   const groups=changed.flatMap(o=>o.kind==='building'&&o.assembly?[{rootId:o.id,childIds:Object.values(o.assembly.slots)}]:[])
-  if(groups.length&&projectFormat(project.objects)==='mc-map-studio-1')
+  if(a.template){
+   const scope=templateScope(JSON.parse(text).operations)
+   if(scope)report.warnings.push(scope)
+  }
+  if(!fileHasShop&&changed.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house'))
+   report.warnings.push('商住楼联动需要 MCarcher v0.11.0 或更新版本。旧工程首次加入时须另存为新文件。')
+  else if(groups.length&&projectFormat(project.objects)==='mc-map-studio-1')
    report.warnings.push('联动建筑需保存为 mc-map-studio-2，旧客户端无法打开。建议另存为新的 .mcs。')
   return {objects:plan.objects,report,ids,groups,planId:randomUUID()}
  }
@@ -322,10 +332,12 @@ export async function createSession(opts:Options){
     }
     if(a.confirm!==undefined)throw Error('仅另存独立自然图层时需要 confirm')
     const format=projectFormat(project.objects,project.patches)
-    if(file&&requiresNewFile(fileFormat,format)&&(!a.path||a.path===file.relative))
-     throw Error('首次升级 '+format+' 需指定新文件名，旧文件将保留')
+    const shop=hasShopHouse(project)
+    if(file&&requiresNewFile(fileFormat,format,fileHasShop,shop)&&(!a.path||a.path===file.relative))
+     throw Error((shop&&!fileHasShop?'首次使用商住楼联动':'首次升级 '+format)+' 需指定新文件名，旧文件将保留')
     const savedFile=await disk.save(project,a.path??file?.relative,file,signal)
     fileFormat=format
+    fileHasShop=shop
     saved=project;file=savedFile.file
     advance()
     return {path:file.relative,bytes:savedFile.bytes,format,dirty:false}

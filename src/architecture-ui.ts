@@ -1,7 +1,7 @@
-import {type Building,type FloorPlan,type DetailBox,FLOOR_HEIGHT} from '../engine/model.ts'
+import {type FloorPlan,type DetailBox,FLOOR_HEIGHT} from '../engine/model.ts'
 import {canonicalState,transformState} from '../engine/states.ts'
 import {floorLayout} from '../engine/buildings.ts'
-import {valid,type Project,type Item} from './model'
+import {valid,type Project,type Item,type Building} from './model'
 import {groupItems,updateGroup} from './assembly'
 import {checkLinkedPlacement,linked} from './editor-assembly'
 import {facades,crowns,uses,finishes,recipes,defaultTrim,copyLabels,applyRecipe,changeFloor,copyLevels,type Recipe,type CopyPart} from './architecture'
@@ -19,6 +19,7 @@ type Pane='base'|'level'|'details'
 type Layout='both'|'elevation'|'plan'|'roof'|'audit'
 const sheets:Sheet[]=['elevation','plan','roof']
 const captions={elevation:'立面',plan:'平面',roof:'屋顶'}
+const apartmentUses={auto:uses.auto,apartment:uses.apartment}
 const sides={front:'正立面',right:'右立面',back:'背立面',left:'左立面'}
 const viewModes={both:'双图',elevation:'立面',plan:'楼层平面',roof:'屋顶',audit:'通行检查'}
 const tabs={base:'整栋',level:'本层',details:'摆件'}
@@ -59,13 +60,15 @@ function auditPanel(a:BuildingAudit){
 }
 
 function whole(b:Building){
- return section('整楼方案','<div class="row">'+select('recipe','exchange',recipes)+button('recipe','套用','','bordered')+'</div>'+
-   '<small>替换外观、配色、分层与摆件，保留占地和层数。可撤销。</small>')+
-  section('地图朝向',buildingAngle(b.rotation)+'<small>图纸按正门朝下绘制。点“在地图预览”查看旋转后的实际方块。</small>')+
+ const shop=b.assembly?.recipe==='shop-house'
+ return (shop?section('联动商住楼','<p>图纸展示住宅主体。请在地图预览中查看四铺门面、阳台和屋檐。解除关联后可更换整楼方案。</p>'):
+  section('整楼方案','<div class="row">'+select('recipe','exchange',recipes)+button('recipe','套用','','bordered')+'</div>'+
+   '<small>替换外观、配色、分层与摆件，保留占地和层数。可撤销。</small>'))+
+  section('地图朝向',buildingAngle(b.rotation,shop)+'<small>图纸按正门朝下绘制。点“在地图预览”查看旋转后的实际方块。</small>')+
   section('立面与屋顶',field('窗型',select('facade',b.facade??'classic',facades))+
    count('bay','开间',b.bay??5,3,9)+field('屋顶',select('crown',b.crown??'classic',crowns))+
    mat('wall','外墙',b.wall,'')+mat('trim','收边',b.trim??'',defaultTrim)+mat('glass','窗材',b.glass,'')+mat('roof','屋面',b.roof,''))+
-  section('标准层',field('用途',select('use',b.use??'auto',uses))+field('配色',select('finish',b.finish??'auto',finishes))+
+  section('标准层',field('用途',select('use',b.use??'auto',shop?apartmentUses:uses))+field('配色',select('finish',b.finish??'auto',finishes))+
    mat('floor','地板',b.floor,'')+mat('partition','隔墙',b.partition??'','')+
    pair(field('自动陈设',check('furnished',b.furnished)),field('隔断',check('split',b.split)))+
    '<small>单独设置的楼层优先。'+(b.style==='warehouse'?'仓库只为办公翼分层，主厅保持挑空。':'')+'</small>')
@@ -75,18 +78,20 @@ function local(b:Building,i:number){
  const inherit=(fallback:string,options:Record<string,string>)=>({'':'整栋 · '+fallback,...options})
  const yn=(fallback:boolean)=>inherit(fallback?'开启':'关闭',{yes:'开启',no:'关闭'})
  const splits=b.split&&(i>0||b.style==='residential')
+ const shop=b.assembly?.recipe==='shop-house',retail=shop&&i===0
+ const first=shop?2:1
  return section('第 '+(i+1)+' 层 · Y '+(b.y+i*FLOOR_HEIGHT),
-  field('用途',select('use',q.use??'',inherit(uses[b.use??'auto'],uses)))+
+  (retail?'<p>首层固定为零售商铺，保留四铺门洞和住宅入口，关闭自动陈设与隔断。</p>':field('用途',select('use',q.use??'',inherit(uses[b.use??'auto'],shop?apartmentUses:uses))))+
   field('配色',select('finish',q.finish??'',inherit(finishes[b.finish??'auto'],finishes)))+
   field('窗型',select('facade',q.facade??'',inherit(facades[b.facade??'classic'],facades)))+
   mat('floor','地板',q.floor??'',b.floor)+mat('partition','隔墙',q.partition??'',b.partition??'')+
-  field('自动陈设',select('furnished',fitting(q.furnished),yn(b.furnished)))+
-  (a.kind!=='none'?field('隔断',select('split',fitting(q.split),yn(splits))):'<p>进深不足 13 格，保留开放空间。</p>')+
+  (retail?'':field('自动陈设',select('furnished',fitting(q.furnished),yn(b.furnished)))+
+  (a.kind!=='none'?field('隔断',select('split',fitting(q.split),yn(splits))):'<p>进深不足 13 格，保留开放空间。</p>'))+
   (a.split?pair(count('partitionOffset','墙偏移',a.partitionOffset,...a.partitionRange),count('doorOffset','门偏移',a.doorOffset,...a.doorRange)):'')+
   '<small>材质留空会沿用整栋设置。手工摆件独立保留。</small>'+
-  button('inherit','恢复本层默认 · 含手工摆件','Undo2','wide bordered',!b.floorPlans?.[i]))+
-  (b.floors>1?section('把本层复制到',field('范围',select('copyMode','all',copyLabels))+
-    pair(count('from','从',i===b.floors-1?1:i+2,1,b.floors),count('to','至',i===b.floors-1?i:b.floors,1,b.floors))+
+  (retail?'':button('inherit','恢复本层默认 · 含手工摆件','Undo2','wide bordered',!Object.keys(q).length)))+
+  (b.floors>first&&!retail?section('把本层复制到',field('范围',select('copyMode','all',copyLabels))+
+    pair(count('from','从',i===b.floors-1?first:i+2,first,b.floors),count('to','至',i===b.floors-1?i:b.floors,first,b.floors))+
     '<p>批量替换所选内容，含起止楼层，跳过来源层。继承项仍随整楼变化。</p>'+
     button('repeat','批量复制','Copy','wide bordered')):'')
 }
@@ -234,7 +239,7 @@ export function designBuilding(vp:Viewport,project:Project,original:Building,sta
   stack.innerHTML=Array.from({length:b.floors},(_,n)=>{
    const i=b.floors-1-n
    return '<button type="button" data-arch="floor:'+i+'" class="archLevel'+(i===level?' on':'')+'" aria-pressed="'+(i===level)+'">'+
-    '<b>'+(i+1)+'F</b><span>'+esc(program(b,i))+'</span>'+(b.floorPlans?.[i]?'<i></i>':'')+'</button>'
+    '<b>'+(i+1)+'F</b><span>'+esc(program(b,i))+'</span>'+(Object.keys(b.floorPlans?.[i]??{}).length?'<i></i>':'')+'</button>'
   }).join('')
   focusKey('floor:'+level).scrollIntoView({block:'nearest'})
   result=undefined;report=undefined
@@ -330,7 +335,7 @@ export function designBuilding(vp:Viewport,project:Project,original:Building,sta
   }else if(key==='delete'&&selected>=0){
    const items=pieces().filter((_,i)=>i!==selected)
    selected=-1;tool='select'
-   changeLevel({...floor(),details:items.length?items:undefined})
+   changeLevel({...floor(),details:items.length||b.assembly?.recipe==='shop-house'?items:undefined})
   }else if(key==='turn'){
    pen=transformState(material(control('pen').value),90)
    control('pen').value=pen

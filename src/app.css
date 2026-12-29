@@ -481,6 +481,10 @@ dialog:has(#archStudio) .error:not(:empty){margin:0;position:absolute;bottom:6px
 .previewBar .sep{margin:0 3px}
 .previewNote{bottom:18px;font-size:12px;color:#d7dde6;padding:10px 15px}
 .previewNote b{font-weight:500;color:var(--accent);padding-right:7px}
+#previewComparison{position:absolute;left:18px;top:86px;max-width:320px;max-height:55vh;overflow:auto;overflow-wrap:anywhere;border:1px solid #414955;border-radius:8px;background:#1b2027f7;padding:10px 14px;color:#d7dde6;font-size:12px;line-height:1.7;cursor:default}
+#previewComparison summary{cursor:pointer;color:var(--accent)}
+#previewComparison input{width:100%;height:16px;accent-color:var(--accent)}
+#previewComparison p{margin:8px 0 1px;cursor:crosshair}
 #previewLoading{color:var(--a)}
 #previewLoading:empty{display:none}
 .previewSlice{right:18px;bottom:18px;gap:12px}

@@ -1,5 +1,6 @@
 import {categoryLabel,modLabel,skillHeading,templateText,utf16Boundary,type SkillDoc} from './skills'
 import {getAdapter} from '../world/adapters.cjs'
+import {templateScope} from './template-scope'
 
 // Persist only explicit opt-ins for packaged presets. Imported text is never
 // shared automatically, even if it has the same name as a previous preset.
@@ -81,11 +82,13 @@ export function readSkill(d:SkillDoc,a:ReadOptions={}){
  const guide=a.section===undefined?d.guide:sections(d)[a.section]?.body.join('\n').trimEnd()
  if(guide===undefined)throw Error('没有该章节，请先读取 outline')
  const text=template?templateText(d,a.variant):part==='full'?d.body:guide
+ const editScope=template?templateScope(JSON.parse(text)?.operations):''
  const start=utf16Boundary(text,offset)
  let stop=utf16Boundary(text,Math.min(text.length,start+limit))
  // A one-unit request at an astral character must return both units to advance.
  if(stop===start&&start<text.length)stop=start+2
  const markdown=text.slice(start,stop)
  return {...base,part,offset:start,markdown,...(stop<text.length?{nextOffset:stop}:{}),
+   ...(editScope?{editScope}:{}),
    ...(part==='full'?{materials:d.ids,description:d.description}:{})}
 }

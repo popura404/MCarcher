@@ -5,6 +5,7 @@ import {blockIndex} from './registry'
 import {check,dialog,fail,icon,input,modal,select,field,pair} from './ui'
 import {parseSkill,blankSkill,referencedSkills,categories,categoryLabel,modLabel,modTitle,tagSkill,type SkillDoc} from './skills'
 import {districtCard,isPreset,presets,presetNames} from './skill-presets'
+import {templateScope} from './template-scope'
 import {builtInPacks} from './skill-sources'
 import {labelFilter,matchesSkill,parseEnabled,refSize} from './skill-access'
 import type {Project} from './model'
@@ -171,7 +172,8 @@ function entry(doc:SkillDoc,project:Project){
   '<div class="skAccess"><div><label>'+check('skillMCP',isShared(doc))+'启用 MCP 分享</label><small>'+(base?'记住本机选择，跨工程生效':'断开连接或切换工程后停用')+'</small></div>'+
   '<div><label>'+check('skillActive',enabled.has(doc.name))+'内置助手引用</label><small>仅发送设计知识</small></div>'+
   button('assistant','带入 AI 助手','Sparkles','bordered')+'</div>'+
-  (doc.example?'<div class="skBar">'+templatePicker(doc)+button('preview','预览到当前工程','Map','primary')+'</div>':'')+
+  (doc.example?'<div class="skBar">'+templatePicker(doc)+button('preview','预览到当前工程','Map','primary')+'</div>'+
+   '<p id="templateScope" aria-live="polite">'+esc(templateScope(JSON.parse(doc.example)?.operations))+'</p>':'')+
   (districtCard(doc)?'<div class="districtCities"><span>打开示例</span>'+
    button('all','八区全景','Map','bordered')+button('nineties','九十年代','','bordered')+
    button('millennium','千禧年','','bordered')+button('shaded','榕荫路漫游','','bordered')+'</div><article>'+gallery(doc,'')+'</article>':'')+
@@ -239,8 +241,9 @@ export async function showSkills(actions:Actions){
   pick('skillMod').onchange=()=>{mod=pick('skillMod').value;list()}
   pick('skillFilter').onchange=()=>{filter=pick('skillFilter').value;list()}
   const variant=shelf.querySelector<HTMLSelectElement>('[data-field=skillVariant]')
-  if(variant&&doc&&districtCard(doc))variant.onchange=()=>{
-   shelf.querySelector('#skillArticle article')!.innerHTML=gallery(doc,variant.value)
+  if(variant&&doc)variant.onchange=()=>{
+   $('templateScope').textContent=templateScope(JSON.parse(doc.variants?.[variant.value]??doc.example!)?.operations)
+   if(districtCard(doc))shelf.querySelector('#skillArticle article')!.innerHTML=gallery(doc,variant.value)
   }
   if(doc){
    const toggle=shelf.querySelector<HTMLInputElement>('[data-field=skillActive]')!

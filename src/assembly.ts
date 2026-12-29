@@ -1,5 +1,6 @@
 import {bounds,shift,uid,valid,type Bounds,type Item,type Project} from './model'
 import {newAssembly,derivedPrefabs} from './assembly-data'
+import {checkShopShape,shopFloorPlans} from './assembly-recipes/shop-house'
 import {cost,checkRange} from './design-limits'
 import {MAX_CELLS,type Budget} from './structure'
 
@@ -53,6 +54,11 @@ export function checkedEdit(p:Project,next:Item,old?:Item,area?:Bounds,budget=em
  const before=old?groupItems(p.objects,old):[]
  if(old)assertRoot(old)
  unlocked(before)
+ if(next.kind==='building'&&next.assembly?.recipe==='shop-house'){
+  checkShopShape(next)
+  if(old?.kind==='building'&&next.floors>old.floors)
+   next={...next,floorPlans:shopFloorPlans(next.floorPlans,next.floors,old.floors)}
+ }
  valid(next)
  const after=next.kind==='building'&&next.assembly?[next,...derivedPrefabs(next,budget)]:[next]
  for(const o of after){

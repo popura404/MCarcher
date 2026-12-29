@@ -1,6 +1,8 @@
 import {bounds,touches,type Bounds,type Item,type Project} from './model'
 import {proposal,filterProposal} from './planner'
 import {changedItems} from './assembly'
+import {hasShopHouse} from './assembly-data'
+import {templateScope} from './template-scope'
 import {checkLinkedPlacement,linked} from './editor-assembly'
 import {dialog,check,get,materials,modal,icon,fail} from './ui'
 import type {Viewport} from './viewport'
@@ -13,8 +15,10 @@ function planMap(project:Project,model:Model){
  const edits=changedItems(project.objects,model.objects)
  const changed=new Set(edits.map(o=>o.id))
  const extents=edits.map(bounds)
- const x0=Math.min(...extents.map(b=>b.minX)),x1=Math.max(...extents.map(b=>b.maxX))+1
- const z0=Math.min(...extents.map(b=>b.minZ)),z1=Math.max(...extents.map(b=>b.maxZ))+1
+ const previous=project.objects.filter(o=>changed.has(o.id)&&linked(o))
+ const frames=extents.concat(previous.map(bounds))
+ const x0=Math.min(...frames.map(b=>b.minX)),x1=Math.max(...frames.map(b=>b.maxX))+1
+ const z0=Math.min(...frames.map(b=>b.minZ)),z1=Math.max(...frames.map(b=>b.maxZ))+1
  const k=Math.min(434/Math.max(1,x1-x0),188/Math.max(1,z1-z0))
  const x=(a:number)=>Math.round(250+(a-(x0+x1)/2)*k)
  const z=(a:number)=>Math.round(117+(a-(z0+z1)/2)*k)
@@ -39,7 +43,7 @@ function planMap(project:Project,model:Model){
  '<small>改动范围 '+(x1-x0)+' × '+(z1-z0)+' 格　灰色为当前设计，彩色为提案</small>'+
  (overlap?'<p class="warn">部分范围与现有设计相交。应用后请检查交接位置。</p>':'')
 }
-export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|undefined,accept:(chosen:Model,selectedText:string)=>void|Promise<void>,title='复核 AI 提案',prepared?:Model){
+export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|undefined,accept:(chosen:Model,selectedText:string)=>void|Promise<void>,title='复核 AI 提案',prepared?:Model,templateOps?:readonly unknown[]){
  const world=vp.world
  function prepare(input:string){
   const model=proposal(input,p,area,materials)
@@ -61,8 +65,13 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
   if(cached.input!==input)cached={input,model:input===text?first:prepare(input)}
   return cached.model
  }
- const notice=first.objects.some(linked)&&!p.objects.some(linked)?'<p class="warn">联动建筑将使用新版工程格式，旧版客户端无法打开。首次保存时请另存新文件。</p>':''
- const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section><section id="districtPanel"></section>'+notice+'<p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
+ function notice(model:Model,ops=templateOps){
+  const scope=ops?templateScope(ops):''
+  const saveAs=!hasShopHouse(p)&&hasShopHouse({...p,objects:model.objects})?'商住楼联动需要新版客户端。首次保存时请另存新文件。':
+   model.objects.some(linked)&&!p.objects.some(linked)?'联动建筑将使用新版工程格式，旧版客户端无法打开。首次保存时请另存新文件。':''
+  return (scope?'<p>'+esc(scope)+'</p>':'')+(saveAs?'<p class="warn">'+saveAs+'</p>':'')
+ }
+ const content='<section id="aiReview"><div id="proposalMap">'+planMap(p,first)+'</div><div class="scrollbox">'+rows+'</div></section><div id="proposalNotice">'+notice(first)+'</div><section id="districtPanel"></section><p>仅勾选的操作会加入可撤销草稿。存档保持原样。</p>'
  dialog(title,content,'应用 '+first.notes.length+' 项设计',async()=>{
   const input=selectedText()
   district.stop()
@@ -83,11 +92,13 @@ export function reviewProposal(vp:Viewport,text:string,p:Project,area:Bounds|und
    ok.textContent='应用 '+pick().length+' 项设计'
    const next=chosen()
    $('proposalMap').innerHTML=planMap(p,next)
+   $('proposalNotice').innerHTML=notice(next,templateOps&&pick().map(i=>templateOps[i]))
    district.preview(next.objects)
    $('dialogError').textContent='';ok.disabled=false;view.disabled=false
   }catch(e){
    district.preview()
    $('proposalMap').innerHTML=''
+   $('proposalNotice').innerHTML=''
    $('dialogError').textContent=(e as Error).message
   }
  }

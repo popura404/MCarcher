@@ -2,7 +2,7 @@ import {Layer,Site,grey,light,railX,red,slab,stone,tile,white} from './site'
 import {lettering} from './details'
 import {bays} from './housing'
 import {bikes} from './street'
-import {shopHouse} from './shaded-buildings'
+import {shopBody,shopHouse} from './shaded-buildings'
 import {shadedTrees,streetTree} from './shaded-trees'
 
 // The utility strip occupies the outer lane cell. The road object owns
@@ -202,7 +202,7 @@ function ends(s:Site){
 
 export function shopUnit(){
  const s=new Site()
- shopHouse(s,0,0,0,6,0)
+ s.building('榕荫路 · 1号商住楼',0,0,25,13,6,{...shopBody(0),assembly:{recipe:'shop-house',version:1}})
  return s
 }
 

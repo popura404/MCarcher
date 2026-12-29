@@ -45,7 +45,8 @@ export function showFrontage(road:Road,p:Project,commit:(items:Item[])=>void){
    if(saved.gap==='3')get('gap').value='1'
    if(Number(saved.setback)<5)get('setback').value=String(SHADED_DEFAULTS.setback)
    $('lotOptions').innerHTML=pair(n('floors','总层数',6,5,7),field('行道树',check('trees',true)))+
-    '<p class="sub">每栋 25 × 13 格，首层四铺和独立住宅入口。适用于平坦的东西或南北向普通直路，单侧人行道至少 2 格。植树时退让 5–12 格，取消植树后最少 2 格。建议楼间距 0–1 格。楼体、门面、铺地和树木可分别编辑。</p>'
+    '<p class="sub">每栋 25 × 13 格，首层四铺和独立住宅入口。适用于平坦的东西或南北向普通直路，单侧人行道至少 2 格。植树时退让 5–12 格，取消植树后最少 2 格。建议楼间距 0–1 格。</p>'+
+    '<p class="warn">整街采用静态组合。仅编辑主体时，门面、铺地和树木保持原位。需要联动时，请从千禧年建筑包放置单栋商住楼。</p>'
    return
   }
   if(saved){get('gap').value=saved.gap;get('setback').value=saved.setback;saved=undefined}

@@ -4,12 +4,16 @@ import {buildingGeometry} from '../engine/building-geometry.ts'
 import {buildingEntrances} from '../engine/buildings.ts'
 import {courtyardV1} from './assembly-recipes/courtyard'
 import {residenceV1} from './assembly-recipes/cn-residence'
+import {shopHouseV1} from './assembly-recipes/shop-house'
 import type {Item,Project,Template} from './model'
 import {compileBoxes,type Budget} from './structure'
 
 const slots=['front','east'] as const
+const shopSlots=['front'] as const
 type Slot=typeof slots[number]
-export type Assembly={recipe:'cn-residence'|'courtyard-residence';version:1;slots:Record<Slot,string>}
+export type Assembly=
+ | {recipe:'cn-residence'|'courtyard-residence';version:1;slots:Record<Slot,string>}
+ | {recipe:'shop-house';version:1;slots:{front:string;east?:never}}
 export type Binding={parentId:string;slot:Slot}
 type Root=Extract<Item,{kind:'building'}>
 type Child=Extract<Item,{kind:'prefab'}>
@@ -19,14 +23,26 @@ function exact(input:unknown,keys:readonly string[]){
   Object.keys(input).length===keys.length&&keys.every(k=>Object.hasOwn(input,k))
 }
 function checkRecipe(a:Assembly){
- if(!['cn-residence','courtyard-residence'].includes(a.recipe)||a.version!==1)throw Error('不支持的联动规则或版本，当前支持 cn-residence v1 和 courtyard-residence v1')
+ if(!['cn-residence','courtyard-residence','shop-house'].includes(a.recipe)||a.version!==1)
+  throw Error('不支持的联动规则或版本，当前支持 cn-residence、courtyard-residence 和 shop-house v1')
 }
 // External operations can choose only a built-in recipe. Persistent IDs
 // always come from the host and are never part of that operation schema.
 export function newAssembly(input:unknown,uid:()=>string):Assembly{
  if(!exact(input,['recipe','version']))throw Error('assembly 仅允许指定 recipe 和 version')
- checkRecipe(input as Assembly)
- return {recipe:(input as Assembly).recipe,version:1,slots:{front:uid(),east:uid()}}
+ const a=input as Assembly
+ checkRecipe(a)
+ const front=uid()
+ if(a.recipe==='shop-house')return {recipe:a.recipe,version:1,slots:{front}}
+ return {recipe:a.recipe,version:1,slots:{front,east:uid()}}
+}
+type Part={name:string;boxes:DetailBox[]}
+function recipeParts(root:Root,recipe:Assembly['recipe']):{front:Part;east?:Part}{
+ switch(recipe){
+  case 'cn-residence':return residenceV1(root)
+  case 'courtyard-residence':return courtyardV1(root)
+  case 'shop-house':return shopHouseV1(root)
+ }
 }
 // A recipe extends outside the parent's local rectangle. Sample in that
 // same frame so facade and eaves use exactly the same lattice phase as the
@@ -73,15 +89,22 @@ export function derivedPrefabs(root:Root,budget:Budget):Child[]{
  const a=root.assembly
  if(!a)return []
  checkRecipe(a)
- const parts=a.recipe==='cn-residence'?residenceV1(root):courtyardV1(root),turn=quarter(root.rotation)
- return slots.map(slot=>{
-  const {name,boxes}=parts[slot]
+ const keys=a.recipe==='shop-house'?shopSlots:slots
+ if(!exact(a.slots,keys))throw Error('联动建筑或槽位无效 '+root.id+' / '+keys.join(', '))
+ const ids=keys.map(slot=>a.slots[slot])
+ if(ids.some(id=>typeof id!=='string'||!id.trim())||new Set([root.id,...ids]).size!==1+keys.length)
+  throw Error('联动槽位为空、重复或自引用 '+root.id+' / '+keys.join(', '))
+ const parts=recipeParts(root,a.recipe),turn=quarter(root.rotation)
+ return keys.map(slot=>{
+  const id=a.slots[slot],piece=parts[slot]
+  if(!id||!piece?.boxes.length)throw Error('联动构件缺失 '+root.id+' / '+slot)
+  const {name,boxes}=piece
   const canonical=boxes.map(([x,y,z,X,Y,Z,state]):DetailBox=>[x,y,z,X,Y,Z,canonicalState(state)])
   if(root.rotation%90){
-   const part=compileBoxes(a.slots[slot],root,name,rotatedAttachment(root,canonical),budget)
+   const part=compileBoxes(id,root,name,rotatedAttachment(root,canonical),budget)
    return {...part,binding:{parentId:root.id,slot},locked:root.locked,hidden:root.hidden}
   }
-  const part=compileBoxes(a.slots[slot],{x:0,y:0,z:0},name,canonical,budget)
+  const part=compileBoxes(id,{x:0,y:0,z:0},name,canonical,budget)
   // Rotate the anchor in the parent's frame. Keep the local palette and
   // content unrotated for generatePrefab, even outside the parent outline.
   const corners=[]
@@ -103,9 +126,12 @@ export function projectFormat(objects:Item[],patches:Project['patches']=[]):Proj
  if(objects.some(o=>o.kind==='terrain'&&o.nature)||patches.some(h=>h.biomes))return 'mc-map-studio-3'
  return objects.some(o=>'assembly' in o||'binding' in o)?'mc-map-studio-2':'mc-map-studio-1'
 }
-/** Never replace an older file the first time it needs a newer reader. */
-export function requiresNewFile(before:Project['format']|undefined,after:Project['format']){
- return !!before&&after>before&&after>='mc-map-studio-3'
+export function hasShopHouse(p:Project){
+ return p.objects.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house')
+}
+/** A new recipe may need a newer reader even at the same file version. */
+export function requiresNewFile(before:Project['format']|undefined,after:Project['format'],hadShop=false,hasShop=false){
+ return !!before&&(after>before&&after>='mc-map-studio-3'||!hadShop&&hasShop)
 }
 // Check both directions *after* unpacking and validating the assets. Never
 // repair a stale snapshot on load: it could have been deliberately edited.
@@ -129,12 +155,12 @@ export function validateAssemblies(objects:Item[],format:Project['format']){
    for(const t of o.network.turns)if(byId.get(t.to)?.kind!=='road')throw Error('转向目标道路不存在 '+t.to)
   }
  }
+ const seenParents=new Set<string>()
  for(const o of objects){
   if('assembly' in o){
-   if(o.kind!=='building'||!o.assembly||!exact(o.assembly,['recipe','version','slots'])||
-      !exact(o.assembly.slots,slots)||o.manual)throw Error('联动建筑或槽位无效 '+o.id)
-   const ids=slots.map(slot=>o.assembly!.slots[slot])
-   if(new Set([o.id,...ids]).size!==3)throw Error('联动槽位重复或自引用 '+o.id)
+   if(o.kind!=='building'||!o.assembly||!exact(o.assembly,['recipe','version','slots'])||o.manual)
+    throw Error('联动建筑或槽位无效 '+o.id)
+   seenParents.add(o.id)
    for(const expected of derivedPrefabs(o,{cells:0,writes:0,volume:0})){
     const child=byId.get(expected.id),slot=expected.binding!.slot
     if(child?.kind!=='prefab'||child.binding?.parentId!==o.id||child.binding.slot!==slot)
@@ -151,6 +177,8 @@ export function validateAssemblies(objects:Item[],format:Project['format']){
    const parent=byId.get(o.binding.parentId)
    if(parent?.kind!=='building'||parent.assembly?.slots?.[o.binding.slot]!==o.id)
     throw Error('联动构件缺少对应主体 '+o.id)
+   if(parent.assembly.recipe==='shop-house'&&!seenParents.has(parent.id))
+    throw Error('商住楼主体须先于门面绘制 '+parent.id+' / '+o.binding.slot)
   }
  }
 }

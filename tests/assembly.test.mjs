@@ -221,15 +221,16 @@ test('A08 v1 remains static, v2 archive deltas round-trip and damaged links neve
  }
 })
 
-test('A12 all eighteen exercises survive save and reopen, only the default creates bindings',()=>{
+test('A12 all eighteen exercises survive save and reopen with the intended bindings',()=>{
  const variants=[undefined,...Object.keys(doc.variants)]
  assert.equal(variants.length,18)
  for(const variant of variants){
   const text=exercise(doc,{x:-43,y:64,z:101},variant)
   const p={...fresh(),objects:proposal(text,fresh()).objects}
   const restored=parseProject(save(p))
-  assert.equal(restored.format,variant?'mc-map-studio-1':'mc-map-studio-2')
-  assert.equal(restored.objects.filter(o=>o.binding).length,variant?0:2)
+  const children=variant==='shop-house'?1:variant?0:2
+  assert.equal(restored.format,children?'mc-map-studio-2':'mc-map-studio-1')
+  assert.equal(restored.objects.filter(o=>o.binding).length,children)
   assert.deepEqual(ids(restored),ids(p))
   assert.equal(save(restored),save(p))
  }
