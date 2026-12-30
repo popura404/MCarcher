@@ -44,17 +44,20 @@ const estate=obj({
  gates:array(gate,4,1),greenReservePercent:int(0,100)
 },['gates'])
 const canopy={crownRadius:int(1,5),heightRange:array(int(5,14),2,2),avoidWindows:bool,allowCanopyOverWalk:bool,coveragePercent:int(0,100)}
-const greenery={...canopy,streetscape:one('none','auto','arcade','shelter','railing'),
+const greenery={...canopy,windowSight:bool,streetscape:one('none','auto','arcade','shelter','railing'),
  seed,spacing:int(7,14),setback:int(5,16),density:int(0,100),minimumTrees:int(0,512),clearWidth:int(1,64),
  palette:one('mixed','camphor','banyan','flame'),yard:bool,furniture:bool,pavingOnly:bool,
  paving:one('smooth_stone','stone_bricks','polished_andesite','bricks','sandstone','deepslate_tiles')}
 const landscape={seed,spacing:int(7,14),setback:int(1,16),density:int(0,100),minimumTrees:int(0,512),clearWidth:int(2,4),
- ...canopy,railing:bool,palette:greenery.palette,furniture:bool}
+ ...canopy,windowSight:bool,promenade:bool,railing:bool,palette:greenery.palette,furniture:bool}
 const parameters={
  tree:{...obj({id,palette:one('camphor','banyan','flame')},['id','palette']),
   description:'Change the species of one saved tree. Supply the original area and street or landscape settings. Keep all other objects, tree shape and position. Start a fresh plan to change the target.'},
- fill:{...obj({roadId:id,additionalRoadIds:array(id,7,1),era,maxEstates:int(0,4),homesPerEstate:int(2,8),maxFrontages:int(0,12),planting:bool},['roadId','era']),
-  description:'Fill vacant land along up to eight ordinary roads with sidewalks. Limits are shared. Supply area and optionally seed, noBuild and keepIds. Review fill.estimate and fill.parcels before confirming. Revisit individual estates after approval.'},
+ parameterPack:{...obj({ref:text(131),version:text(64),digest:text(64)},['ref']),
+  description:'Use a planting generator for street or landscape, streetFurniture for street, districtStyle for new fill. Explicit fields override defaults.'},
+ fill:{...obj({roadId:id,additionalRoadIds:array(id,7,1),era,maxEstates:int(0,4),homesPerEstate:int(2,12),maxFrontages:int(0,12),
+  maxParks:int(0,4),maxParking:int(0,4),maxActivity:int(0,4),planting:bool,from:id,mode:one('replay','vacant')}),
+  description:'Fill vacant land along up to eight ordinary roads. Use roadId and era for new plans. For saved fills, use the original area with just fill.from and fill.mode from studio_status. replay is read-only, vacant keeps existing objects and proposes additions.'},
  landscape:{...obj({kind:one('median','park','waterfront'),key:id,targetId:id,...landscape},['kind','key','targetId']),
   description:'Use a unique key. Target a graded road with central green, a public sidewalk road for a park, or a water layer. Reuse the original key and a contained area to replant. Median requires setback >=5 and no furniture. clearWidth applies to park paths and bank buffers.'},
  street:{...obj({roadId:id,...greenery},['roadId']),description:'Street planting on a flat ordinary road. Set area for whole-object replacement. Lock or edit a tree to retain it. Use pavingOnly with paving to preserve all trees.'},
@@ -76,7 +79,7 @@ const parameters={
 }
 const intent={prompt:text(4096),base:obj(parameters),reply:text(16384)}
 const edit=obj({
- estate:{...obj({gateKey:id,gateOffset:int(0,1023),era,home,facade,plinthHeight:int(0,4),count:int(1,32),crowding:int(0,100),
+ estate:{...obj({gateKey:id,gateOffset:int(0,1023),era,eraMode:one('keep','keepWall','reset'),home,facade,plinthHeight:int(0,4),count:int(1,32),crowding:int(0,100),
   wall:obj({style:wallStyle,plaques:bool}),walk:obj({surface},['surface'])}),
   description:'Choose one edit: gateOffset with optional gateKey, era, count and/or crowding, wall.style, wall.plaques and/or walk.surface, or home (1-based) with facade or plinthHeight. Review removals and locked objects before approval.'},
  street:obj(greenery),

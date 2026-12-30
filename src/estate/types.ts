@@ -5,7 +5,8 @@ import type {Facade} from '../../engine/model.ts'
 export type EstateEra='factory'|'nineties'|'garden'|'tower'|'renewal'
 export type WallStyle='brick'|'rail'|'hedge'|'openHedge'
 export type WalkSurface='plain'|'brick'|'stone'
-export type EstateEdit={gateOffset:number,gateKey?:string}|{era:EstateEra}|
+export type EraMode='keep'|'reset'|'keepWall'
+export type EstateEdit={gateOffset:number,gateKey?:string}|{era:EstateEra,eraMode?:EraMode}|
  {count?:number,crowding?:number}|{home:number,plinthHeight:number}|
  {wall?:{style?:WallStyle,plaques?:boolean},walk?:{surface:WalkSurface}}|{home:number,facade:Facade}
 

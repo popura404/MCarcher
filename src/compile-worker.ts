@@ -1,5 +1,6 @@
 import {design,bounds,dims,hit,lengthOf,readBlock,key,type Item,type Zone,type World,type Chunk,type HistoryPatch} from './model'
-import {AIR,buildingGroundY,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
+import {AIR,captureTemplate,exportSchem,importTemplate,canonicalState,type Bounds} from '../engine/index.ts'
+import {bearingY,terrainBase} from '../engine/foundation.ts'
 import {materialResolver} from './terrain/properties'
 import {columnIssue,supportMessage} from './entrance-support'
 import {baseBlocks,stateResolver,type BlockInfo} from './registry'
@@ -113,9 +114,13 @@ export async function compile({op,items,scene,zones,world,old,name,area,catalog,
    if(b.kind==='building'&&b.entranceDesign)throw Error('建筑或门廊被保护区截断 '+[x,y,z].join())
    skipped++;return
   }
-  if(b.kind==='building'&&b.entranceDesign&&y===buildingGroundY(b))bottom.add([x,y,z].join())
+  if(b.kind==='building'&&b.entranceDesign&&y<=b.y&&y===bearingY(b,x,z))bottom.add([x,y,z].join())
   if(x< -29999983||x>29999983||z< -29999983||z>29999983||y<(world?.minY??-64)||y>(world?.maxY??319))throw Error('超出维度高度或世界边界 '+[x,y,z].join())
-  coords.set([x,y,z].join(),[x,y,z,id(states,s),owner])
+  const pos=[x,y,z].join(),prev=coords.get(pos)
+  const prior=prev&&items[prev[4]]
+  if(prior?.kind==='building'&&y<=prior.y&&terrainBase(prior)&&prior!==b)
+   throw Error('住宅台基被后写对象覆盖 '+pos)
+  coords.set(pos,[x,y,z,id(states,s),owner])
   if(coords.size>(schem?4194304:1250000))throw Error('请缩小施工选区，或一次只导出部分对象')
  }
  emit.source=s=>{owner=owners.get(s)!}

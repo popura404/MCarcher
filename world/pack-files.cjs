@@ -198,7 +198,7 @@ function state(dir){
  if(!fs.lstatSync(file,{throwIfNoEntry:false}))return {format:'mcarcher-packs-1',installed:[],disabled:[]}
  const data=json(bytes(file,2*TOTAL))
  check(object(data)&&data.format==='mcarcher-packs-1'&&
-  Object.keys(data).every(k=>['format','installed','disabled'].includes(k))&&
+  Object.keys(data).every(k=>['format','installed','disabled','previous'].includes(k))&&
   Array.isArray(data.installed)&&data.installed.length<=MAX_PACKS&&
   Array.isArray(data.disabled)&&data.disabled.length<=4096&&data.disabled.every(validId),'本机扩展包配置无效')
  const ids=new Set(),budget={left:TOTAL}
@@ -206,6 +206,14 @@ function state(dir){
   const {manifest:{id}}=inspect(pack,null,budget)
   check(!ids.has(id),'本机扩展包标识重复')
   ids.add(id)
+ }
+ if(data.previous!==undefined){
+  check(Array.isArray(data.previous)&&data.previous.length<=ids.size,'本机扩展包历史无效')
+  for(const pack of data.previous){
+   const {manifest:{id,format}}=inspect(pack,null,budget)
+   check(ids.delete(id)&&format===generatorFormat&&
+    data.installed.some(p=>p.manifest.id===id&&p.manifest.format===format),'历史版本与本机建筑包不匹配')
+  }
  }
  return data
 }
@@ -227,6 +235,8 @@ function readPacks(base,extra,userDir,validate){
   const item={manifest,files,origin,enabled:!disabled.has(id)}
   if(manifest.format===generatorFormat){
    item.digest=digestOf(item)
+   const prior=origin==='local'&&settings.previous?.find(p=>p.manifest.id===id)
+   if(prior)item.previous={version:prior.manifest.version,digest:digestOf(prior)}
    if(unreadable){item.enabled=false;item.conflict=true}
   }
   if(ids.has(id)){
@@ -326,7 +336,7 @@ async function installPack(userDir,{manifest,files,digest},validate){
   data.installed.push(pack)
   if(manifest.format===generatorFormat)data.disabled=data.disabled.filter(id=>id!==manifest.id)
   const budget={left:TOTAL}
-  for(const p of data.installed)inspect(p,null,budget)
+  for(const p of [...data.installed,...data.previous??[]])inspect(p,null,budget)
  })
 }
 function unchanged(data,id,expected){
@@ -334,6 +344,34 @@ function unchanged(data,id,expected){
  const pack=data.installed.find(p=>p.manifest.id===id)
  check(expected.origin==='local'?!!pack&&pack.manifest.format===expected.manifest.format&&
   (pack.manifest.format!==generatorFormat||digestOf(pack)===expected.digest):!pack,'扩展包内容已变化，请刷新后重试')
+}
+// The active and rollback versions share one atomic store and one budget.
+// Never add the rollback copy to the registry or expose its documents.
+function previousPack(userDir,expected,validate){
+ const data=state(directory(local(userDir))),id=expected.manifest.id
+ unchanged(data,id,expected)
+ const prior=data.previous?.find(p=>p.manifest.id===id)
+ check(prior&&digestOf(prior)===expected.previous?.digest,'历史版本已变化，请刷新')
+ return {...inspect(prior,validate),digest:expected.previous.digest}
+}
+async function replacePack(userDir,{manifest,files,digest},expected,validate,rollback=false){
+ const pack=inspect(structuredClone({manifest,files}),validate)
+ const {id}=manifest
+ check(expected?.origin==='local'&&!expected.conflict&&expected.manifest.id===id&&
+  manifest.format===generatorFormat&&expected.manifest.format===generatorFormat&&
+  digestOf(pack)===digest&&expected.digest!==digest,'只可更换同编号、不同内容的本机建筑包')
+ update(userDir,data=>{
+  unchanged(data,id,expected)
+  const i=data.installed.findIndex(p=>p.manifest.id===id)
+  const previous=data.previous??[]
+  const prior=previous.find(p=>p.manifest.id===id)
+  check((prior&&digestOf(prior))===expected.previous?.digest,'历史版本已变化，请刷新')
+  if(rollback)check(prior&&digestOf(prior)===digest,'历史版本与预览不一致')
+  data.previous=[...previous.filter(p=>p!==prior),data.installed[i]]
+  data.installed[i]=pack
+  const budget={left:TOTAL}
+  for(const p of [...data.installed,...data.previous])inspect(p,null,budget)
+ })
 }
 async function setPackEnabled(userDir,id,enabled,expected){
  check(validId(id)&&typeof enabled==='boolean','扩展包标识或状态无效')
@@ -353,6 +391,10 @@ async function removePack(userDir,id,expected){
   const i=data.installed.findIndex(p=>p.manifest.id===id)
   check(i!==-1,'只能卸载已由应用安装的扩展包')
   const [removed]=data.installed.splice(i,1)
+  if(data.previous){
+   data.previous=data.previous.filter(p=>p.manifest.id!==id)
+   if(!data.previous.length)delete data.previous
+  }
   data.disabled=data.disabled.filter(name=>name!==id)
   // An earlier copy from an extra directory must remain inactive after
   // uninstall. Only explicit enable or a new approved install clears this.
@@ -387,4 +429,4 @@ function manifestZip(manifest){
  return Buffer.concat([local,name,data,dir,name,end])
 }
 
-module.exports={readPacks,readPack,installPack,setPackEnabled,removePack,manifestZip}
+module.exports={readPacks,readPack,installPack,previousPack,replacePack,setPackEnabled,removePack,manifestZip}

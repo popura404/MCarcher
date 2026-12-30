@@ -26,6 +26,7 @@ import {interpretDistrictAt} from './urban/intent'
 import {savedCities} from './city/revisit'
 import {savedEstates} from './estate/spec'
 import {landscapeNames,palettes,savedLandscapes,savedStreets} from './streets/spec'
+import {savedFills} from './infill/record'
 import {districtSpec} from './urban/spec'
 import type {DistrictSpec} from './urban/types'
 import {isPreviewing} from './proposal-preview'
@@ -104,7 +105,7 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
   const q=pt(v.x,vp.at(v.x,v.z)??v.y,v.z)
   const world=vp.world
   if(name==='studio_status')return {packs:packSummary(),generators:listGenerators(),adapters:adapterSummary(),connected:true,project:cleanName(p.name),dimension:world?.dimension??(p.world?'unknown':'minecraft:overworld'),dataVersion:p.world?.dataVersion??3465,
-   cityPlans:savedCities(p),estates:savedEstates(p),streets:savedStreets(p),landscapes:savedLandscapes(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
+   cityPlans:savedCities(p),estates:savedEstates(p),fills:savedFills(p),streets:savedStreets(p),landscapes:savedLandscapes(p),linked:!!world,offlineWorld:!!p.world&&!world,regionCount:world?.regionCount??0,mode:'review-only',images,previewing:inspecting,
    ground:p.ground,minY:world?.minY??-64,maxY:world?.maxY??319,center:q,view:v,selected:p.objects.some(o=>o.id===selected&&!o.hidden)?selected:null,area:area??null,visibleObjects:p.objects.reduce((n,o)=>n+Number(!o.hidden),0),librarySize:p.library.length,
    pending:current().map(receipt),instructions:'Use read_map for schema, check terrain and materials, validate_design then submit_design. The editor requires human review. No tools write saves.'}
   if(name==='proposal_status'){
@@ -264,8 +265,8 @@ export function mapAgent(vp:Viewport,state:()=>State,submit:(next:Project,focus:
     const changes=candidate&&changedItems(p.objects,candidate.objects)
     const districtAudit=candidate?await entryReview(districtCandidate(vp,candidate.objects),p.objects,signal):undefined
     const report={...checked,districtAudit,changed:checked.changed.map((o,i)=>({...o,id:changes?.[i]?.id}))}
-    const blocked=districtAudit?.supportIssue??roadReviewError(districtAudit?.estateRoads)
-    const closable=!!districtAudit?.estateRoads?.mayConfirmClosure&&!districtAudit.supportIssue
+    const blocked=districtAudit?.supportIssue??districtAudit?.greenery?.problem??roadReviewError(districtAudit?.estateRoads)
+    const closable=!!districtAudit?.estateRoads?.mayConfirmClosure&&!districtAudit.supportIssue&&!districtAudit.greenery?.problem
     if(blocked){
      report.valid=false
      report.issues=[...report.issues,blocked]

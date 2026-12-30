@@ -153,9 +153,10 @@ const api={
   await skillWrites
   return loadSkills(app.getPath('userData'))
  },
- async importSkill({folder}={}){
+ async importSkill({folder,replaceId,rollback}={}){
+  if(rollback===true)return packs.prepare(null,replaceId,true)
   const file=await pick('skill',!!folder)
-  return packs.prepare(file)
+  return packs.prepare(file,replaceId)
  },
  async changePack(args){return packs.change(args)},
  async verifyGenerator(pin){return packs.verifyGenerator(pin)},
@@ -350,7 +351,8 @@ app.whenReady().then(()=>{
   const a=dialog.showMessageBoxSync(win,{type:'question',message:'保存当前工程再退出？',detail:'未写入存档的设计仍可保存在工程文件里。',buttons:['保存并退出','继续编辑','放弃本次修改'],defaultId:0,cancelId:1})
   if(a===2){unsaved=false;win.close()}else if(a===0)win.webContents.send('save-close')
  })
- win.once('ready-to-show',()=>win.show())
+ if(app.isPackaged||!process.env.STUDIO_TEST_HOME||!app.commandLine.hasSwitch('headless'))
+  win.once('ready-to-show',()=>win.show())
  win.loadFile(path.join(__dirname,'../dist/index.html'))
 })
 app.on('window-all-closed',async()=>{

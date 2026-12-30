@@ -19,32 +19,50 @@ const int=(lo,hi)=>value=>Number.isSafeInteger(value)&&value>=lo&&value<=hi
 const plain=value=>!!value&&typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype
 const optional=map=>value=>plain(value)&&Object.keys(value).length>0&&
  Object.keys(value).every(key=>Object.hasOwn(map,key)&&map[key](value[key]))
-const defaults=optional({
- era:choice('factory','nineties','garden','tower','renewal'),
- counts:optional({warehouse:choice(0),residential:int(1,32),shop:choice(0)}),
- estate:optional({
-  layout:choice('rows','staggered'),crowding:int(0,100),minGap:int(1,32),greenReservePercent:int(0,100),
-  building:optional({width:int(11,31),depth:int(11,31),floors:int(1,48),plinthHeight:int(0,4)}),
-  wall:optional({style:choice('brick','rail','hedge'),height:int(2,12),thickness:int(1,3),postEvery:int(3,12)}),
-  walk:optional({mainWidth:choice(3,5,7),branchWidth:int(2,5),surface:choice('plain','brick','stone')})
- })
-})
-function validateGeneratorDefaults(value){
- if(!defaults(value))throw Error('小区生成器默认参数含未知字段、类型错误或数值超出范围')
+const era=choice('factory','nineties','garden','tower','renewal')
+const wall=optional({style:choice('brick','rail','hedge'),height:int(2,12),thickness:int(1,3),postEvery:int(3,12)})
+const walk=optional({mainWidth:choice(3,5,7),branchWidth:int(2,5),surface:choice('plain','brick','stone')})
+const bool=choice(true,false),height=int(5,14)
+const heightRange=v=>Array.isArray(v)&&v.length===2&&Object.keys(v).length===2&&height(v[0])&&height(v[1])&&v[0]<=v[1]
+// A specialised generator can only populate its own part of the host
+// form. In particular, planting never changes hard quotas or walk widths.
+const defaults={
+ estate:optional({era,
+  counts:optional({warehouse:choice(0),residential:int(1,32),shop:choice(0)}),
+  estate:optional({wall,walk,
+   layout:choice('rows','staggered'),crowding:int(0,100),minGap:int(1,32),greenReservePercent:int(0,100),
+   building:optional({width:int(11,31),depth:int(11,31),floors:int(1,48),plinthHeight:int(0,4)})
+  })
+ }),
+ wall:optional({estate:optional({wall})}),
+ walkway:optional({estate:optional({walk})}),
+ planting:optional({planting:optional({
+  palette:choice('mixed','camphor','banyan','flame'),density:int(0,100),spacing:int(7,14),setback:int(1,16),
+  heightRange,crownRadius:int(1,5),coveragePercent:int(0,100),avoidWindows:bool,windowSight:bool,allowCanopyOverWalk:bool
+ })}),
+ streetFurniture:optional({streetFurniture:optional({
+  streetscape:choice('none','auto','arcade','shelter','railing'),furniture:bool
+ })}),
+ districtStyle:optional({fill:optional({era,planting:bool})})
+}
+function validateGeneratorDefaults(value,type='estate'){
+ if(typeof type!=='string'||!Object.hasOwn(defaults,type)||!defaults[type](value))
+  throw Error('生成器默认参数含未知字段、类型错误或数值超出范围')
+ if(value.planting?.windowSight&&value.planting.avoidWindows===false)throw Error('逐窗退让与关闭避窗不能同时启用')
  const walk=value.estate?.walk
  const main=walk?.mainWidth??(value.era==='garden'||value.era==='tower'?5:3)
  if(walk?.branchWidth>main)throw Error('小区生成器支路宽度不能超过主路宽度')
 }
 function generators(entries){
- if(!Array.isArray(entries)||!entries.length||entries.length>32)throw Error('参数包须包含 1 至 32 个小区生成器')
+ if(!Array.isArray(entries)||!entries.length||entries.length>32)throw Error('参数包须包含 1 至 32 个生成器')
  const ids=new Set()
  for(const e of entries){
   if(!plain(e)||Object.keys(e).some(k=>!['type','version','id','defaults'].includes(k))||
-     e.type!=='estate'||e.version!==1||typeof e.id!=='string'||e.id.length>64||!slug.test(e.id))
-   throw Error('仅支持 estate 版本 1 的小区生成器，请核对编号和字段')
+     typeof e.type!=='string'||!Object.hasOwn(defaults,e.type)||e.version!==1||typeof e.id!=='string'||e.id.length>64||!slug.test(e.id))
+   throw Error('仅支持内置的版本 1 生成器，请核对类型、编号和字段')
   if(ids.has(e.id))throw Error('扩展包内的生成器编号重复 '+e.id)
   ids.add(e.id)
-  validateGeneratorDefaults(e.defaults)
+  validateGeneratorDefaults(e.defaults,e.type)
  }
 }
 function adapterOf(manifest){
@@ -114,9 +132,9 @@ function listGenerators(packs=installed??[]){
  return active
 }
 function resolveGenerator(ref,packs){
- if(typeof ref!=='string'||!generatorRefPattern.test(ref))throw Error('请使用 packId/generatorId@1 引用小区生成器')
+ if(typeof ref!=='string'||!generatorRefPattern.test(ref))throw Error('请使用 packId/generatorId@1 引用建筑包生成器')
  const found=listGenerators(packs).find(g=>g.ref===ref)
- if(!found)throw Error('找不到已启用的小区生成器，请核对包版本、编号和启用状态')
+ if(!found)throw Error('找不到已启用的建筑包生成器，请核对包版本、编号和启用状态')
  return found
 }
 function packSummary(){

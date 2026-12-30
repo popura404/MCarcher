@@ -12,7 +12,7 @@ async function main(){
  const view={x:0,y:78,z:3,angle:.39,pitch:.68,zoom:7.9}
  await runQA('era',{site:{project:site.project,view},
   street:{project:street.project,view:{x:0,y:76,z:0,angle:.18,pitch:.84,zoom:4.2}}},
- async({page,loc,control,action,click,fill,settle,shot,save,open,calculate,publish,content})=>{
+ async({page,loc,control,action,click,fill,settle,shot,save,open,calculate,publish,content,choosePack})=>{
   async function start(area){
    await action('planDistrict')
    for(const [k,n] of Object.entries(area))await fill(k,n)
@@ -31,7 +31,14 @@ async function main(){
   await control('estate.enabled').check()
   const choose=(k,v)=>control(k).selectOption(v)
   await choose('estate.pack','qingyin-residential/garden-court@1')
+  await choose('estate.eraMode','keep')
+  await fill('estate.floors',9)
   await choose('estate.era','tower')
+  assert.equal(await control('estate.floors').inputValue(),'9')
+  assert.match(await loc('#eraChanges').textContent(),/保留当前参数/)
+  await click('resetEra')
+  assert.equal(await control('estate.floors').inputValue(),'12')
+  await choose('estate.eraMode','reset')
   assert.equal(await control('estate.branchWidth').inputValue(),'4')
   await choose('estate.mainWidth','3')
   assert.equal(await control('estate.branchWidth').inputValue(),'3')
@@ -52,6 +59,20 @@ async function main(){
   assert.equal(record.spec.estate.building.floors,5)
   await scene('pack-override')
   await open('factory',first)
+  await action('skills')
+  await loc('[data-pack="qingyin-residential"]').click()
+  await choosePack({...pack.manifest,version:'1.1.0'})
+  for(const [action,versions] of [['upgradePack',/1\.0\.0.*→ 1\.1\.0/],['rollbackPack',/1\.1\.0.*→ 1\.0\.0/]]){
+   await loc('[data-skill="'+action+'"]').click()
+   await loc('#dialog-body [data-do=accept]').waitFor()
+   const text=await loc('#dialog-body').textContent()
+   assert.match(text,versions)
+   assert.match(text,/当前工程引用此包的小区 1 个/)
+   await loc('#dialog-body [data-do=accept]').click()
+   await loc('[data-skill=rollbackPack]').waitFor()
+  }
+  await loc('#dialog-body [data-do=close]').click()
+  assert.deepEqual(content(await save('restored')),content(first))
   await action('planDistrict')
   await calculate('revisitPlan')
   await choose('estateChange','facade')
@@ -102,6 +123,7 @@ async function main(){
   await shot('infill-plan')
   await publish()
   const result=await save('district',false)
+  assert.equal(result.fills.length,1)
   assert.equal(result.estates.length,2)
   assert.equal(result.landscapes.length,1)
   assert.ok(result.streets[0].links.length>0)
@@ -114,6 +136,25 @@ async function main(){
   await open('district',result)
   await action('planDistrict')
   assert.equal(await page.locator('#savedPlanArea option').count(),2)
+  assert.equal(await page.locator('#fillHistory option').count(),1)
+  for(const [i,id] of ['replayFill','planRun','extendFill','planRun'].entries()){
+   await click(id)
+   await page.waitForFunction(()=>['ready','blocked','error'].includes(document.querySelector('#planning')?.dataset.state),null,{timeout:45000})
+   const state=await loc('#planning').getAttribute('data-state')
+   assert.notEqual(state,'error',await loc('#planIssues').textContent())
+   assert.ok(await loc('#planFull').evaluate(el=>el.inert))
+   assert.equal(await control('fill.homesPerEstate').inputValue(),'6')
+   if(i<2){
+    assert.equal(state,'ready',await loc('#planIssues').textContent())
+    assert.match(await loc('#planCounts').textContent(),/16 栋.*16 铺.*2 院.*1 园/)
+    assert.equal(await loc('#confirmPlan').textContent(),'只读重放')
+    assert.ok(await loc('#confirmPlan').isDisabled())
+   }else assert.equal(await loc('#confirmPlan').textContent(),'确认增补空地')
+  }
+  await click('newFill')
+  assert.ok(!await loc('#planFull').evaluate(el=>el.inert))
+  assert.equal(await loc('#planning').getAttribute('data-state'),'draft')
+  await fill('fill.homesPerEstate',12)
   await calculate('revisitPlan')
   assert.match(await loc('#planCounts').textContent(),/6\/6 处入口可达/)
   console.log('内置年代、中文填充、分阶段审查、两院一园、整片撤销重做与独立重访通过')

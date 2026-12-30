@@ -100,7 +100,7 @@ const tools=[
  tool('cancel_district','Discard one neighborhood preview. The project and undo stack stay unchanged.',{
   revision,districtId:str(64)
  },['revision','districtId'],true),
- tool('inspect_district','Check actual entrances and routes to designed sidewalks. Supply ids OR area for nearby streets. For a planned courtyard supply mode=estateExit and estateKey alone to verify the designated gate and public road. Optional planId or districtId inspects a cached candidate. A partial or unknown result needs review.',{
+ tool('inspect_district','Check actual entrances and routes to designed sidewalks. Supply ids OR area for nearby streets. For a planned courtyard supply mode=estateExit and estateKey alone to verify the designated gate and public road. Use mode=sidewalkWidth and roadId for ordinary or graded walking bands. Omit clearWidth for the saved or preset target. Check extent, headroom on slopes, and rampOverlaps. Optional planId or districtId inspects a cached candidate. A partial or unknown result needs review.',{
   mode:one('estateExit','sidewalkWidth'),estateKey:id,roadId:id,clearWidth:int(1,64),
   revision,ids:array(id,32),area,radius:{...int(4,64),default:16},includePath:bool,planId:str(64),districtId:str(64)
  },['revision']),
@@ -113,7 +113,8 @@ const tools=[
  tool('validate_design','Dry run a batch. Returns object ids, groups, overlaps, a bounded entrance check and reusable planId. Pass planId to inspect_district for routes. Use export_design dryRun for world conflicts.',design,['revision']),
  tool('apply_design','Immediately apply a valid planId or validate and apply a batch in one call. Returns IDs and new revision. Save explicitly. Only for an intentionally blocked gate, validate first, inspect the returned planId, then use confirmEstateClosure=true with that planId to accept the loss of access.',{...design,planId:str(64),confirmEstateClosure:bool},['revision'],true),
  tool('manage_design','Undo or redo a draft change, remove unlocked objects by ids (supply assembly roots), detach_group by member id to keep independent snapshots, protect an area or unprotect a zone by id.',{
-  revision,action:one('undo','redo','remove','detach_group','protect','unprotect'),ids:array(id,32),area,id,name:str(128)
+  revision,action:one('undo','redo','remove','detach_group','detach_street','rebind_street','protect','unprotect'),ids:array(id,32),area,id,name:str(128),
+  targetRoadId:{...id,description:'For rebind_street, supply id of the original road and targetRoadId of an unbound road. detach_street keeps all objects as independent assets.'}
  },['revision','action'],true,true),
  tool('import_asset','Import a grayscale PNG (heightmap), projection (.schem/.litematic/.nbt), static mod JAR(s) or Forge catalog JSON. paths adds JARs to path. Heightmap x,z are NW corner, y is base ground.',{
   revision,kind:one('heightmap','template','mods','catalog'),path,paths:array(path,63),name:str(128),

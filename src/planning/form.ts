@@ -10,6 +10,7 @@ import {preservation,preserveFields} from './preserve'
 import {estateFields,estateForm} from './estate-form'
 import {eraNames} from '../estate/spec'
 import {streetFields,streetForm} from './street-form'
+import {listGenerators} from '../../world/packs.cjs'
 
 const axes=['X','Y','Z'] as const
 const num=(key:string)=>get(key).valueAsNumber
@@ -35,10 +36,12 @@ export function planFields(area:Bounds,choices:string){
  ${streetFields()}<div id="districtOptions">
  <div class="planGroup"><label class="planRow">${check('fill.enabled',false)}街区自动填充</label>
   <div id="fillSettings" hidden>
+   ${field('街区风格包',select('fill.pack','',{'':'手动设置'}),true)}
    ${field('沿用道路',select('fill.roadId','',{}),true)}
    <details id="fillRoads" hidden><summary>联合填充其他道路</summary><p>可再选 7 条，共用下方数量上限。</p><div id="fillRoadList"></div></details>
    ${field('片区年代',select('fill.era','nineties',eraNames),true)}
-   ${pair(field('小区上限',number('fill.maxEstates',2,0,4),true),field('每院栋数',number('fill.homesPerEstate',4,2,8),true))}
+   ${pair(field('小区上限',number('fill.maxEstates',2,0,4),true),field('每院栋数',number('fill.homesPerEstate',4,2,12),true))}
+   ${pair(field('公园上限',number('fill.maxParks',1,0,4),true),field('停车场上限',number('fill.maxParking',1,0,4),true),field('活动场上限',number('fill.maxActivity',1,0,4),true))}
    ${pair(field('沿街楼上限',number('fill.maxFrontages',4,0,12),true),field('随机种子',number('fill.seed',1997,0,2147483647),true))}
    <label class="planRow">${check('fill.planting',true)}为新增院落布置绿化和设施</label>
    <p>选取公共人行道两侧的空地，保留原有建筑和保护区。先看地块分配，再检查建筑和步行通路。</p>
@@ -107,6 +110,20 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  get('estate.enabled').addEventListener('change',preserve.cancelBoundary)
  get('estate.search').addEventListener('change',preserve.cancelBoundary)
  const fill=get('fill.enabled'),road=get('fill.roadId') as unknown as HTMLSelectElement
+ const styles=listGenerators().filter(g=>g.type==='districtStyle')
+ const packs=get('fill.pack') as unknown as HTMLSelectElement
+ for(const g of styles)packs.add(new Option(g.ref+' · '+g.packVersion,g.ref))
+ packs.closest('label')!.hidden=!styles.length
+ packs.onchange=()=>{
+  const preset=styles.find(g=>g.ref===packs.value)?.defaults.fill
+  if(preset?.era)get('fill.era').value=preset.era
+  if(preset?.planting!==undefined)get('fill.planting').checked=preset.planting
+  invalidate()
+ }
+ // The history view displays normalized fields, including optional defaults
+ // absent in the saved record. Keep the exact input and road order when
+ // rerunning a preview. Only an explicit new draft may drop from/mode.
+ let savedFill:DistrictSpec|undefined
  for(const o of vp.project.objects)if(o.kind==='road'&&!o.hidden&&!o.network&&o.sidewalk&&o.points.every(p=>p.y===vp.project.ground))
   road.add(new Option(o.name+' · '+o.id,o.id))
  if(!road.length)road.add(new Option('请先创建带人行道的普通道路',''))
@@ -252,10 +269,13 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  }
  refresh(area)
  function read(excludedLotIds:string[]){
+   if(savedFill)return districtSpec(vp.project,savedFill)
    if(street.active)return districtSpec(vp.project,{area:readBox(),...street.read()})
    if(fill.checked)return districtSpec(vp.project,{area:readBox(),...preserve.read(),seed:num('fill.seed'),
+    ...(packs.value?{parameterPack:{ref:packs.value}}:{}),
     fill:{roadId:road.value,...(extra.some(i=>i.checked)?{additionalRoadIds:extra.filter(i=>i.checked).map(i=>i.value)}:{}),
      era:get('fill.era').value,maxEstates:num('fill.maxEstates'),
+     maxParks:num('fill.maxParks'),maxParking:num('fill.maxParking'),maxActivity:num('fill.maxActivity'),
      homesPerEstate:num('fill.homesPerEstate'),maxFrontages:num('fill.maxFrontages'),planting:get('fill.planting').checked}})
    if(estate.active)return districtSpec(vp.project,{area:readBox(),...estate.read(),...preserve.read()})
    const connections=points.map(({roadId},i)=>{
@@ -276,6 +296,8 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
  }
  return {
   move,read,block:preserve.block,display,
+  get fillMode(){return savedFill?.fill?.mode},
+  leaveFillHistory(){savedFill=undefined},
   pickRoad(id:string){
    if(estate.active&&!street.active&&!fill.checked)estate.pickRoad(id)
   },
@@ -286,6 +308,7 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    return spec
   },
   write(spec:DistrictSpec){
+   savedFill=spec.fill?.from?spec:undefined
    entrance=spec.entranceDesign
    plinth.value=String(entrance?.base.plinthHeight??'off')
    setShaded(!!spec.shaded)
@@ -301,14 +324,15 @@ export function planningForm(vp:Viewport,area:Bounds,map:ReturnType<typeof plann
    city.write(spec.city)
    fill.checked=!!spec.fill
    if(spec.fill){
-    const {planting,additionalRoadIds,...params}=spec.fill
+    const {planting,additionalRoadIds,from,mode,...params}=spec.fill
     get('fill.planting').checked=!!planting
-    for(const [k,value] of Object.entries({...params,seed:spec.seed}))get('fill.'+k).value=String(value)
+    for(const [k,value] of Object.entries({maxParks:1,maxParking:1,maxActivity:1,...params,seed:spec.seed}))get('fill.'+k).value=String(value)
     updateRoads(additionalRoadIds??[])
     if(extra.length)$<HTMLDetailsElement>('fillRoads').open=!!additionalRoadIds
    }
    estate.write(spec)
-   street.write(spec.street??spec.landscape,spec.tree)
+   packs.value=spec.fill?spec.parameterPack?.ref??'':''
+   street.write(spec.street??spec.landscape,spec.tree,spec.parameterPack)
    display()
    preserve.write(spec.noBuild,spec.keepIds)
   }

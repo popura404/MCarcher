@@ -1,5 +1,6 @@
 import {buildingEntries,buildingGroundY,buildingEntrances,buildingGeometry,buildingPlan,generate,FLOOR_HEIGHT,makeBuilding,quarter,transformState,type Building,type DetailBox} from '../engine/index.ts'
 import {floorLayout} from '../engine/buildings.ts'
+import {foundationSurvey,terrainBase} from '../engine/foundation.ts'
 import {inverseXZ,isAir} from '../engine/states.ts'
 import {auditBuilding,isInteriorLamp} from './building-audit'
 
@@ -164,6 +165,7 @@ export function inspectBuilding(input:Building,level?:number){
     return {...i,local:{x,y:i.at.y-b.y-i.index*H,z}}
   })
   return {width:b.width,depth:b.depth,style:b.style,rotation:b.rotation,...audit,
+    ...(terrainBase(b)?{foundation:foundationSurvey(b)}:{}),
     ...(b.entranceDesign?{entranceDesign:b.entranceDesign,groundY:buildingGroundY(b),floorY:b.y,entries:buildingEntries(b)}:{}),
     levels:level===undefined?levels:levels.filter(l=>l.index===level),issueCount:issues.length,issues:locations,
     ...(level===undefined?{}:{plan:levelPlan(b,level,audit.complete)})}

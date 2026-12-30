@@ -1,11 +1,12 @@
 import {buildingGeometry} from './building-geometry.ts'
 import type {Bounds,Building,BuildingStyle,Emit} from './model.ts'
 import {transformState} from './states.ts'
+import {flight,rampSlab,type Approach,type Flight} from './porch-run.ts'
 
-type Porch={width:number;depth:number;stairWidth:number;stairMaterial:string;thresholdMaterial:string}
+type Porch={width:number;depth:number;stairWidth:number;stairMaterial:string;thresholdMaterial:string;approach?:Approach;canopy?:true;rails?:true}
 export interface EntranceDesign {
  version:1
- base:{kind:'solid';plinthHeight:number;material:string}
+ base:{kind:'solid'|'piers'|'stepped'|'retaining'|'basement';plinthHeight:number;material:string;maxCut?:number;maxFill?:number}
  porch:Porch
  entries?:{key:string;minWidth:number;role?:BuildingStyle;required?:boolean;porch?:Porch}[]
 }
@@ -32,11 +33,14 @@ function dimension(raw:unknown,name:string,min:number,max:number,odd=false){
  return raw
 }
 function porchDesign(raw:unknown,defaults?:Porch):Porch{
- const input=record(raw,['width','depth','stairWidth','thresholdMaterial','stairMaterial','canopy','rails'])
- for(const k of ['rails','canopy'])if(input[k]!==undefined&&input[k]!==false)throw Error('当前门廊暂不支持栏杆或雨棚')
+ const input=record(raw,['width','depth','stairWidth','thresholdMaterial','stairMaterial','canopy','rails','approach'])
+ for(const k of ['rails','canopy'])if(input[k]!==undefined&&typeof input[k]!=='boolean')throw Error('栏杆和雨棚应为布尔值')
  const p:Record<string,unknown>={...defaults,...input}
+ if(p.approach!==undefined&&p.approach!=='straight'&&p.approach!=='switchback'&&p.approach!=='ramp')throw Error('未知的入口梯段形式')
  const width=dimension(p.width===undefined?5:p.width,'平台宽度',3,9,true)
  return {width,depth:dimension(p.depth===undefined?2:p.depth,'平台进深',1,4),
+  ...(p.approach==='switchback'||p.approach==='ramp'?{approach:p.approach}:{}),
+  ...(p.rails?{rails:true}:{}),...(p.canopy?{canopy:true}:{}),
   stairWidth:dimension(p.stairWidth===undefined?3:p.stairWidth,'楼梯宽度',1,Math.min(7,width),true),
   stairMaterial:material(p.stairMaterial,stairs,'stone_brick_stairs'),
   thresholdMaterial:material(p.thresholdMaterial,solid,'smooth_stone')}
@@ -48,10 +52,15 @@ export function entranceDesign(raw:unknown):EntranceDesign|undefined{
  const d=record(raw,['version','base','plinthHeight','porch','entries'])
  if(d.version!==undefined&&d.version!==1)throw Error('仅支持入口配置 version 1')
  if(d.base!==undefined&&d.plinthHeight!==undefined)throw Error('请只指定一处台基高度')
- const b=d.base===undefined?{plinthHeight:d.plinthHeight}:record(d.base,['plinthHeight','kind','material'])
- if(b.kind!==undefined&&b.kind!=='solid')throw Error('台基仅支持实心 solid')
- const plinthHeight=dimension(b.plinthHeight,'台基高度',0,4)
- const base={kind:'solid' as const,plinthHeight,material:material(b.material,solid,'stone_bricks')}
+ const b=d.base===undefined?{plinthHeight:d.plinthHeight}:record(d.base,['plinthHeight','kind','material','maxCut','maxFill'])
+ const kind=b.kind===undefined?'solid':b.kind
+ if(kind!=='solid'&&kind!=='piers'&&kind!=='stepped'&&kind!=='retaining'&&kind!=='basement')
+  throw Error('台基类型应为 solid、piers、stepped、retaining 或 basement')
+ const plinthHeight=dimension(b.plinthHeight,'台基高度',kind==='solid'?0:1,4)
+ const base:EntranceDesign['base']={kind,plinthHeight,material:material(b.material,solid,'stone_bricks')}
+ if(kind==='solid'&&(b.maxCut!==undefined||b.maxFill!==undefined))throw Error('实心平地台基不接受填切预算')
+ if(b.maxCut!==undefined)base.maxCut=dimension(b.maxCut,'最大切方',0,4096)
+ if(b.maxFill!==undefined)base.maxFill=dimension(b.maxFill,'最大填方',0,16384)
  if(d.porch===false){
   if(plinthHeight||d.entries!==undefined)throw Error('抬高台基或指定入口时不能关闭门廊')
   return
@@ -104,6 +113,10 @@ export function validateEntrance(b:Building){
  const d=b.entranceDesign
  if(!d)return
  if(b.rotation%90)throw Error('带台基或门廊的建筑须朝向 0、90、180 或 270 度')
+ if(d.base.kind!=='solid'){
+  if(b.style!=='residential'||'assembly' in b&&b.assembly)throw Error('地形台基仅支持独立住宅')
+  if(b.width*b.depth>4096)throw Error('地形台基占地上限为 4096 格')
+ }
  const entries=localEntries(b)
  for(const e of d.entries??[]){
   const door=entries.find(v=>v.key===e.key)
@@ -112,6 +125,11 @@ export function validateEntrance(b:Building){
  }
  let end=-Infinity
  for(const {key,center,width,minWidth,porch=d.porch} of entries){
+  if(porch.approach||porch.rails||porch.canopy){
+   if(entries.length!==1||b.style!=='residential'||'assembly' in b&&b.assembly)throw Error('扩展门廊只支持独立单门住宅')
+   if(porch.approach&&d.base.plinthHeight<(porch.approach==='switchback'?2:1))throw Error('折返梯至少需要 2 格台基，坡道至少需要 1 格')
+   if((porch.rails||porch.canopy)&&porch.stairWidth>porch.width-2)throw Error('门廊两侧须分别为栏杆和雨棚立柱留出一格')
+  }
   if(width>porch.width)throw Error(key+' 平台宽度不足以覆盖门洞')
   if(minWidth>width||d.base.plinthHeight&&minWidth>porch.stairWidth)throw Error(key+' 门洞或楼梯不能满足最小通行宽度')
   const half=porch.width>>1
@@ -123,23 +141,39 @@ export function validateEntrance(b:Building){
 export const buildingGroundY=(b:Building)=>b.y-(b.entranceDesign?.base.plinthHeight??0)
 export function entranceReach(b:Building){
  const d=b.entranceDesign
- return d?Math.max(...localEntries(b).map(e=>e.porch!.depth))+d.base.plinthHeight+1:4
+ if(!d)return 4
+ const h=d.base.plinthHeight
+ return Math.max(...localEntries(b).map(e=>{
+  const p=e.porch!
+  return p.depth+(p.approach==='ramp'?4*h:p.approach==='switchback'?Math.ceil(h/2):h)+1
+ }))
 }
 /** Disjoint exterior rectangles, including their solid supports. The
  * last row is reserved as a landing but never written over a public road. */
 export function porchParts(b:Building){
- const parts:(Bounds&{key:string;kind:'porch'|'stair'|'landing'})[]=[]
+ const parts:(Bounds&{key:string;kind:'porch'|'stair'|'landing';surface?:Flight['surface']})[]=[]
  const d=b.entranceDesign
  if(!d)return parts
  const {base}=d,g=buildingGeometry(b),minY=buildingGroundY(b)
  for(const {key,center,porch=d.porch} of localEntries(b)){
-  function add(kind:'porch'|'stair'|'landing',start:number,end:number,width:number,maxY:number){
-   const [x,z]=g.toWorld(center-(width>>1),b.depth-1+start)
-   const [X,Z]=g.toWorld(center+(width>>1),b.depth-1+end)
-   parts.push({key,kind,minX:b.x+Math.min(x,X),minZ:b.z+Math.min(z,Z),minY,
+  function add(kind:'porch'|'stair'|'landing',start:number,end:number,width:number,maxY:number,u=0,surface?:Flight['surface']){
+   const [x,z]=g.toWorld(center+u-(width>>1),b.depth-1+start)
+   const [X,Z]=g.toWorld(center+u-(width>>1)+width-1,b.depth-1+end)
+   parts.push({key,kind,...(surface?{surface}:{}),minX:b.x+Math.min(x,X),minZ:b.z+Math.min(z,Z),minY,
     maxX:b.x+Math.max(x,X),maxZ:b.z+Math.max(z,Z),maxY})
   }
-  add('porch',1,porch.depth,porch.width,b.y)
+  add('porch',1,porch.depth,porch.width,b.y+(porch.canopy?4:porch.rails?1:0))
+  if(porch.approach){
+   const run=flight(porch,base.plinthHeight)
+   const offset=run.at(-1)!.u
+   for(const {d,u,drop,surface} of run){
+    if(surface==='turn'){
+     if(!u)add('porch',d,d,porch.stairWidth+offset,b.y-drop,Math.ceil(offset/2),surface)
+    }else add(surface==='landing'?'landing':surface==='slab'||surface==='flat'?'porch':'stair',
+     d,d,porch.stairWidth,b.y-drop,u,surface)
+   }
+   continue
+  }
   for(let i=1;i<=base.plinthHeight;i++)add('stair',porch.depth+i,porch.depth+i,porch.stairWidth,b.y-i+1)
   const run=porch.depth+base.plinthHeight+1
   add('landing',run,run,base.plinthHeight?porch.stairWidth:porch.width,minY)
@@ -151,12 +185,24 @@ export function generatePorch(b:Building,emit:Emit,clip:Bounds){
  for(const a of porchParts(b)){
   if(a.kind==='landing')continue
   const porch=entries?.find(e=>e.key===a.key)?.porch??shared
-  const top=a.kind==='stair'?
-   transformState(porch.stairMaterial+'[facing=north,half=bottom,shape=straight,waterlogged=false]',b.rotation):
+  const top=a.surface==='slab'?rampSlab:a.kind==='stair'?
+   transformState(porch.stairMaterial+'[facing='+(a.surface==='back'?'south':'north')+',half=bottom,shape=straight,waterlogged=false]',b.rotation):
    porch.thresholdMaterial
+  const deck=a.kind==='porch'&&!a.surface
+  const floor=deck?b.y:a.maxY
   for(let z=Math.max(clip.minZ,a.minZ);z<=Math.min(clip.maxZ,a.maxZ);z++)
-   for(let x=Math.max(clip.minX,a.minX);x<=Math.min(clip.maxX,a.maxX);x++)
-    for(let y=Math.max(clip.minY,a.minY);y<=Math.min(clip.maxY,a.maxY);y++)
-     emit(x,y,z,y===a.maxY?top:base.material)
+   for(let x=Math.max(clip.minX,a.minX);x<=Math.min(clip.maxX,a.maxX);x++){
+    for(let y=Math.max(clip.minY,a.minY);y<=Math.min(clip.maxY,floor);y++)
+     emit(x,y,z,y===floor?top:base.material)
+    if(!deck)continue
+    const side=b.rotation%180===0?x===a.minX||x===a.maxX:z===a.minZ||z===a.maxZ
+    const front=[z===a.maxZ,x===a.minX,z===a.minZ,x===a.maxX][b.rotation/90]
+    function put(y:number,state:string){if(y>=clip.minY&&y<=clip.maxY)emit(x,y,z,state)}
+    if(porch.canopy){
+     put(floor+4,'minecraft:smooth_stone_slab[type=bottom,waterlogged=false]')
+     if(side&&front)for(let y=1;y<=3;y++)put(floor+y,'minecraft:polished_andesite')
+    }
+    if(side&&porch.rails&&!(front&&porch.canopy))put(floor+1,'minecraft:iron_bars')
+   }
  }
 }

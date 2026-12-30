@@ -185,6 +185,7 @@ export function planFrontage(road:Road,options:FrontageOptions,project:Project):
  if(!['left','right','both'].includes(side))throw Error('请选择道路左侧、右侧或双侧')
  if(!Number.isFinite(start)||start<0)throw Error('起始里程不能为负数')
  const entrance=options.entranceDesign===undefined?undefined:entranceDesign(options.entranceDesign)
+ if(entrance&&entrance.base.kind!=='solid')throw Error('地形台基仅支持独立住宅，请单独勘测各地基')
  const rise=entrance?.base.plinthHeight??0
  const reach=entrance?entrance.porch.depth+rise+1:0
  if(entrance&&(typeof style!=='string'||options.alignToRoad))throw Error('台基与门廊仅适用于四向建筑')

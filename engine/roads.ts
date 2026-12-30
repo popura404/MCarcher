@@ -1,7 +1,7 @@
 import { AIR, limitInt, roadPath } from './model.ts'
 import type { Clip, Emit, Road, Point } from './model.ts'
 import { canonicalState } from './states.ts'
-import {sidewalkBlock,validateSidewalk} from './sidewalk.ts'
+import {drains,sidewalkAllowance,sidewalkBlock,validateSidewalk,validateSidewalkDetail} from './sidewalk.ts'
 import { gatherCells, generateNetworks } from './graded-cells.ts'
 
 /** Uniform bins only along each swept segment, never the rectangular extent
@@ -9,6 +9,7 @@ import { gatherCells, generateNetworks } from './graded-cells.ts'
 const SIZE=64
 interface Paint {
   id:string
+  detail:Road['sidewalkDetail']; extra:number
   profile:ReturnType<typeof validateSidewalk>
   lane:number; side:number; lamps:boolean; marking:boolean; spacing:number
   ground:string; edge:string; stripe:string; lamp:string; pole:string; plinth:string
@@ -22,6 +23,7 @@ interface Segment {
   len:number; inv:number; arc:number
   nx:number; nz:number
   r:number; laneSq:number
+  straightSq:number; turnIn:boolean; turnOut:boolean
 }
 interface Tile { x0:number; z0:number; segments:Segment[] }
 interface Cell {
@@ -35,8 +37,10 @@ interface Cell {
 const cullRadius=(s:Segment)=>s.r+(s.road.lamps&&!s.road.side?Math.SQRT1_2-.5:0)
 
 function prepare(r:Road):Paint {
+  validateSidewalkDetail(r)
   return {
     id:r.id,
+    detail:r.sidewalkDetail,extra:sidewalkAllowance(r.sidewalkDetail,r.sidewalk),
     lane:limitInt(r.width,1,255,7)/2,
     side:r.sidewalk,profile:validateSidewalk(r.sidewalkProfile,r.sidewalk),
     lamps:!!r.lamps,marking:!!r.markings,spacing:limitInt(r.lampSpacing,4,1024,12),
@@ -48,7 +52,7 @@ function prepare(r:Road):Paint {
     clearance:limitInt(r.clearance,0,64),foundation:limitInt(r.foundation,0,64)
   }
 }
-function segment(road:Paint,from:Point,to:Point,arc:number,idx:number):Segment {
+function segment(road:Paint,from:Point,to:Point,arc:number,idx:number,turnIn=false,turnOut=false):Segment {
   const dx=to.x-from.x,dz=to.z-from.z
   const len=Math.hypot(dx,dz),inv=len?1/len:0
   const alongX=Math.abs(dx)>=Math.abs(dz)
@@ -57,10 +61,12 @@ function segment(road:Paint,from:Point,to:Point,arc:number,idx:number):Segment {
   const shift=Number.isInteger(road.lane) ? .5 : 0
   // A 1-wide diagonal includes cells touched by the line so steps are connected.
   const width=road.lane===.5&&len?Math.max(.5,(Math.abs(nx)+Math.abs(nz))/2+1e-8):road.lane
+  const pad=road.extra?Math.ceil(road.side*(Math.abs(nx)+Math.abs(nz)-1)-1e-8):0
   return {
     road,idx,x:from.x+(alongX?0:shift),z:from.z+(alongX?shift:0),y:from.y,
     dx,dy:to.y-from.y,dz,len,inv,arc,nx,nz,
-    r:Math.max(road.lane+Math.max(road.lamps?1:0,road.side),width),laneSq:width*width
+    r:Math.max(road.lane+Math.max(road.lamps?1:0,road.side+road.extra),width),laneSq:width*width,
+    straightSq:(road.lane+road.side+pad)**2,turnIn,turnOut
   }
 }
 
@@ -97,7 +103,12 @@ function merge(cells:(Cell|undefined)[],key:number,s:Segment,y:number,d2:number,
     // Don't paint across a junction or place a lamp on another carriageway.
     const sameTurn=old.seg.road===s.road&&Math.abs(old.seg.idx-s.idx)===1
     if(!sameTurn&&cross)old.junction=true
-    if((side&&!old.side)||(side===old.side&&d2>=old.distSq))return
+    // Extra corner paving never takes a neighbouring road's normal band.
+    const apron=s.road.extra&&d2>=(s.road.lane+s.road.side)**2
+    const covered=old.seg.road.extra&&old.distSq>=(old.seg.road.lane+old.seg.road.side)**2
+    if(old.seg.road!==s.road&&!!apron!==!!covered){
+      if(apron)return
+    }else if((side&&!old.side)||(side===old.side&&d2>=old.distSq))return
     old.seg=s;old.y=y;old.distSq=d2;old.side=side;old.along=along;old.mark=mark
     return
   }
@@ -128,6 +139,7 @@ function fill(s:Segment,t:Tile,cells:(Cell|undefined)[],minX:number,minZ:number,
       // slightly down would move the same step when a road is reversed.
       const y=s.y+Math.round(s.dy*dot/sqLen)
       const along=p*s.len
+      if(s.road.extra&&d2>=s.straightSq&&!(s.turnIn&&along<=r||s.turnOut&&s.len-along<=r))continue
       const sign=(Math.abs(dx)>=Math.abs(dz)?Math.sign(dx):-Math.sign(dz))*(ax*s.nx+az*s.nz)
       const mark=s.road.marking&&s.road.lane>=1.5&&d2<=.50000001&&sign>=-.5&&sign<.5&&
         Math.floor(s.arc+along+1e-7)%6<3
@@ -138,7 +150,7 @@ function fill(s:Segment,t:Tile,cells:(Cell|undefined)[],minX:number,minZ:number,
 
 function addLamps(s:Segment,t:Tile,cells:(Cell|undefined)[],minX:number,minZ:number,maxX:number,maxZ:number){
   if(!s.road.lamps||!s.len)return
-  const offset=s.r-.5
+  const offset=s.r-s.road.extra-.5
   const {spacing}=s.road
   const center=((minX+maxX)*.5-s.x)*s.dx*s.inv+((minZ+maxZ)*.5-s.z)*s.dz*s.inv
   const limit=(Math.abs(s.dx)*(maxX-minX+1)+Math.abs(s.dz)*(maxZ-minZ+1))*.5*s.inv+1
@@ -205,14 +217,15 @@ function legacyRoads(roads:readonly Road[],emit:Emit,bounds:Clip):void{
     if(!road.points.length)continue
     const paint=prepare(road),path=roadPath(road.points)
     if(path.vertical)throw new Error('同一路段的两端不能垂直重叠')
-    const r=Math.ceil(paint.lane+Math.max(paint.lamps?1:0,paint.side)+.5)
+    const r=Math.ceil(paint.lane+Math.max(paint.lamps?1:0,paint.side+paint.extra)+.5)
     for(const run of path.runs){
       if(run.maxX+r<minX||run.minX-r>maxX||run.maxZ+r<minZ||run.minZ-r>maxZ)continue
       let arc=run.arc
       for(let i=run.start;i<=run.end;i++){
         const from=path.points[i-1],to=path.points[i]
         if(from.x===to.x&&from.z===to.z)continue
-        const s=segment(paint,from,to,arc,i)
+        const bend=(p?:Point)=>!!p&&(p.x-from.x)*(to.z-from.z)!==(p.z-from.z)*(to.x-from.x)
+        const s=segment(paint,from,to,arc,i,bend(path.points[i-2]),bend(path.points[i+1]))
         add(s)
         arc+=s.len
       }
@@ -235,12 +248,20 @@ function legacyRoads(roads:readonly Road[],emit:Emit,bounds:Clip):void{
         if(c.side&&!r.side&&!c.lamp){c=c.below;continue}
         emit.source?.(r.id)
         const base=Math.max(y-r.foundation,c.below?c.below.y+1:-Infinity)
-        for(let i=Math.max(base,minY);i<y&&i<=maxY;i++)emit(x,i,z,'minecraft:stone')
+        const offset=c.side?Math.sqrt(c.distSq)-r.lane:0
+        const station=seg.arc+c.along,detail=c.side&&!c.junction&&!c.lamp&&r.detail
+        // The channel stays inside the existing road foundation. A lower
+        // crossing or a junction interrupts it with intact bearing blocks.
+        const drain=!!detail&&drains(detail)&&offset<Math.SQRT2&&base<=y-2
+        for(let i=Math.max(base,minY);i<y&&i<=maxY;i++)
+          emit(x,i,z,drain&&i===y-1?AIR:drain&&i===y-2?'minecraft:stone_bricks':'minecraft:stone')
         if(y>=minY&&y<=maxY){
-          const edge=c.side&&r.profile&&!c.junction?
-            sidewalkBlock(r.profile,r.edge,r.side,Math.sqrt(c.distSq)-r.lane,seg.arc+c.along):r.edge
+          const guide=(detail==='guide'||detail==='full')&&Math.abs(offset-(detail==='guide'?1.5:2.25))<.84
+          const edge=drain?(Math.floor(station+1e-7)%8?'minecraft:polished_deepslate':'minecraft:iron_block'):
+            guide?'minecraft:yellow_concrete':c.side&&r.profile&&!c.junction?
+            sidewalkBlock(r.profile,r.edge,r.side,offset,station):r.edge
           emit(x,y,z,c.side?edge:c.mark&&!c.junction?r.stripe:r.ground)
-          emit.roadSurface?.({x,y,z,roadId:r.id,kind:!c.side?'lane':r.side?'sidewalk':'lamp_base'})
+          emit.roadSurface?.({x,y,z,roadId:r.id,kind:!c.side?'lane':r.side?'sidewalk':'lamp_base',...(drain?{drain:true as const}:{})})
         }
         const lamp=c.lamp&&ceiling>y+5
         const top=Math.min(ceiling-1,maxY,y+Math.max(lamp?5:0,r.clearance))

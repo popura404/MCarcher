@@ -12,11 +12,12 @@ import {landscapeItem} from './plant'
 import {canopyBudget} from './canopy'
 import {facing} from './slots'
 import {slotKey} from './spec'
+import {windowGap,windowRays} from './windows'
+import {hydraulicWorks,makePromenade,promenadePrefix} from './promenade'
 import type {LandscapeSpec,PlantResult} from './types'
 
-const waters=new Set(['river','lake','coast','shore'])
 export function isWaterfront(o:Item){
- return o.kind==='terrain'&&!o.hidden&&!!o.nature&&waters.has(o.nature.operation)&&o.nature.parameters.fillWater!==false
+ return o.kind==='terrain'&&!o.hidden&&!!o.nature&&hydraulicWorks.has(o.nature.operation)&&o.nature.parameters.fillWater!==false
 }
 
 function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item>,signal?:AbortSignal){
@@ -86,7 +87,7 @@ function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item
   if(!touches(clip,b))continue
   if(o.kind==='terrain'){
    if(!o.nature){if(o.locked||o.hidden||o.manual)reserve(b);continue}
-   if(!o.locked&&!o.hidden&&!o.manual&&!waters.has(o.nature.operation))continue
+   if(!o.locked&&!o.hidden&&!o.manual&&!hydraulicWorks.has(o.nature.operation))continue
    // Preserve every authored hydraulic column, including dry revetments,
    // towpaths, flood walls and bank fixtures. Cached surface heights alone
    // cannot prove that the chosen layer still owns a visible water surface.
@@ -111,7 +112,7 @@ function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item
    }
   }else if(o.kind==='building'){
    if(!o.hidden)structures.push(o)
-   const gap=s.avoidWindows===undefined?1:s.avoidWindows?3:0
+   const gap=windowGap(s)
    reserve({...b,minX:b.minX-gap,maxX:b.maxX+gap,minZ:b.minZ-gap,maxZ:b.maxZ+gap})
    const n=entranceReach(o)+4
    for(const e of buildingEntries(o))for(const {x,z,dx,dz} of e.lanes)
@@ -152,12 +153,16 @@ function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item
   if(used.size>=1_000_000)throw Error('保留绿化的方块数量过多，请缩小选区')
   if(y<=319&&hit(clip,x,z))used.add(cell(x,y,z))
  }
+ function reservePath(x:number,y:number,z:number){
+  for(let h=0;h<=(s.allowCanopyOverWalk?4:16);h++)occupy(x,y+h,z)
+ }
  let retained:Item|undefined,seat:Bounds|undefined
  const emit:Emit=(x,y,z,state)=>{
   charge(1)
   const i=index(x,z)
   if(retained?.kind==='prefab'){
    occupy(x,y,z)
+   if(kept.get(retained.id)?.startsWith(promenadePrefix))reservePath(x,y,z)
    if(y===retained.y&&kept.get(retained.id)?.startsWith('tree-'))root(x,z)
    if(seat&&y===seat.minY){
     occupy(x,y+1,z);occupy(x,y+2,z)
@@ -176,6 +181,7 @@ function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item
   retained=key?objects.get(id):undefined
   seat=retained&&key?.startsWith('seat-')?bounds(retained):undefined
  }
+ if(s.windowSight)for(const o of structures)if(o.kind==='building')windowRays(o,clip,charge,occupy)
  design(structures,emit,clip)
  if(!wet.includes(1))throw Error('所选岸线附近没有可核实的水面，请核对水体图层或调整范围')
  const dist=shoreDistances(wet,r.width,r.depth)
@@ -202,16 +208,33 @@ function survey(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item
   }
   return heights[i]=y
  }
- return {index,edge,soil,charge,roots,root,cell,used,dist}
+ return {index,edge,soil,charge,roots,root,cell,used,dist,reservePath}
 }
 
 type Spot={x:number,z:number,turn:number,seed:number,key:string,kind:'tree'|'bush'|'seat'|'railing'}
 export function plantWaterfront(project:Project,s:LandscapeSpec,area:Bounds,keep:Map<string,Item>,signal?:AbortSignal):PlantResult{
  signal?.throwIfAborted()
  if(project.world||s.kind!=='waterfront')throw Error('滨水绿化仅适用于未关联存档的水体图层')
- const {index,edge,soil,charge,roots,root,cell,used,dist}=survey(project,s,area,keep,signal)
+ const {index,edge,soil,charge,roots,root,cell,used,dist,reservePath}=survey(project,s,area,keep,signal)
  const {spacing,seed}=s,spots:Spot[]=[],preserved=new Set([...keep.keys()].map(slotKey))
  const prefix=Math.floor(variation(1997,'waterfront-1/'+s.key+'/'+s.targetId)*4294967296).toString(36)
+ const result:PlantResult={items:[],target:0,trees:0,shrubs:0,furniture:0,skipped:[]}
+ const pathKey=promenadePrefix+prefix
+ if(preserved.has(pathKey)){
+  if(!s.promenade)throw Error('原滨水步道跨界、锁定或已手改，请先核对保留范围')
+ }else if(s.promenade){
+  if(keep.size>=512)throw Error('保留物件已达上限，无法新建滨水步道')
+  const path=makePromenade(pathKey,area,s.clearWidth,(x,z)=>{
+   const i=index(x,z)
+   if(dist[i]<s.setback||edge[i]>3)return
+   const y=soil(x,z)
+   if(y===undefined)return
+   for(let h=0;h<=(s.allowCanopyOverWalk?4:16);h++)if(used.has(cell(x,y+h,z)))return
+   return y
+  },charge)
+  generate([path],reservePath)
+  result.items.push(path)
+ }
  // Sample the dry contour on its locally dominant tangent. Use absolute
  // stations so cutting the selection or losing a slot never reseeds a row.
  // A previous placement may have shifted by two cells along the bank.
@@ -245,7 +268,6 @@ export function plantWaterfront(project:Project,s:LandscapeSpec,area:Bounds,keep
    spots.push({x,z,turn,kind:tree?'tree':seat?'seat':'bush',key,seed:Math.floor(variation(seed,'shape/'+token)*4294967296)})
   }
  }
- const result:PlantResult={items:[],target:0,trees:0,shrubs:0,furniture:0,skipped:[]}
  const budget=canopyBudget(result,area,s.coveragePercent,keep,(x,z)=>{
   const d=edge[index(x,z)]
   return d>=0&&d<=10

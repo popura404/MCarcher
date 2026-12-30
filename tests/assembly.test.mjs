@@ -42,10 +42,13 @@ test('design_schema keeps assembly guidance with the corresponding operation top
   assert.deepEqual(operations.map(o=>o.type),[topic==='edit'?topic:topic+'.add'])
  }
  assert.match(await rules('building'),/cn-residence/)
+ assert.match(await rules('building'),/switchback/)
+ assert.match(await rules('edit'),/plinthHeight/)
  assert.match(await rules('edit'),/binding\.parentId/)
  assert.match(await rules('structure'),/boxes/)
  const road=await rules('road')
  assert.match(road,/lampSpacing/)
+ assert.match(road,/sidewalkDetail/)
  assert.doesNotMatch(road,/cn-residence/)
 })
 

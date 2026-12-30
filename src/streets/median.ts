@@ -5,6 +5,7 @@ import {materialResolver} from '../terrain/properties'
 import {variation} from '../urban/lot-appearance'
 import {landscapeItem,slotKey} from './plant'
 import {canopyBudget} from './canopy'
+import {windowRays} from './windows'
 import type {LandscapeSpec,PlantResult} from './types'
 
 // Use the same half-open station intervals as the graded rasterizer.
@@ -72,6 +73,11 @@ export function plantMedian(project:Project,s:LandscapeSpec,area:Bounds,keep:Map
   }
  }
  function reserveItem(o:Item){
+  if(s.windowSight&&o.kind==='building'){
+   reserve(bounds(o))
+   windowRays(o,{...clip,minY:ground,maxY:ground+16},charge,(x,y,z)=>{occupied[index(x,z)]|=1<<(y-ground)})
+   return
+  }
   if(s.avoidWindows&&o.kind==='building'){
    const b=bounds(o)
    reserve({...b,minX:b.minX-3,minZ:b.minZ-3,maxX:b.maxX+3,maxZ:b.maxZ+3})

@@ -14,7 +14,8 @@ import type {City} from './districts/projects'
 
 type Shelf=Pack & {docs:SkillDoc[]}
 type Snapshot={packs:Pack[],adapters:Adapter[],warnings:string[]}
-type ImportResult={source:string,text:string}|{token:string,manifest:Manifest,names:string[],digest?:string}
+type ImportResult={source:string,text:string}|{token:string,manifest:Manifest,names:string[],digest?:string,
+ replace?:{version:string,digest:string,rollback:boolean}}
 const origins={builtin:'随附',external:'外部目录',local:'本机安装',legacy:'旧版规则'}
 const builtIn=presets[0]
 let groups:Shelf[]=[],personal:SkillDoc[]=[],docs:SkillDoc[]=[],loading:Promise<void>|undefined
@@ -153,11 +154,11 @@ function materialSummary(doc:SkillDoc,project:Project){
 
 function generatorInfo(m:Manifest,digest?:string){
  if(!m.generators)return ''
- return '<section class="skInspect"><h4>住宅小区生成器 · '+m.generators.length+'</h4>'+
-  m.generators.map(({id,defaults:d})=>'<details><summary>'+esc(id)+(d.era?' · '+eraNames[d.era]:'')+
+ return '<section class="skInspect"><h4>参数生成器 · '+m.generators.length+'</h4>'+
+  m.generators.map(({id,type,defaults:d})=>'<details><summary>'+esc(id)+' · '+esc(type)+(d.era?' · '+eraNames[d.era]:'')+
    (d.counts?.residential?' · '+d.counts.residential+' 栋':'')+'</summary><pre class="packText">'+
    esc(JSON.stringify(d,null,2))+'</pre></details>').join('')+
-  '<p>在「规划街区 → 普通住宅小区 → 建筑包」选用，确认前可修改参数。</p>'+
+  '<p>在规划街区的住宅小区、城市绿化或自动填充中选用相应类型，确认前可修改参数。</p>'+
   (digest?'<small title="'+esc(digest)+'">SHA-256　'+esc(digest.slice(0,16))+'…</small>':'')+'</section>'
 }
 
@@ -169,7 +170,9 @@ function packHeader(group:Shelf,project:Project){
   ' · 目录收录 '+registered+' 种方块':''
  return '<section class="packHeader"><div><strong>'+esc(m.title)+'</strong>'+
   '<small>'+[origins[group.origin],m.id,m.version,ns!==m.id?ns:''].filter(Boolean).map(esc).join(' · ')+status+'</small></div>'+
-  '<div class="row">'+(group.origin==='local'?button('uninstall','卸载','','danger'):'')+
+  '<div class="row">'+(group.origin==='local'&&group.digest&&!group.conflict?
+   button('upgradePack','更新')+(group.previous?button('rollbackPack','回滚至 '+group.previous.version):''):'')+
+  (group.origin==='local'?button('uninstall','卸载','','danger'):'')+
   (group.conflict?'编号冲突':button('togglePack',group.enabled?'停用扩展包':'启用扩展包','',group.enabled?'bordered':'primary'))+'</div></section>'+
   (group.enabled?generatorInfo(m,group.digest):'')+
   (group.enabled&&m.riverPresets?'<section class="skInspect"><h4>河道预设 · '+m.riverPresets.length+'</h4><p>'+
@@ -280,13 +283,30 @@ export async function showSkills(actions:Actions){
    if(error){fail(Error(error));return}
    if(!file)return
    if('token' in file){
-    const {manifest:m,token,names}=file
-    dialog('安装扩展包','<h3>'+esc(m.title)+'</h3><p>'+esc(m.id)+(m.version?' · '+esc(m.version):'')+'</p>'+
+    const {manifest:m,token,names,replace}=file
+    const action=replace?(replace.rollback?'回滚':'更新'):'安装'
+    const affected=actions.project.estates?.filter(r=>r.spec.estate.generator?.ref.startsWith(m.id+'/'))??[]
+    const other=[...actions.project.streets??[],...actions.project.landscapes??[],...actions.project.fills??[]]
+     .filter(r=>r.parameterPack?.ref.startsWith(m.id+'/'))
+    const previous=groups.find(p=>p.manifest.id===m.id)?.manifest.generators??[]
+    const changes=(m.generators??[]).flatMap(g=>{
+     const old=previous.find(item=>item.id===g.id)
+     return !old?['新增 '+g.id]:old.type!==g.type||JSON.stringify(old.defaults)!==JSON.stringify(g.defaults)?['修改 '+g.id]:[]
+    })
+    for(const g of previous)if(!m.generators?.some(item=>item.id===g.id))changes.push('移除 '+g.id)
+    const impact=replace?'<p>当前版本 '+esc(replace.version)+' · '+esc(replace.digest.slice(0,12))+'… → '+
+     esc(m.version??'')+' · '+esc(file.digest!.slice(0,12))+'…</p><p>'+esc(changes.join('、')||'生成器参数未变化')+
+     '</p><p>当前工程引用此包的小区 '+affected.length+' 个'+
+     (affected.length?' · '+affected.map(r=>esc(r.spec.estate.key)).join('、'):'')+
+     '，绿化及填充记录 '+other.length+' 条'+
+     '。已有建筑会保留。版本或摘要不符时，旧候选不能确认，原址重算需恢复对应版本。</p>':''
+    dialog(action+'扩展包','<h3>'+esc(m.title)+'</h3><p>'+esc(m.id)+(m.version?' · '+esc(m.version):'')+'</p>'+impact+
      generatorInfo(m,file.digest)+
      (m.namespace?'<p>材料规则　'+esc(m.namespace)+'</p>':'')+
      (m.riverPresets?'<p>河道预设　'+m.riverPresets.map(e=>esc(e.name)).join('、')+'</p>':'')+
      (names.length?'<p>设计文档　'+names.map(esc).join('、')+'</p>':'')+
-     '<p>安装后启用本机副本。文档默认不向 MCP 分享，也不会自动引用。</p>','安装',()=>change('install',m.id,{token}),button('back','返回扩展包'))
+     (replace?'<p>保留当前启用状态和一个上次版本。独立服务重新启动后读取新清单。</p>':
+      '<p>安装后启用本机副本。文档默认不向 MCP 分享，也不会自动引用。</p>'),action,()=>change(replace?'replace':'install',m.id,{token}),button('back','返回扩展包'))
     back();return
    }
    let {text,source}=file
@@ -311,6 +331,9 @@ export async function showSkills(actions:Actions){
     imported(await invoke<ImportResult|null>('importSkill',{folder:action==='folder'}));return
    }
    if(action==='new'){editor(blankSkill,'新建设计文档');return}
+   if((action==='upgradePack'||action==='rollbackPack')&&selected){
+    imported(await invoke<ImportResult|null>('importSkill',{replaceId:selected.manifest.id,rollback:action==='rollbackPack'}));return
+   }
    if(action==='togglePack'&&selected)return change('toggle',selected.manifest.id,{enabled:!selected.enabled})
    if(action==='uninstall'&&selected?.origin==='local'){
     dialog('卸载扩展包','<p>移除“'+esc(selected.manifest.title)+'”的本机安装副本和分享设置。原始文件及已有工程保持不变。</p>',

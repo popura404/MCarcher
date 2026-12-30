@@ -34,14 +34,16 @@ function report(c:DistrictCandidate,districtId:string){
  const {spec,network,placed,shortfall,access,items,lots,batches,ready,survey,issues,ids}=c
  const {buildings,...counts}=access
  return structuredClone({
-  ...(c.fill?{fill:{estimate:c.fill.estimate,parcels:c.fill.parcels,yardObjects:fillStreets(c.fill).reduce((n,s)=>n+s.links.length,0),
+  ...(c.fill?{fill:{...(c.spec.fill?.mode==='replay'?{readOnly:true}:{}),estimate:c.fill.estimate,parcels:c.fill.parcels,yardObjects:fillStreets(c.fill).reduce((n,s)=>n+s.links.length,0),
    estates:c.fill.estates.map(r=>({key:r.spec.estate.key,revisit:r.groups[0][0],area:r.spec.area})),
    parks:c.fill.landscapes.map(r=>({key:r.spec.key,area:r.area}))}}:{}),
   ...(c.landscape?{landscape:{kind:c.landscape.record.spec.kind,key:c.landscape.record.spec.key,trees:c.landscape.trees,
+   registeredTrees:c.landscape.registeredTrees,treesComplete:c.landscape.treesComplete,
    shrubs:c.landscape.shrubs,paths:c.landscape.paths,furniture:c.landscape.furniture,target:c.landscape.target,
    skippedCount:c.landscape.skippedCount,skipped:c.landscape.skipped,truncated:c.landscape.skippedCount>c.landscape.skipped.length,
    coverage:c.landscape.coverage,width:c.landscape.width,objects:c.landscape.record.links.map(({key,id})=>({key,id}))}}:{}),
-  ...(c.street?{street:{trees:c.street.trees,shrubs:c.street.shrubs,furniture:c.street.furniture,target:c.street.target,
+  ...(c.street?{street:{trees:c.street.trees,registeredTrees:c.street.registeredTrees,treesComplete:c.street.treesComplete,
+   shrubs:c.street.shrubs,furniture:c.street.furniture,target:c.street.target,
    skippedCount:c.street.skippedCount,skipped:c.street.skipped,truncated:c.street.skippedCount>c.street.skipped.length,
    coverage:c.street.coverage,width:c.street.width,objects:c.street.record.links.map(({key,id})=>({key,id}))}}:{}),
   ...(c.estate?{estate:{groups:c.estate.record.groups,metrics:c.estate.metrics,wallIds:c.estate.record.wallIds,
@@ -82,7 +84,7 @@ export class DistrictReviews {
  clear(){this.reviews.clear()}
  expirePack(ref:string){
   const prefix=ref.slice(0,ref.indexOf('/')+1)
-  for(const [id,c] of this.reviews)if(c.spec.estate?.generator?.ref.startsWith(prefix))this.reviews.delete(id)
+  for(const [id,c] of this.reviews)if((c.spec.estate?.generator??c.spec.parameterPack)?.ref.startsWith(prefix))this.reviews.delete(id)
  }
  get(id:string){
   const c=this.reviews.get(id)

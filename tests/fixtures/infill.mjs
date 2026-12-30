@@ -1,7 +1,8 @@
 import {bundle} from '../bundle.mjs'
 import {planningContext} from './planning.mjs'
 
-const {fresh,plantDigest,makeBuilding,makeRoad}=bundle(`
+const {fresh,plantDigest,makeBuilding,makeRoad,fillDigest}=bundle(`
+ export {fillDigest} from './src/infill/record'
  export {plantDigest} from './src/streets/plan'
  export {fresh} from './src/model'
  export {makeBuilding,makeRoad} from './engine/index.ts'
@@ -40,6 +41,10 @@ export function stableDistrict(p,added){
  for(const r of [...p.landscapes??[],...p.streets??[]])for(const link of r.links){
   link.id=id(link.id)
   link.digest=plantDigest(byId.get(link.id))
+ }
+ for(const r of p.fills??[]){
+  r.ids=r.ids.map(id)
+  r.digest=fillDigest(p,r)
  }
  return p
 }

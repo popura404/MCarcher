@@ -7,7 +7,7 @@ import {openWorld,type World} from '../world/index.cjs'
 import {fresh,uid,touches,dims,projectFormat,type Project,type Bounds} from '../src/model'
 import {changedItems,detachGroup,removeGroup} from '../src/assembly'
 import {baseBlocks} from '../src/registry'
-import {proposal,schema,cleanName} from '../src/planner'
+import {proposal,schema,cleanName,operationRules} from '../src/planner'
 import {reviewPlan,objectPage,objectInfo,buildingInfo,findMaterials,type Args} from '../src/agent-plan'
 import {exercise,parseSkill} from '../src/skills'
 import {editSelection} from '../src/selection'
@@ -19,9 +19,11 @@ import {queryMap,sceneIndex,advanceIndex,sampling} from './map'
 import {inspectRoad} from './road'
 import {inspectDistrict} from '../src/district-inspect'
 import {entryReview} from '../src/district-plan'
-import {needsSupportReview} from '../src/entrance-site'
+import {replaySource,savedFills} from '../src/infill/record'
+import {fillStreets} from '../src/infill/types'
 import {historyWarning,needsDraftReview,reviewDraft,reviewedDraft} from '../src/estate/draft'
-import {needsEstateRoadReview,roadReviewError} from '../src/estate/road-review'
+import {roadReviewError} from '../src/estate/road-review'
+import {changeStreetBinding} from '../src/streets/dependencies'
 import {importAsset,exportDesign} from './assets'
 import {PatchPreviews} from './patch-previews'
 import {TerrainReviews} from './terrain'
@@ -56,10 +58,9 @@ function checkBox(box:Bounds){
  if(dims(box).some(n=>n<1))throw Error('area must be ordered: min <= max on all axes')
 }
 function describeSchema(topic='all'){
- const fields:Record<string,number[]>={road:[1],building:[2,3,4],structure:[5],prefab:[5],edit:[6]}
  const all=topic==='all'
  return {operations:schema.operations.filter(op=>all||op.type.split('.')[0]===topic),
-  rules:schema.rules.filter((_v,i)=>all||i===0||fields[topic].includes(i)),limits:schema.limits}
+  rules:operationRules(topic),limits:schema.limits}
 }
 type Prepared={objects:Project['objects'],report:ReturnType<typeof reviewPlan>,ids:string[],planId:string,
  groups:{rootId:string,childIds:string[]}[],closure?:true}
@@ -109,7 +110,7 @@ export async function createSession(opts:Options){
  function status(){
   const info=world?.info
   return {project:cleanName(project.name),file:file?.relative??null,dirty:saved!==project,format:projectFormat(project.objects,project.patches),
-   cityPlans:savedCities(project),estates:savedEstates(project),streets:savedStreets(project),landscapes:savedLandscapes(project),chunkEdits:opts.chunkEdits??'copy',
+   cityPlans:savedCities(project),estates:savedEstates(project),fills:savedFills(project),streets:savedStreets(project),landscapes:savedLandscapes(project),chunkEdits:opts.chunkEdits??'copy',
    ground:project.ground,objects:project.objects.length,zones:project.zones.length,templates:project.library.length,
    pendingPatches:project.patches.filter(h=>h.status==='pending').length,undo:undo.length,redo:redo.length,
    world:info?{name:cleanName(info.name),dimension:info.dimension,spawn:info.spawn,dataVersion:info.dataVersion,
@@ -202,6 +203,8 @@ export async function createSession(opts:Options){
   }
   if(file&&!savedFeatures.sidewalkProfile&&changed.some(o=>o.kind==='road'&&o.sidewalkProfile))
    report.warnings.push('旧工程首次加入人行道铺装预设时须另存为新文件。')
+  if(file&&!savedFeatures.sidewalkDetail&&changed.some(o=>o.kind==='road'&&o.sidewalkDetail))
+   report.warnings.push('旧工程首次加入人行道构造时须另存为新文件。')
   if(!savedFeatures.shop&&changed.some(o=>o.kind==='building'&&o.assembly?.recipe==='shop-house'))
    report.warnings.push('商住楼联动需要 MCarcher v0.11.0 或更新版本。旧工程首次加入时须另存为新文件。')
   else if(groups.length&&projectFormat(project.objects)==='mc-map-studio-1')
@@ -218,13 +221,13 @@ export async function createSession(opts:Options){
   if(!report.valid)return {applied:false,...report}
   const candidate={...project,objects}
   let next=candidate
-  if(!apply||needsEstateRoadReview(project,objects)||world&&needsSupportReview(project,objects)){
+  if(!apply||needsDraftReview(project,candidate)){
    const districtAudit=await entryReview(sampling({project:candidate,world,signal}),project.objects,signal)
    signal.throwIfAborted()
    if(a.revision!==revision()||a.planId&&plans.get(a.planId)!==batch)throw Error('Stale revision. Validate again.')
    const audit=districtAudit.estateRoads
-   const blocked=districtAudit.supportIssue??roadReviewError(audit)
-   const closable=!districtAudit.supportIssue&&!!audit?.mayConfirmClosure
+   const blocked=districtAudit.supportIssue??districtAudit.greenery?.problem??roadReviewError(audit)
+   const closable=!districtAudit.supportIssue&&!districtAudit.greenery?.problem&&!!audit?.mayConfirmClosure
    if(confirmed&&!closable)throw Error('封门复核结果已变化，请重新试算')
    if(!apply&&(!blocked||closable)){
     if(plans.size>=3)plans.delete(plans.keys().next().value!)
@@ -266,6 +269,11 @@ export async function createSession(opts:Options){
    advanceIndex(project,next)
    stack.pop();dest.push(project);project=next;advance()
    if(warning)return {...status(),historyWarning:warning}
+  }else if(a.action==='detach_street'||a.action==='rebind_street'){
+   const detach=a.action==='detach_street'
+   if(!a.id||detach&&a.targetRoadId!==undefined||!detach&&!a.targetRoadId)throw Error('请指定原道路 id，改绑时另需 targetRoadId')
+   const next=changeStreetBinding(project,a.id,a.targetRoadId,signal)
+   await ordinary(next,a.revision,signal)
   }else if(a.action==='remove'){
    if(!a.ids?.length)throw Error('Expected ids')
    let objects=project.objects
@@ -372,7 +380,7 @@ export async function createSession(opts:Options){
    checkRevision()
    // Only a disk-backed snapshot needs a second source check. In-memory
    // providers are checked directly by districtSpec against their own data.
-   const pin=spec.estate?.generator
+   const pin=spec.estate?.generator??spec.parameterPack
    if(pin&&startupPacks&&startupPacks===packList()){
     try{assertCurrentGenerator(pin,validateAdapter,parseSkill,packHome)}
     catch(e){districts.expirePack(pin.ref);throw e}
@@ -392,7 +400,8 @@ export async function createSession(opts:Options){
     const format=projectFormat(project.objects,project.patches)
     const features=fileFeatures(project)
     if(file&&requiresNewFile(fileFormat,format,savedFeatures,features)&&(!a.path||a.path===file.relative)){
-     const reason=features.pendingClosure&&!savedFeatures.pendingClosure?'首次保存待修复的封门小区':
+     const reason=features.infill&&!savedFeatures.infill&&!features.estate&&!features.landscape?'首次保存街区填充记录':
+      features.pendingClosure&&!savedFeatures.pendingClosure?'首次保存待修复的封门小区':
       features.estate&&!savedFeatures.estate?'首次保存住宅小区':
       features.estateStyle&&!savedFeatures.estateStyle?'首次保存小区年代或建筑包':
       features.advancedEstate&&!savedFeatures.advancedEstate?'首次保存多侧门、开放院界或单楼台基':
@@ -400,8 +409,11 @@ export async function createSession(opts:Options){
       features.advancedGreen&&!savedFeatures.advancedGreen?'首次保存高级绿化或街景':
       features.street&&!savedFeatures.street?'首次保存街道绿化':
       features.landscape&&!savedFeatures.landscape?'首次保存公共绿化':
+      features.sidewalkDetail&&!savedFeatures.sidewalkDetail?'首次保存人行道构造':
       features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
       features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
+      features.specialEntrance&&!savedFeatures.specialEntrance?'首次保存特殊基座或扩展门廊':
+      features.infill&&!savedFeatures.infill?'首次保存街区填充记录':
       features.shop&&!savedFeatures.shop?'首次使用商住楼联动':
       features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'首次升级 '+format
      throw Error(reason+' 需指定新文件名，旧文件将保留')
@@ -436,7 +448,7 @@ export async function createSession(opts:Options){
     const {next,result}=await networks.accept(ctx,a,checkRevision)
     checkRevision()
     networks.get(a.networkId)
-    commit(next)
+    await ordinary(next,a.revision,signal)
     return result
    }
    case 'preview_terrain':return terrain.preview(ctx,a,checkRevision)
@@ -466,11 +478,17 @@ export async function createSession(opts:Options){
     const {revision:expected,planId,districtId,...args}=a
     if(planId!==undefined&&districtId!==undefined)throw Error('请只提供 planId 或 districtId 其中一个')
     const district=districtId===undefined?undefined:districts.get(districtId)
-    if(district&&args.mode==='estateExit'&&!district.estate)throw Error('此候选没有可复核的小区记录')
+    const fill=district?.fill,estate=district?.estate?.record??fill?.estates.find(e=>e.spec.estate.key===args.estateKey)
+    if(district&&args.mode==='estateExit'&&!estate)throw Error('此候选没有可复核的小区记录')
     const plan=planId===undefined?undefined:plans.get(planId)
     if(planId!==undefined&&!plan)throw Error('Plan expired. Validate again before inspecting.')
-    const scene=plan?{...project,objects:plan.objects}:district?{...project,objects:proposedItems(project,district)}:project
-    const report=await inspectDistrict(sampling({...ctx,project:scene}),args,signal,district?.estate?.record)
+    const street=district?.street?.record
+    const base=district?.spec.fill?.mode==='replay'?replaySource(project,district.spec.fill.from!):project
+    const scene=plan?{...project,objects:plan.objects}:district?{...base,objects:proposedItems(project,district),
+     ...(street?{streets:[...base.streets?.filter(r=>r.spec.roadId!==street.spec.roadId)??[],street]}:{}),
+     ...(fill?{estates:[...base.estates??[],...fill.estates],streets:[...base.streets??[],...fillStreets(fill)],
+      landscapes:[...base.landscapes??[],...fill.landscapes]}:{})}:project
+    const report=await inspectDistrict(sampling({...ctx,project:scene}),args,signal,estate)
     signal.throwIfAborted()
     if(revision()!==expected||plan&&plans.get(planId)!==plan)throw Error('Stale district inspection. Retry with the current revision.')
     if(district)districts.get(districtId)

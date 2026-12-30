@@ -7,6 +7,7 @@ import {validateAssemblies,projectFormat} from '../assembly-data'
 import {cost} from '../design-limits'
 import {districtEntries} from '../district-audit'
 import {reviewEstateRoads} from '../estate/road-review'
+import {reviewGreenery} from '../streets/guard'
 import {buildingGroundY,entranceReach} from '../../engine/entrance.ts'
 import {bounds,center,hit,limit,touches,type Project,type Bounds} from '../model'
 import {readGrid} from '../terrain/inspect'
@@ -261,6 +262,10 @@ export async function previewNetwork(source:SamplingContext,input:NetworkSpec,op
    const feedback:PlanIssue[]=[]
    c.access=await checkChangedAccess(ctx,next.objects,feedback,options)
    const estates=await reviewEstateRoads(original,next.objects,options.signal)
+   const green=reviewGreenery(original,next,options.signal)
+   for(const issue of green?.streets?.issues??[])issues.push({...issue,level:'error',point:issue.point??at})
+   for(const issue of green?.trees?.issues??[])issues.push({code:issue.code,level:issue.level==='error'?'error':'warning',
+    message:issue.message,objectId:issue.id,point:issue.point??at})
    for(const i of estates?.issues??[])issues.push({
     code:i.code,level:i.level==='error'?'error':'warning',point:i.point,message:i.message,roadId:i.roadId,objectId:i.id})
    for(const b of c.access.buildings)for(const q of c.changes){

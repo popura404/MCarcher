@@ -20,6 +20,8 @@ export function estateFields(){
   field('建筑包',select('estate.pack','',{'':'使用内置参数'}),true)+
   '<small id="estateSource"></small>'+
   field('年代与风格',select('estate.era','',{'':'原版住宅',...eraNames}),true)+
+  field('切换年代时',select('estate.eraMode','reset',{reset:'采用新年代默认值',keep:'保留当前手填值',keepWall:'保留围墙，其余按年代'}),true)+
+  '<div class="planRow"><button type="button" id="resetEra">恢复该年代默认值</button></div><small id="eraChanges" aria-live="polite"></small>'+
   pair(field('主门方向',select('estate.side','south',{south:'南侧',north:'北侧',east:'东侧',west:'西侧',auto:'自动择边'}),true),
    field('排列',select('estate.layout','rows',{rows:'行列',staggered:'错列'}),true))+
   pair(n('count','住宅栋数',6,1,32),n('floors','每栋层数',6,1,48),n('plinthHeight','台基高',2,0,4))+
@@ -57,7 +59,7 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
  for(const r of roads)for(const k of ['road','road1','road2','road3'])
   (v(k) as unknown as HTMLSelectElement).add(new Option(r.name+' · '+r.id,r.id))
  let base:DistrictSpec['estate']
- const packs=listGenerators(),picker=v('pack') as unknown as HTMLSelectElement
+ const packs=listGenerators().filter(g=>g.type==='estate'||g.type==='wall'||g.type==='walkway'),picker=v('pack') as unknown as HTMLSelectElement
  for(const g of packs)picker.add(new Option(g.ref+' · '+g.packVersion,g.ref))
  function source(){
   const g=packs.find(g=>g.ref===picker.value)
@@ -95,20 +97,43 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
   put({...b,offset:Math.floor(((side==='north'||side==='south'?b.maxX-b.minX:b.maxZ-b.minZ)+1)/2)})
   invalidate()
  }
- function preset(loadPack:boolean){
-  let d=source()?.defaults
+ let lastEra=''
+ function preset(loadPack:boolean,force=false){
+  const selected=source()
+  let d=selected?.defaults
+  if(loadPack&&(selected?.type==='wall'||selected?.type==='walkway')){
+   put(flatten(d?.estate))
+   if(selected.type==='wall')syncPlaques()
+   else if(d?.estate?.walk?.branchWidth===undefined)limitBranch()
+   $('eraChanges').textContent=selected.type==='wall'?'已载入围墙参数':'已载入步道参数'
+   invalidate()
+   return
+  }
   if(loadPack)v('era').value=d?.era??''
+  else if(!force&&v('era').value===lastEra)return
   else if(!v('era').value&&d?.era){
    // An omitted era would silently reapply this pack's era at solve time.
    picker.value=''
    d=source()?.defaults
   }
   const era=v('era').value as EstateEra
-  const style=era?eraDefaults[era]:undefined,pack=d?.estate
-  put({layout:'rows',crowding:45,minGap:1,greenReservePercent:15,
+  lastEra=era
+  const mode=loadPack||force?'reset':v('eraMode').value
+  const style=era?eraDefaults[era]:undefined,pack=loadPack?d?.estate:undefined
+  const values:Record<string,string|number|boolean>={layout:'rows',crowding:45,minGap:1,greenReservePercent:15,
    width:17,depth:17,floors:6,plinthHeight:2,height:3,postEvery:6,thickness:1,style:'brick',
    mainWidth:3,branchWidth:3,surface:'plain',
-   ...flatten(style),...flatten(pack),...(loadPack?{count:d?.counts?.residential??6}:{})})
+   ...flatten(style),...flatten(pack),...(loadPack?{count:d?.counts?.residential??6}:{})}
+  const names:Record<string,string>={layout:'排列',crowding:'拥挤度',minGap:'最小净距',greenReservePercent:'预留空地',
+   width:'面宽',depth:'进深',floors:'层数',plinthHeight:'台基高',height:'墙高',postEvery:'墙柱间隔',thickness:'墙厚',
+   style:'围墙',mainWidth:'主路宽',branchWidth:'支路宽',surface:'铺装',count:'栋数'}
+  const changes:string[]=[]
+  for(const [k,value] of Object.entries(values)){
+   if(mode==='keep'||mode==='keepWall'&&['height','postEvery','thickness','style'].includes(k)){delete values[k];continue}
+   if(v(k).value!==String(value))changes.push(names[k]??k)
+  }
+  $('eraChanges').textContent=changes.length?'已调整 '+changes.join('、'):'保留当前参数'
+  put(values)
   syncPlaques()
   if(pack?.walk?.branchWidth===undefined)limitBranch()
   invalidate()
@@ -123,6 +148,7 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
  }
  picker.onchange=()=>preset(true)
  v('era').onchange=()=>preset(false)
+ $('resetEra').onclick=()=>preset(false,true)
  v('mainWidth').onchange=limitBranch
  enabled.onchange=()=>{display();if(enabled.checked&&!base)fit()}
  v('side').onchange=()=>{
@@ -195,6 +221,8 @@ export function estateForm(p:Project,area:()=>Bounds,toggle:(active:boolean)=>vo
   },
   write(spec:DistrictSpec){
    base=spec.estate
+   lastEra=base?.era??''
+   $('eraChanges').textContent=''
    v('search').checked=false
    v('search').disabled=!!spec.revisit
    searchMode()

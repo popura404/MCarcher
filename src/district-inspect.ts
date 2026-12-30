@@ -2,21 +2,26 @@ import type {SamplingContext} from './agent-sample'
 import {auditDistrict} from './district-audit'
 import {auditEstate} from './estate/audit'
 import type {EstateRecord} from './estate/types'
-import {sidewalkProfiles} from '../engine/index.ts'
-import {auditWalkWidth} from './streets/width'
+import {profileClear,streetRecord,streetRepair} from './streets/spec'
+import {auditBoundWidth,auditWalkWidth} from './streets/width'
 
 /** Shared read-only tool dispatch. Geometry can only come from a saved
  * record or the host's cached review, never from an inspection request. */
 export async function inspectDistrict(ctx:SamplingContext,args:Record<string,unknown>,signal:AbortSignal,candidate?:EstateRecord){
  if(args.mode==='sidewalkWidth'){
   const road=ctx.project.objects.find(o=>o.id===args.roadId)
-  if(!road||road.kind!=='road'||road.network||road.hidden||
+  if(!road||road.kind!=='road'||road.hidden||
     Object.keys(args).some(k=>!['mode','roadId','clearWidth'].includes(k)))
-   throw Error('sidewalkWidth 请提供可见的普通道路 roadId 和可选净宽 clearWidth')
-  const min=road.sidewalkProfile?sidewalkProfiles[road.sidewalkProfile].clear:Math.min(2,road.sidewalk||1)
-  const target=args.clearWidth===undefined?min:args.clearWidth
+   throw Error('sidewalkWidth 请提供可见道路 roadId 和可选净宽 clearWidth')
+  const registered=streetRecord(ctx.project,road.id),min=Math.max(1,profileClear(road))
+  const target=args.clearWidth??Math.max(min,registered?.spec.clearWidth??0)
+  if(args.clearWidth===null)throw Error('净宽须为整数')
   if(typeof target!=='number'||target<min)throw Error('净宽不能低于道路预设的 '+min+' 格')
-  return {mode:args.mode,roadId:road.id,...auditWalkWidth(ctx.project,road,target,signal)}
+  const requiredBy=args.clearWidth!==undefined?'input':registered?'saved':'profile'
+  const repair=registered&&streetRepair(ctx.project,registered.spec)
+  const report=registered?auditBoundWidth(ctx.project,road,registered,target,signal):auditWalkWidth(ctx.project,road,target,signal)
+  if(repair&&requiredBy==='saved')report.passed=false
+  return {mode:args.mode,roadId:road.id,requiredBy,...report,...(repair?{repair}:{})}
  }
  if(args.mode!=='estateExit')return auditDistrict(ctx,args,signal)
  signal.throwIfAborted()

@@ -4,6 +4,7 @@ import type {Site} from '../urban/intent-site'
 import {normalize} from '../urban/intent-words'
 import {districtRevision,districtSpec} from '../urban/spec'
 import {eraDefaults,eraNames,estatePlinth,suggestBoundary,type EstateEra} from './spec'
+import {changeEra,eraDifference} from './eras'
 
 const sides={东:'east',西:'west',南:'south',北:'north'} as const
 const sideName=(s:string)=>Object.keys(sides).find(k=>sides[k as keyof typeof sides]===s)
@@ -36,6 +37,16 @@ export function estateIntent(site:Site){
  const requested=open?raw.replace(/(?:不要|不建|不设|取消)(?:实体)?(?:围墙|院墙)|开放式/g,''):raw
  const text=requested.replace(/(?:不要改|不改|保留)(?:小区)?年代|年代(?:不变|不改)/g,'')
  const era=choice(text,periods)
+ const keep=/(?:保持|保留|沿用|维持|不变|不动|不调整|不改|照旧|原样)/.test(text)
+ const reset=/(?:重置|恢复|还原|按|采用|使用|用)(?:该|此|新|这个|原有)?(?:年代|风格)?(?:的)?(?:默认|预设)|恢复出厂/.test(text)
+ const onlyWall=keep&&/围墙|院墙|墙体/.test(text)&&!/(?:参数|手填|层数|尺度|铺装|步道|楼高|尺寸|拥挤度|全部|其他)/.test(text)
+ const eraMode=reset?'reset':onlyWall?'keepWall':keep?'keep':undefined
+ if(reset&&keep)throw Error('请确认要保留哪些字段，或明确恢复年代默认值')
+ if((reset||keep)&&!base&&!p)throw Error('请先选定要沿用的小区或指定参数')
+ if(reset&&!era&&!base?.era&&!p?.era)throw Error('请指定需要恢复默认值的年代')
+ if(keep&&(/(?:层数|楼高)/.test(text)&&/\d+层/.test(text)||
+  /(?:拥挤度|密度)(?:保持|保留|不变)/.test(text)&&/拥挤度(?:为)?\d+/.test(text)))
+  throw Error('保留要求与指定的数值冲突，请确认需要修改哪些参数')
  const style=open?'openHedge':choice(text,{brick:/砖墙|砖砌围墙/,rail:/栏杆|铁栅/,hedge:/绿篱|树篱/})
  if(open&&/砖墙|栏杆|铁栅/.test(text)||!open&&/矮绿篱|低绿篱/.test(text))throw Error('请指定单一边界样式')
  const surface=choice(text,{plain:/平滑石|素面步道/,stone:/石板|石材铺装/,brick:/砖铺|铺砖|地砖|砖步道/})
@@ -80,17 +91,18 @@ export function estateIntent(site:Site){
   const {edit}=districtRevision(project,previous,{estate:{home:Number(home[1]),facade}})
   return {edit,summary:'仅调整 '+home[1]+' 号楼为'+facades[facade]+'，保留小区年代与楼位'}
  }
- if(previous&&p&&(era||style||surface)){
+ if(previous&&p&&(era||reset||style||surface)){
   if(era&&(style||surface)||/\d+(?:栋|幢|层|格)|不改|不要|禁止|保留楼位/.test(remaining))
    throw Error('请分开重选年代和调整局部样式、尺度')
-  const {edit}=districtRevision(project,previous,{estate:era?{era}:
+  const target=era??(reset?p.era:undefined)
+  const {edit,spec}=districtRevision(project,previous,{estate:target?{era:target,...(eraMode?{eraMode}:{})}:
    {...(style?{wall:{style}}:{}),...(surface?{walk:{surface}}:{})}})
-  return {edit,summary:era?'按'+eraNames[era]+'重新排布全院，保留院界与门位':'只更新指定围墙或院路样式，保留楼位和院门'}
+  return {edit,summary:target?eraNames[target]+' · '+eraDifference(p,spec.estate!):'只更新指定围墙或院路样式，保留楼位和院门'}
  }
  if(previous?.spec.revisit&&p){
   const n=previous.spec.counts.residential
   const explicit=text.match(/(?:改为|调到|改成|增至|扩至|减至|缩至|调整为|增加到|减少到|改到)(\d+)(?:栋|幢)/)
-  const delta=/挤|紧凑/.test(text)?15:/稀疏|宽松|疏一点/.test(text)?-15:0
+  const delta=/(?:更挤|挤[一1]点|紧凑)/.test(text)?15:/稀疏|宽松|疏[一1]点/.test(text)?-15:0
   if((!delta&&!explicit&&!/拥挤度(?:为)?\d+/.test(text))||/不要|不改|禁止|别动|\d+层|\d+格|[.-]\d+/.test(text)||
     (text.match(/\d+(?:栋|幢)/g)?.length??0)>(explicit?1:0))throw Error('请明确目标栋数或拥挤度，其他调整请分别试算')
   const count=explicit?Number(explicit[1]):n
@@ -101,7 +113,8 @@ export function estateIntent(site:Site){
  if(s.revisit)throw Error('请先重新勘测小区，再调整参数')
  if(s.city||s.shaded)throw Error('住宅小区请选无水系平地并关闭沿街商住模式')
  const count=number(text,/(\d+)(?:栋|幢)/g,base?s.counts.residential:6)
- const defaults=era?eraDefaults[era]:base
+ const target=era??(reset?base?.era:undefined)
+ const defaults=target?(base?changeEra(base,target,eraMode):eraDefaults[target]):base
  const floors=number(text,/(\d+)层/g,defaults?.building.floors??6)
  const plinthHeight=number(text,/(?:地基|台基)(?:高|抬高|高度|为)?(\d+)格/g,defaults?.building.plinthHeight??2)
  const directions=[...text.matchAll(/([东南西北])(?:侧|面|边)?(?:开|开个|设置)?(?:主|院)?门/g)].map(m=>m[1])
@@ -113,14 +126,15 @@ export function estateIntent(site:Site){
  if(!roadId)throw Error('请选定一条已有的普通道路，需带公共人行道')
  const road=roads.find(o=>o.id===roadId)
  const boundary=base?.boundary??suggestBoundary(s.area,side,road&&bounds(road))
- const change=/挤|紧凑/.test(text)?15:/稀疏|宽松|疏一点/.test(text)?-15:0
+ const change=/(?:更挤|挤[一1]点|紧凑)/.test(text)?15:/稀疏|宽松|疏[一1]点/.test(text)?-15:0
  const crowding=number(text,/拥挤度(?:为)?(\d+)/g,Math.min(100,Math.max(0,(defaults?.crowding??45)+change)))
  const gates=base?.gates??[{side,targetRoadIds:[roadId]}]
  if(gates[0].side!==side)throw Error('请在表单中确认新的院门方向和公共道路')
  const spec=districtSpec(project,{area:s.area,counts:{residential:count},noBuild:s.noBuild,keepIds:s.keepIds,seed:s.seed,
-  estate:{...base,...(era?{...eraDefaults[era],era}:{}),boundary,gates,crowding,
+  estate:{...base,...defaults,...(target?{era:target}:{}),boundary,gates,crowding,
    building:{...defaults?.building,floors,plinthHeight},...(style?{wall:{...defaults?.wall,style}}:{}),
    ...(surface?{walk:{...defaults?.walk,surface}}:{}),layout:/错列/.test(text)?'staggered':defaults?.layout}})
  const label=spec.estate?.era?eraNames[spec.estate.era]:'普通住宅小区'
- return {spec,summary:label+' · '+count+' 栋，每栋 '+floors+' 层，台基 '+plinthHeight+' 格，'+sideName(side)+'侧开门，拥挤度 '+crowding}
+ return {spec,summary:label+' · '+count+' 栋，每栋 '+floors+' 层，台基 '+plinthHeight+' 格，'+sideName(side)+'侧开门，拥挤度 '+crowding+
+  (target&&base?' · '+eraDifference(base,spec.estate!):'')}
 }

@@ -1,4 +1,5 @@
 import {changedItems} from './assembly'
+import {reviewGreenery} from './streets/guard'
 import {bounds,type Item,type Point,type Project} from './model'
 import {SceneIndex} from './spatial'
 import type {SamplingContext} from './agent-sample'
@@ -35,6 +36,7 @@ interface EntryReview {
  state:'not_run'|'partial'|'complete'
  entryOnly:boolean
  estateRoads?:Omit<EstateRoadReview,'affectedIds'>
+ greenery?:ReturnType<typeof reviewGreenery>
  affectedIds:string[]
  total:number
  errors:number
@@ -66,15 +68,17 @@ export async function assertLinkedSupport(ctx:SamplingContext,before:Item[],sign
 export async function entryReview(ctx:SamplingContext,before:Item[],signal?:AbortSignal):Promise<EntryReview>{
  signal?.throwIfAborted()
  const {objects}=ctx.project
- const roads=await reviewEstateRoads({...ctx.project,objects:before},objects,signal)
+ const prior={...ctx.project,objects:before}
+ const greenery=reviewGreenery(prior,ctx.project,signal)
+ const roads=await reviewEstateRoads(prior,objects,signal)
  const homes=roads?.affectedIds??[]
  const full=new Set(homes)
  const sites=affectedSupports(before,objects)
  const supports=new Set(sites.map(b=>b.id).filter(id=>!full.has(id)))
  const affected=affectedBuildings(before,objects,16,ctx.index,sites).filter(id=>!full.has(id))
  const ids=affected.slice(0,32)
- const review:EntryReview={state:roads?roads.complete?'complete':'partial':'not_run',entryOnly:!roads,
-  affectedIds:[...homes,...ids].slice(0,32),total:homes.length+affected.length,errors:roads?.errors??0,issues:[]}
+ const review:EntryReview={state:roads?roads.complete?'complete':'partial':'not_run',entryOnly:!roads,greenery,
+  affectedIds:[...homes,...ids].slice(0,32),total:homes.length+affected.length,errors:(roads?.errors??0)+(greenery?.problem?1:0),issues:[]}
  if(roads){
   const {affectedIds,...summary}=roads
   review.estateRoads=summary

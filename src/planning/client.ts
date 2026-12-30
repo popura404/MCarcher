@@ -69,9 +69,10 @@ async function runInWorker(vp:Viewport,op:Operation,{signal,onProgress,onMask}:O
    }
    // Verification reads original chunks and needs no models or patch history.
    const snapshot=op.kind==='verify'?{...project,objects:[],patches:[],catalog:undefined}:project
-   const recipe=op.kind==='plan'?op.spec.estate:op.kind==='revise'?op.previous.spec.estate:undefined
+   const recipe=op.kind==='plan'?op.spec:op.kind==='revise'?op.previous.spec:undefined
+   const pin=recipe?.estate?.generator??recipe?.parameterPack
    send({kind:'start',op,project:{...snapshot,library:[]},
-    ...(recipe?.generator?{packs:generatorSnapshot(recipe.generator.ref)}:{}),
+    ...(pin?{packs:generatorSnapshot(pin.ref)}:{}),
     world:world&&{minY:world.minY,maxY:world.maxY,serial:world.serial}})
   })
   success=true

@@ -27,7 +27,8 @@ export function applyGenerator(a:Record<string,unknown>){
  const pin=object(input.generator)
  if(typeof pin.ref!=='string'||Object.keys(pin).some(k=>!['ref','version','digest'].includes(k)))
   throw Error('建筑包只接受生成器引用与完整版本摘要')
- const {ref,packVersion:version,digest,defaults}=resolveGenerator(pin.ref)
+ const {type,ref,packVersion:version,digest,defaults}=resolveGenerator(pin.ref)
+ if(type!=='estate'&&type!=='wall'&&type!=='walkway')throw Error('小区只接受建筑包中的小区、围墙或步道生成器')
  if(('version' in pin||'digest' in pin)&&(pin.version!==version||pin.digest!==digest))
   throw Error('建筑包版本或内容已变化，请恢复对应版本再重算，或用新版本重新试算')
  const preset=defaults.estate??{}

@@ -1,7 +1,8 @@
 import {sidewalkProfiles} from '../../engine/index.ts'
+import {listGenerators} from '../../world/packs.cjs'
 import {$} from '../api'
 import type {Bounds,Project} from '../model'
-import {landscapeNames,landscapeSpec,palettes,pavingNames,profileClear,streetRecord,streetSpec,streetscapes} from '../streets/spec'
+import {landscapeNames,landscapeSpec,palettes,pavingNames,profileClear,streetRecord,streetRepair,streetSpec,streetscapes} from '../streets/spec'
 import type {LandscapeSpec,StreetInput} from '../streets/types'
 import {treeName,treeSpecies} from '../streets/tree'
 import type {DistrictSpec} from '../urban/types'
@@ -38,6 +39,7 @@ export function streetFields(){
    </div>
    <div id="streetWidth">${n('clearWidth','连续净宽下限',2,1,64)}</div>
    <div id="streetPlants">
+    ${field('绿化与街具包',select('street.pack','',{'':'手动设置'}),true)}
     ${field('树种',select('street.palette','mixed',palettes),true)}
     ${pair(n('density','种植密度 %',65,0,100),n('spacing','株距',9,7,14),n('setback','路口退让',5,5,16))}
     ${pair(n('minimumTrees','最低树数',0,0,512),n('seed','随机种子',1997,0,2147483647))}
@@ -46,9 +48,10 @@ export function streetFields(){
     <div id="streetFacilities">${field('沿街构筑物',select('street.streetscape','none',streetscapes),true)}
       <small>自动模式按骑楼、滨河、商业及主干路铺装布置柱廊、栏杆或候车棚。</small></div>
     <label id="shoreRailing" class="planRow">${check('street.railing',false)}沿岸加设栏杆，保留步行带</label>
+    <label id="shorePromenade" class="planRow">${check('street.promenade',false)}在原岸线工程外新建一段连续等高步道</label>
     <details><summary>树形、退让与覆盖</summary>
      ${pair(optional('crownRadius','冠半径上限',1,5),optional('minTree','最低树高',5,14),optional('maxTree','最高树高',5,14))}
-     ${field('窗前退让',select('street.avoidWindows','',{'':'沿用原设置',yes:'加大至 3 格',no:'仅避让建筑和入口'}),true)}
+     ${field('窗前退让',select('street.avoidWindows','',{'':'沿用原设置',yes:'整栋外扩 3 格',sight:'逐窗同高退让 3 格',no:'仅避让建筑和入口'}),true)}
      <div id="streetShade">${field('树冠跨步道',select('street.allowCanopyOverWalk','',{'':'沿用原设置',yes:'保留净高后允许',no:'禁止'}),true)}</div>
      ${optional('coveragePercent','面状树冠覆盖上限 %',0,100)}
      <small>树高以地面以上格数计，请同时填写上下限。覆盖按叶片投影去重，街道模式仅统计院内。</small>
@@ -68,6 +71,21 @@ type Kind=keyof typeof source
 const rename=(key:string,label:string)=>{v(key).closest('label')!.querySelector('span')!.textContent=label}
 
 export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
+ const packs=listGenerators().filter(g=>g.type==='planting'||g.type==='streetFurniture')
+ const picker=v('pack') as unknown as HTMLSelectElement
+ picker.onchange=()=>{
+  const g=packs.find(g=>g.ref===picker.value)
+  const settings=g?.defaults.planting??g?.defaults.streetFurniture
+  if(!settings)return
+  for(const [k,value] of Object.entries(settings)){
+   if(k==='heightRange'&&Array.isArray(value)){
+    v('minTree').value=String(value[0]);v('maxTree').value=String(value[1])
+   }else if(k==='furniture')v(k).checked=!!value
+   else if(k!=='windowSight')v(k).value=typeof value==='boolean'?(value?'yes':'no'):String(value)
+  }
+  if(g?.defaults.planting?.windowSight)v('avoidWindows').value='sight'
+  else if(g?.defaults.planting?.windowSight===false&&v('avoidWindows').value==='sight')v('avoidWindows').value='yes'
+ }
  const enabled=v('enabled'),kind=()=>v('kind').value as Kind
  const list=v('roadId') as unknown as HTMLSelectElement,records=v('record') as unknown as HTMLSelectElement
  const current=()=>p.landscapes?.find(r=>r.spec.key===records.value)
@@ -114,7 +132,7 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
   const k=kind(),ordinary=k==='street',park=k==='park'
   const r=p.objects.find(o=>o.id===list.value),prior=current()
   rename('roadId',source[k])
-  rename('clearWidth',park?'园路与入口净宽':k==='waterfront'?'岸外预留步行带':'连续净宽下限')
+  rename('clearWidth',park?'园路与入口净宽':k==='waterfront'?'岸外步行带净宽':'连续净宽下限')
   rename('setback',k==='waterfront'?'岸线退让':park?'绿植退让':'路口退让')
   v('setback').min=k==='median'||ordinary?'5':'1'
   v('clearWidth').min=ordinary?'1':'2'
@@ -128,21 +146,27 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
   $('streetFurniture').hidden=k==='median'
   $('streetFacilities').hidden=!ordinary
   $('shoreRailing').hidden=k!=='waterfront'
+  $('shorePromenade').hidden=k!=='waterfront'
   $('streetShade').hidden=k==='median'
   $('furnitureLabel').textContent=park?'布置座椅、花箱、灯和垃圾桶':k==='waterfront'?'布置滨水长椅':'布置座椅、花箱与灯'
   $('streetPlants').hidden=ordinary&&v('pavingOnly').checked
+  v('clearWidth').readOnly=ordinary&&v('pavingOnly').checked
+  const registered=streetRecord(p,list.value)?.spec
   $('streetHint').textContent=!r?'请先创建'+source[k]:k!=='street'?prompt[k]+
    (prior?' 当前方案含 '+prior.links.length+' 件物件。':''):r.kind==='road'?
    (r.sidewalkProfile?sidewalkProfiles[r.sidewalkProfile].name:'自定义')+' · 单侧宽 '+r.sidewalk+
-   ' 格 · 最低净宽 '+profileClear(r)+' 格'+(streetRecord(p,r.id)?' · 已有绿化记录':'')+'。换铺装需选中整条路。':''
+   ' 格 · 预设净宽下限 '+profileClear(r)+' 格'+(registered?' · 已有绿化记录，净宽 '+registered.clearWidth+' 格':'')+
+   '。换铺装需选中整条路。'+(registered?streetRepair(p,registered)??'':''):''
  }
  function fill(s:StreetInput|LandscapeSpec){
   for(const key of ['seed','density','spacing','setback','minimumTrees','clearWidth','palette'] as const)v(key).value=String(s[key])
   v('furniture').checked=s.furniture
   v('streetscape').value='roadId' in s?s.streetscape??'none':'none'
   v('railing').checked='kind' in s&&!!s.railing
+  v('promenade').checked='kind' in s&&!!s.promenade
   for(const k of ['crownRadius','coveragePercent'] as const)v(k).value=String(s[k]??'')
   for(const k of ['avoidWindows','allowCanopyOverWalk'] as const)v(k).value=s[k]===undefined?'':s[k]?'yes':'no'
+  if(s.windowSight)v('avoidWindows').value='sight'
   v('minTree').value=String(s.heightRange?.[0]??'')
   v('maxTree').value=String(s.heightRange?.[1]??'')
   v('yard').checked='yard' in s&&s.yard
@@ -159,7 +183,7 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
    const road=p.objects.find(o=>o.id===targetId)
    if(road?.kind!=='road')return
    const old=streetRecord(p,road.id)?.spec
-   fill(streetSpec(p,{roadId:road.id,clearWidth:Math.min(road.sidewalk,Math.max(profileClear(road),old?.clearWidth??0))}))
+   fill(old??streetSpec(p,{roadId:road.id}))
   }else{
    let i=1
    while(p.landscapes?.some(r=>r.spec.key===k+'-'+i))i++
@@ -167,6 +191,9 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
   }
  }
  function plans(request?:StreetInput|LandscapeSpec){
+  picker.replaceChildren(new Option('手动设置',''))
+  for(const g of packs)if(g.type==='planting'||kind()==='street')picker.add(new Option(g.ref+' · '+g.packVersion,g.ref))
+  picker.closest('label')!.hidden=picker.length===1
   records.replaceChildren()
   for(const r of p.landscapes??[])if(r.spec.kind===kind()&&r.spec.targetId===list.value)
    records.add(new Option(r.spec.key+' · '+r.links.length+' 件',r.spec.key))
@@ -190,10 +217,14 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
  }
  v('kind').onchange=()=>targets()
  list.onchange=()=>plans()
- records.onchange=defaults
+ records.onchange=()=>{picker.value='';defaults()}
  $('landscapeRegion').onclick=()=>{const r=current();if(r)restore(r.area)}
  enabled.onchange=()=>{if(enabled.checked)targets();update()}
- v('pavingOnly').onchange=hint
+ v('pavingOnly').onchange=()=>{
+  if(v('pavingOnly').checked&&list.value)
+   v('clearWidth').value=String(streetRecord(p,list.value)?.spec.clearWidth??streetSpec(p,{roadId:list.value}).clearWidth)
+  hint()
+ }
  return {
   get active(){return enabled.checked},
   display(){
@@ -201,9 +232,10 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
    $('districtOptions').hidden=enabled.checked
    if(enabled.checked)$('cityControls').hidden=true
   },
-  write(s?:StreetInput|LandscapeSpec,tree?:DistrictSpec['tree']){
+  write(s?:StreetInput|LandscapeSpec,tree?:DistrictSpec['tree'],pin?:DistrictSpec['parameterPack']){
    enabled.checked=!!s
    if(s){v('kind').value='kind' in s?s.kind:'street';targets(s);if(tree)treeOptions(tree)}
+   picker.value=pin?.ref??''
   },
   read(){
    const k=kind()
@@ -213,17 +245,23 @@ export function streetForm(p:Project,update:()=>void,restore:(b:Bounds)=>void){
     if(!spec||!trees.value)throw Error('请先选择已确认的绿化方案和乔木')
     return {...('roadId' in spec?{street:spec}:{landscape:spec}),tree:{id:trees.value,palette:species.value}}
    }
+   if(k==='street'&&v('pavingOnly').checked)
+    return {street:{roadId:list.value,pavingOnly:true,paving:v('paving').value||undefined}}
    const numeric=Object.fromEntries(['seed','density','spacing','setback','minimumTrees','clearWidth'].map(k=>[k,v(k).valueAsNumber]))
    for(const key of ['crownRadius','coveragePercent'])if(v(key).value)numeric[key]=v(key).valueAsNumber
    const advanced:Record<string,unknown>={}
    for(const key of ['avoidWindows','allowCanopyOverWalk'])if(v(key).value)advanced[key]=v(key).value==='yes'
+   if(v('avoidWindows').value==='sight')advanced.windowSight=advanced.avoidWindows=true
+   else if(v('avoidWindows').value&&(saved()?.spec.windowSight||picker.value))advanced.windowSight=false
    if(v('minTree').value||v('maxTree').value)advanced.heightRange=[v('minTree').valueAsNumber,v('maxTree').valueAsNumber]
-   if(k==='street'&&(v('streetscape').value!=='none'||streetRecord(p,list.value)?.spec.streetscape))
+   if(k==='street'&&(v('streetscape').value!=='none'||streetRecord(p,list.value)?.spec.streetscape||picker.value))
     advanced.streetscape=v('streetscape').value
    if(k==='waterfront'&&(v('railing').checked||current()?.spec.railing))advanced.railing=v('railing').checked
+   if(k==='waterfront'&&(v('promenade').checked||current()?.spec.promenade))advanced.promenade=v('promenade').checked
    const params={...numeric,...advanced,palette:v('palette').value,furniture:v('furniture').checked}
-   if(k!=='street')return {landscape:{...params,kind:k,targetId:list.value,key:records.value||v('key').value.trim()}}
-   return {street:{...params,roadId:list.value,yard:v('yard').checked,
+   const pack=picker.value?{parameterPack:{ref:picker.value}}:{}
+   if(k!=='street')return {...pack,landscape:{...params,kind:k,targetId:list.value,key:records.value||v('key').value.trim()}}
+   return {...pack,street:{...params,roadId:list.value,yard:v('yard').checked,
     paving:v('paving').value||undefined,pavingOnly:v('pavingOnly').checked}}
   }
  }

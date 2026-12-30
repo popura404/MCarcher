@@ -20,7 +20,14 @@ async function main(){
  }))
  garden.name='青荫里 · 院落绿化'
  const courtyard={project:garden,view:{x:.5,y:72,z:12,zoom:7.1,angle:.32,pitch:.86}}
- await runQA('street',{site:{project,view},courtyard},async ui=>{
+ const orphan=districtProject(project,await planDistrict(context(project),{
+  area,street:{roadId:road.id,density:85,clearWidth:2,minimumTrees:2}
+ }))
+ // An older editor replaced the road without updating its planting record.
+ const replacement='public-next'
+ orphan.name='旧工程 · 失联街道'
+ orphan.objects=orphan.objects.map((o,i)=>o.id===road.id?{...o,id:replacement}:i===1?{...o,locked:true}:o)
+ await runQA('street',{site:{project,view},courtyard,orphan:{project:orphan,view:{...view,selected:replacement}}},async ui=>{
   const {page,loc,control,action,click,menu,fill,settle,shot,save,open,calculate,publish,content}=ui
   const profile=control('sidewalkProfile','#inspector'),width=control('sidewalk','#inspector')
   const plan=async()=>{
@@ -28,7 +35,7 @@ async function main(){
    for(const [k,v] of Object.entries(area))await fill(k,v)
    await control('street.enabled').check()
    assert.equal(await control('street.roadId').inputValue(),road.id)
-   assert.match(await loc('#streetHint').textContent(),/单侧宽 3 格.*最低净宽 2 格/)
+   assert.match(await loc('#streetHint').textContent(),/单侧宽 3 格.*预设净宽下限 2 格/)
    assert.ok(await loc('#planService').isHidden())
   }
   const history=async(tag,before,after)=>{
@@ -49,7 +56,7 @@ async function main(){
   await plan()
   await fill('street.minimumTrees',512)
   await calculate('planRun','blocked')
-  assert.match(await loc('#planIssues').textContent(),/最低要求 512 棵/)
+  assert.match(await loc('#planIssues').textContent(),/最低树数 512 棵.*登记.*有效/)
   await fill('street.minimumTrees',2)
   await calculate()
   const counts=await loc('#planCounts').textContent()
@@ -68,7 +75,7 @@ async function main(){
 
   await open('green',green)
   await plan()
-  assert.match(await loc('#streetHint').textContent(),/已有绿化记录/)
+  assert.match(await loc('#streetHint').textContent(),/已有绿化记录，净宽 2 格/)
   await loc('#planPrompt').fill('只换人行道的铺砖，不能砍树')
   await click('planLocal')
   await loc('#planAnswer').waitFor()
@@ -76,6 +83,7 @@ async function main(){
   assert.ok(!await control('street.pavingOnly').isChecked())
   await click('planFill')
   assert.ok(await control('street.pavingOnly').isChecked())
+  assert.ok(await control('street.clearWidth').evaluate(e=>e.readOnly))
   assert.equal(await control('street.paving').inputValue(),'stone_bricks')
   assert.ok(await loc('#streetPlants').isHidden())
   await calculate()
@@ -101,6 +109,37 @@ async function main(){
    await action('panels')
   }
   console.log('重开后用本地理解换石砖，全部树木、设施、道路编号与宽度保持原样')
+
+  await open('orphan',orphan)
+  const before=await save('orphan-start')
+  assert.equal(before.streets[0].spec.roadId,road.id)
+  assert.ok(before.objects.some(o=>o.locked))
+  const bind=async(id,target)=>{
+   await menu('streetBindings')
+   assert.equal(await control('boundRoad','dialog').inputValue(),id)
+   const info=await loc('#bindingInfo').textContent()
+   assert.match(info,/原要求净宽 2 格，最低 2 棵/)
+   if(target)assert.match(info,/缺失/)
+   else assert.doesNotMatch(info,/缺失/)
+   await control('newRoad','dialog').selectOption(target)
+   await action('accept')
+   assert.match(await loc('#dialogError').textContent(),/核对原道路/)
+   await control('agreeBinding','dialog').check()
+   await action('accept')
+   await loc('dialog[open]').waitFor({state:'hidden'})
+  }
+  await bind(road.id,replacement)
+  const rebound=await save('rebound')
+  const repaired=structuredClone(before)
+  repaired.streets[0].spec.roadId=replacement
+  assert.deepEqual(content(rebound),content(repaired))
+  await history('rebind',before,rebound)
+  await bind(replacement,'')
+  const detached=await save('detached')
+  delete repaired.streets
+  assert.deepEqual(content(detached),content(repaired))
+  await history('detach',rebound,detached)
+  console.log('街道失联提示、改绑、解除、资产及锁定状态保留与两次撤销重做通过')
 
   await menu('new')
   await page.waitForFunction(()=>document.querySelector('#name')?.textContent==='未命名工程')

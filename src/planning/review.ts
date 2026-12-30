@@ -138,7 +138,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   omit.hidden=hidden
   omit.disabled=lastValid||locked||!controls.canAccept()
   omit.textContent=lot?.status==='excluded'?'恢复并重算':'排除并重算'
-  accept.disabled=!c?.ready||!controls.canAccept()
+  accept.disabled=!c?.ready||c.spec.fill?.mode==='replay'||!controls.canAccept()
   preview.disabled=!c?.items.length&&!c?.landscape?.removed.length&&(!c?.city||!c.ready)||!controls.canAccept()
  }
  function detail(){
@@ -159,11 +159,13 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
   if(c.spec.street||c.spec.landscape){
    buttons()
    const r=c.street??c.landscape,link=r?.record.links[i],o=link&&c.items.find(v=>v.id===link.id)
-   focus=o?center(bounds(o)):r?.width?.sides.find(side=>!side.passed)?.point
+   const audit=r?.width
+   focus=o?center(bounds(o)):audit?.sides.find(side=>side.minimum===audit.minimum&&side.point)?.point
    locate.hidden=!focus
    map.show(c,step,o?.id)
    text.textContent=o?o.name+(o.locked?' · 已锁定':'')+' · '+xyz(focus!):
-    !r?'请检查下方冲突提示':r.width?r.width.sides.map(a=>(a.side==='left'?'左':'右')+'侧净宽 '+a.minimum+' 格').join('　')+'　要求 '+r.width.required+' 格':
+    !r?'请检查下方冲突提示':audit?({road:'整条道路',frontage:'仅本街段',incomplete:'未完成'})[audit.extent]+' · '+
+    audit.sides.map(a=>(a.side==='left'?'左':'右')+'侧净宽 '+a.minimum+' 格').join('　')+'　要求 '+audit.required+' 格'+(focus?' · 窄点 '+xyz(focus):''):
     (c.spec.landscape?.kind==='median'?'中央绿带 · 路口退让 ':'沿岸绿化 · 岸线退让 ')+c.spec.landscape!.setback+' 格　跳过或降级 '+r.skippedCount+' 处'
    text.title=text.textContent
    return
@@ -266,7 +268,7 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
    target.innerHTML='<option>全区估算</option>'+parcels.map((p,i)=>'<option>'+lotLabel(i)+' · '+fillNames[p.kind]+'</option>').join('')
    status.textContent=!c.ready?'请先解决填充冲突':end?inspected(c):'地块分配'
    counts.textContent=m.buildings+' 栋 · '+m.shops+' 铺 · '+m.estates+' 院 · '+m.parks+' 园 · 留白 '+m.vacant+' 片'
-   accept.textContent='确认填充街区'
+   accept.textContent=c.spec.fill.mode==='replay'?'只读重放':c.spec.fill.mode==='vacant'?'确认增补空地':'确认填充街区'
    detail()
    return
   }
@@ -278,7 +280,8 @@ export function planningReview(map:ReturnType<typeof planningMap>,controls:Revie
    key.textContent='乔木 · 灌木 · 设施'
    target.hidden=false
    const names=new Map(c.items.map(o=>[o.id,o.name]))
-   target.innerHTML='<option>'+(land?'整个分区':'整条街道')+'</option>'+(r?.record.links.map(l=>'<option>'+esc(names.get(l.id)??l.key)+'</option>').join('')??'')
+   const summary=land?'整个分区':r?.width?.extent==='frontage'?'所在街段':r?.width?.extent==='incomplete'?'净宽未完成':'整条街道'
+   target.innerHTML='<option>'+summary+'</option>'+(r?.record.links.map(l=>'<option>'+esc(names.get(l.id)??l.key)+'</option>').join('')??'')
    if(c.spec.tree&&r){
     const id=c.spec.tree.id
     target.selectedIndex=r.record.links.findIndex(l=>l.id===id)+1

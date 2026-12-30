@@ -9,6 +9,7 @@ import {variation} from '../urban/lot-appearance'
 import {landscapeItem,slotKey} from './plant'
 import {canopyBudget} from './canopy'
 import {facing} from './slots'
+import {windowGap,windowRays} from './windows'
 import type {LandscapeSpec,PlantResult} from './types'
 
 const token=(s:LandscapeSpec)=>Math.floor(variation(1997,'park-1/'+s.key)*4294967296).toString(36)
@@ -59,7 +60,8 @@ function survey(p:Project,s:LandscapeSpec,a:Bounds,pathId?:string,signal?:AbortS
   if(o.id===pathId&&(o.kind!=='prefab'||o.hidden||b.minY!==y||b.maxY!==y||
    !hit(a,b.minX,b.minZ)||!hit(a,b.maxX,b.maxZ)))throw Error('保留园路已隐藏、移出范围或不再与地面同高')
   if(o.kind==='building'){
-   const gap=s.avoidWindows===undefined?1:s.avoidWindows?3:0
+   const gap=windowGap(s)
+   if(s.windowSight)windowRays(o,{...clip,minY:y},charge,(x,h,z)=>{occupied[index(x,z)]|=1<<(h-y)})
    for(const q of buildingRegions(o,true))exclude({...q,minX:q.minX-gap,maxX:q.maxX+gap,minZ:q.minZ-gap,maxZ:q.maxZ+gap})
    for(const entry of buildingEntries(o))for(const l of entry.lanes){
     exclude({...clip,minX:l.x+Math.min(l.dx*12,0)-1,maxX:l.x+Math.max(l.dx*12,0)+1,

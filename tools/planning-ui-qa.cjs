@@ -89,10 +89,23 @@ async function run(app,dir,output,project,verify){
   assert.equal(await loc('dialog[open]').count(),0,'试算通过后仍无法写入工程')
  }
  try{
-  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,920))
+  await app.evaluate(({BrowserWindow,app})=>{
+   const win=BrowserWindow.getAllWindows()[0]
+   if(app.commandLine.hasSwitch('headless')){
+    if(win.isVisible())throw Error('无头验收不应显示主窗口')
+    win.webContents.setBackgroundThrottling(false)
+   }
+   win.setContentSize(1440,920)
+  })
   await page.waitForFunction(name=>document.querySelector('#name')?.textContent===name,project.name)
   await settle()
-  await verify({page,loc,control,action,click,menu,fill,settle,shot,save,open,calculate,publish,content,importCatalog})
+  const choosePack=async manifest=>{
+   const folder=await fs.mkdtemp(path.join(dir,'update-'))
+   const file=path.join(folder,'pack.json')
+   await fs.writeFile(file,JSON.stringify(manifest))
+   await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]})},file)
+  }
+  await verify({page,loc,control,action,click,menu,fill,settle,shot,save,open,calculate,publish,content,importCatalog,choosePack})
   assert.deepEqual(errors,[])
   assert.equal(await app.evaluate(()=>global.remoteRequests),0,'不应触发网络请求')
  }catch(e){
@@ -117,8 +130,9 @@ async function runQA(suite,fixtures,verify,pack){
    await fs.writeFile(path.join(dir,name+'.mcs'),gzipSync(serialize(project,{...initialView(),...view})))
   app=await _electron.launch({
    executablePath:require('../desktop/node_modules/electron'),
-   args:[desktop,start,'--user-data-dir='+profile,'--no-first-run','--disable-background-networking','--disable-background-timer-throttling'],
-   env:{...process.env,TMP:dir,TEMP:dir,STUDIO_TEST_HOME:profile,STUDIO_EXAMPLES:dir,
+   args:[desktop,start,'--user-data-dir='+profile,'--no-first-run','--disable-background-networking','--disable-background-timer-throttling',
+    ...(process.argv.includes('--headless')?['--headless','--disable-gpu','--disable-renderer-backgrounding']:[])],
+   env:{...process.env,TMP:dir,TEMP:dir,NODE_DISABLE_COMPILE_CACHE:'1',STUDIO_TEST_HOME:profile,STUDIO_EXAMPLES:dir,
     MCARCHER_PACK_HOME:profile,MCARCHER_PACK_DIR:'',MCARCHER_ADAPTER_DIR:''},
    timeout:30000
   })

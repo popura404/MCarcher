@@ -1,6 +1,6 @@
 import type {Building} from '../../engine/model.ts'
 import {variation} from '../urban/lot-appearance'
-import type {EstateEra,EstateSpec} from './types'
+import type {EraMode,EstateEra,EstateSpec} from './types'
 
 export const eraNames:Record<EstateEra,string>={
  factory:'老厂区家属院',nineties:'1990 年代商住街',garden:'普通商品房',tower:'新区高层社区',renewal:'旧城更新'
@@ -32,6 +32,28 @@ export const eraDefaults:Record<EstateEra,Defaults>={
   building:{width:15,depth:13,floors:4,plinthHeight:1},
   wall:{style:'hedge',height:2,thickness:1,postEvery:7},walk:{mainWidth:3,branchWidth:2,surface:'stone'}
  }
+}
+
+// A repeated label carries no instruction to reload presets. Fully resolved
+// fields outrank the pack on replay, while its version pin remains intact.
+export function changeEra(base:EstateSpec,era:EstateEra,mode?:EraMode):EstateSpec{
+ if(mode!==undefined&&mode!=='reset'&&mode!=='keep'&&mode!=='keepWall')throw Error('请选择保留当前参数、保留围墙或恢复年代默认值')
+ if(mode==='keep'||(base.era===era&&mode!=='reset'))return {...base,era}
+ const d=eraDefaults[era]
+ return {...base,...d,era,wall:mode==='keepWall'?base.wall:{...d.wall,...(base.wall.plaques?{plaques:true}:{})}}
+}
+
+export function eraDifference(a:EstateSpec,b:EstateSpec){
+ const fields=[
+  ['排列',a.layout,b.layout],['拥挤度',a.crowding,b.crowding],['绿地预留',a.greenReservePercent,b.greenReservePercent],
+  ['面宽',a.building.width,b.building.width],['进深',a.building.depth,b.building.depth],
+  ['层数',a.building.floors,b.building.floors],['台基',a.building.plinthHeight,b.building.plinthHeight],
+  ['围墙',a.wall.style??'brick',b.wall.style??'brick'],['墙高',a.wall.height,b.wall.height],
+  ['墙厚',a.wall.thickness,b.wall.thickness],['柱距',a.wall.postEvery,b.wall.postEvery],
+  ['铺装',a.walk?.surface??'plain',b.walk?.surface??'plain'],
+  ['主路宽',a.walk?.mainWidth??3,b.walk?.mainWidth??3],['支路宽',a.walk?.branchWidth??3,b.walk?.branchWidth??3]
+ ]
+ return fields.filter(([,x,y])=>x!==y).map(([name,x,y])=>name+' '+x+' → '+y).join('、')||'保留原有尺度、围墙和铺装'
 }
 
 // Keep the public-facing ground floors in the last row. All sites still

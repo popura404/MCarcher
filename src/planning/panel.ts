@@ -36,6 +36,12 @@ function shell(area:Bounds,choices:ReturnType<typeof planChoices>){
     <select id="savedPlanArea" aria-label="已确认街区"></select>
     <p>读取当前工程和底图，复核后可局部调整。</p>
    </section>
+   <section class="planGroup" id="savedFill" hidden>
+    <b>已确认的自动填充</b><select id="fillHistory" aria-label="已确认的自动填充"></select>
+    <div class="planRow"><button type="button" id="replayFill">只读重放</button><button type="button" id="extendFill">只补空地</button></div>
+    <small>重放按保存参数重新试算。补空地保留现有物件，确认后新增一批。</small>
+    <button type="button" id="newFill" hidden>沿用参数新建填充</button>
+   </section>
    ${assistantFields()}
    ${cityFields()}
    <div id="planFull">${planFields(area,choices.fields)}</div>
@@ -91,6 +97,23 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
    return {spec:r.spec,id:estateId(r),label,match}
   })??[]]
  const resume=$<HTMLButtonElement>('revisitPlan'),savedArea=$<HTMLSelectElement>('savedPlanArea')
+ const history=$<HTMLSelectElement>('fillHistory')
+ for(const r of project.fills??[]){
+  history.add(new Option(r.fill.roadId+' · '+r.ids.length+' 项 · X '+r.area.minX+'　Z '+r.area.minZ))
+ }
+ history.selectedIndex=(project.fills?.length??0)-1
+ for(const [id,mode] of [['replayFill','replay'],['extendFill','vacant']] as const){
+  $(id).onclick=()=>{
+   const r=project.fills?.[history.selectedIndex]
+   if(!r||job||local||waiting||initial)return
+   try{
+    check()
+    const spec=districtSpec(project,{area:r.area,fill:{from:r.ids[0],mode}})
+    invalidate();write(spec)
+    void calculate('site','',spec)
+   }catch(e){fail(e)}
+  }
+ }
  for(const {spec,label} of saved){
   const a=spec.area
   savedArea.add(new Option(label+' · '+(a.maxX-a.minX+1)+' × '+(a.maxZ-a.minZ+1)+' 格 · X '+a.minX+'　Z '+a.minZ))
@@ -129,6 +152,13 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  network.hidden=!!initial
  const city=cityForm(project,area,map,()=>local?edited():invalidate())
  const form=planningForm(vp,area,map,invalidate,choices,!!selection||!!provided,city)
+ const newFill=$<HTMLButtonElement>('newFill')
+ history.onchange=newFill.onclick=()=>{
+  if(!form.fillMode||job||waiting||initial)return
+  form.leaveFillHistory()
+  invalidate()
+  status.textContent='已退出历史方案，可修改参数后新建填充'
+ }
  const revision=planningRevision(map,choices,edited)
  const report=planningReport(map,project.objects)
  const canAccept=()=>!job&&!dirty&&!waiting
@@ -184,7 +214,9 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
   single.disabled=!!job||waiting||!!selected?.locked
   if(planting)single.textContent='单棵换种 · '+selected!.name+(selected!.locked?'（已锁定）':'')
   $('savedPlan').hidden=local||!!initial||!saved.length
-  $('planFull').inert=$('cityControls').inert=$('planAssistant').inert=!!external&&!local
+  $('savedFill').hidden=local||!!initial||!project.fills?.length
+  newFill.hidden=!form.fillMode
+  $('planFull').inert=$('cityControls').inert=$('planAssistant').inert=!!form.fillMode||!!external&&!local
   run.innerHTML=local?icon('RefreshCw')+'局部试算':external?icon('RefreshCw')+'重新勘测':candidate?icon('RefreshCw')+'重新规划':icon('Route')+'试算街区'
   run.title=waiting?'先核对理解结果，或收起后继续手动规划':local?'只重算调整的范围和用途':'按当前参数重新规划整片街区'
   review.buttons()
@@ -343,14 +375,14 @@ export function showPlanning(vp:Viewport,selection:Bounds|undefined,center:Point
  // the boundary while a revision, a model request or the world check runs.
  accept.onclick=async()=>{
   const c=candidate
-  if(!c?.ready||review.step!==lastStage(c)||!canAccept())return
+  if(!c?.ready||c.spec.fill?.mode==='replay'||review.step!==lastStage(c)||!canAccept())return
   const task=start('verifying')
   try{
    check()
    await verifyInWorker(vp,c,task)
    if(!task.active()||c!==candidate||review.step!==lastStage(c))return
    check()
-   const pin=c.spec.estate?.generator
+   const pin=c.spec.estate?.generator??c.spec.parameterPack
    if(pin){
     if(await invoke('verifyGenerator',pin)!==true)throw Error('小区生成器未通过复核，请重新试算')
     if(!task.active()||c!==candidate||review.step!==lastStage(c))return

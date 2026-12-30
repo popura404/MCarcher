@@ -8,7 +8,8 @@ import {bounds,touches,type Item,type Point,type Project,type Road} from '../mod
 import {stageBatches} from '../urban/stage'
 import type {DistrictCandidate,PlanOptions} from '../urban/types'
 import {plantStreet,slotKey} from './plant'
-import {plantDigest,protectedPlant,visibleTree} from './plan'
+import {plantDigest,protectedPlant} from './plan'
+import {auditTrees,treeReviewError} from './tree-review'
 import type {StreetRecord} from './types'
 import {auditWalkWidth} from './width'
 import {profileClear} from './spec'
@@ -74,16 +75,15 @@ export async function clearGate(source:SamplingContext,project:Project,old:Estat
   const o=next.get(l.id)
   return o?[{id:l.id,key:raw.find(a=>reuse[a.id]===l.id)!.id,digest:plantDigest(o)}]:[]
  })
- const trees=links.filter(l=>{
-  const o=next.get(l.id)??byId.get(l.id)
-  return l.key.startsWith('tree-')&&visibleTree(o,street.area)
- })
- if(trees.length<street.spec.minimumTrees)
-  throw Error('移门后无法满足绿化最低树数，请调整门位')
  // Preserve layer order and recheck the entire street, even for an empty planting strip.
  const removed=[...relink].filter(id=>!next.has(id))
+ const final={...scene,objects:proposedStreet(project,batch.items,removed)}
+ const trees=auditTrees(final,{...street,links},options.signal)
+ c.issues.push(...trees.issues)
+ const problem=treeReviewError(trees)
+ if(problem)throw Error('移门后绿化复核未通过，'+problem)
  const yardOnly=street.links.length>0&&street.links.every(l=>l.key.includes('-yard-'))
- const width=auditWalkWidth({...scene,objects:proposedStreet(project,batch.items,removed)},road,
+ const width=auditWalkWidth(final,road,
   Math.max(profileClear(road),street.spec.clearWidth),options.signal,yardOnly?area:undefined)
  if(width.frontage)c.issues.push({code:'GATE_FRONTAGE',level:'warning',message:'院内绿化仅复核所接街段净宽，未穿越交叉道路'})
  if(!width.complete||!width.passed)throw Error('移门后人行道连续净宽未通过复核')

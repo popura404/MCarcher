@@ -1,5 +1,6 @@
 export * from './model.ts'
 export {sidewalkProfiles,validateSidewalk,withSidewalkProfile,type SidewalkProfile} from './sidewalk.ts'
+export {sidewalkDetails,validateSidewalkDetail,withSidewalkDetail,type SidewalkDetail} from './sidewalk.ts'
 export * from './road-types.ts'
 export * from './graded.ts'
 export { buildingPlan, buildingEntrances, buildingEntries, type BuildingPlan, type BuildingEntrance } from './buildings.ts'

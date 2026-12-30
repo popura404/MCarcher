@@ -4,7 +4,9 @@ import {preservedExit} from '../estate/perimeter'
 import {chooseGates} from '../estate/auto-gates'
 import {anchorEstate} from '../estate/anchor'
 import {applyGenerator} from '../estate/generators'
+import {resolveGenerator} from '../../world/packs.cjs'
 import {fillSpec} from '../infill/spec'
+import {findFill} from '../infill/record'
 import {landscapeSpec,landscapeEdits,streetSpec,streetKeys} from '../streets/spec'
 import {revisitSpec} from '../city/revisit'
 import {citySpec,cityEdit} from '../city/spec'
@@ -84,10 +86,43 @@ function styles(project:Project,raw:unknown):DistrictStyles{
 
 /** One wire format for the form, worker and MCP. Return a detached copy. */
 export function districtSpec(project:Project,raw:unknown):DistrictSpec{
- let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate','street','landscape','fill','tree',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ let a=fields(raw,['area','revisit','connections','counts','noBuild','keepIds','excludedLotIds','styles','zoning','city','shaded','appearance','entranceDesign','estate','street','landscape','fill','tree','parameterPack',...Object.keys(DISTRICT_DEFAULTS)],'街区规划参数')
+ if(a.parameterPack!==undefined){
+  const {parameterPack,...request}=a
+  const pin=fields(parameterPack,['ref','version','digest'],'参数包')
+  if(typeof pin.ref!=='string')throw Error('请指定生成器编号')
+  const {type,ref,packVersion:version,digest,defaults}=resolveGenerator(pin.ref)
+  if(('version' in pin||'digest' in pin)&&(version!==pin.version||digest!==pin.digest))
+   throw Error('参数包版本或内容已变化，请重新试算')
+  const key=type==='districtStyle'?'fill':a.street!==undefined?'street':'landscape'
+  const preset=type==='districtStyle'?defaults.fill:type==='planting'?defaults.planting:
+   type==='streetFurniture'&&key==='street'?defaults.streetFurniture:undefined
+  const input=request[key]
+  if(!preset||!input||typeof input!=='object'||Array.isArray(input)||request.tree!==undefined||
+    'from' in input||'mode' in input||'pavingOnly' in input&&input.pavingOnly)
+   throw Error('请将生成器用于对应的整片绿化、街具或新建填充')
+  // Only merge the generator's closed set of fields. Reuse all site checks
+  // and keep the pin outside the expanded editing parameters.
+  const expanded=districtSpec(project,{...request,[key]:{...preset,...input}})
+  // An explicit opt-out must survive the next merge with this package.
+  if(defaults.fill?.planting&&expanded.fill&&!expanded.fill.planting)expanded.fill.planting=false
+  return {...expanded,parameterPack:{ref,version,digest}}
+ }
  if(a.tree!==undefined&&a.street===undefined&&a.landscape===undefined)throw Error('单棵换种需要原街道或公共绿化方案')
  if(a.fill!==undefined){
   const {fill,area,seed,noBuild,keepIds,...other}=a
+  const {from,mode,...settings}=fields(fill,['from','mode','roadId','additionalRoadIds','era','maxEstates','homesPerEstate',
+   'maxFrontages','planting','maxParks','maxParking','maxActivity'],'自动填充参数')
+  if(from!==undefined||mode!==undefined){
+   if(typeof from!=='string'||mode!=='replay'&&mode!=='vacant')throw Error('请指定原填充记录和重放或只补空地模式')
+   const record=findFill(project,from)
+   const source=districtSpec(project,{area:record.area,seed:record.seed,noBuild:record.noBuild,keepIds:record.keepIds,fill:record.fill})
+   const restored=districtSpec(project,{...other,area,seed:seed===undefined?record.seed:seed,
+    noBuild:noBuild===undefined?record.noBuild:noBuild,keepIds:keepIds===undefined?record.keepIds:keepIds,
+    fill:Object.keys(settings).length?settings:record.fill})
+   if(JSON.stringify(restored)!==JSON.stringify(source))throw Error('重放或补空地必须使用已确认填充的原范围与参数')
+   return {...source,fill:{...source.fill!,from,mode}}
+  }
   const base=districtSpec(project,{area,seed,noBuild,keepIds,counts:{}})
   for(const [k,v] of Object.entries(other)){
    if(!Object.hasOwn(base,k)||JSON.stringify(v)!==JSON.stringify(Reflect.get(base,k)))
@@ -150,6 +185,8 @@ export function districtSpec(project:Project,raw:unknown):DistrictSpec{
  }
  const entrance=a.entranceDesign===undefined?undefined:entranceDesign(a.entranceDesign)
  if(entrance){
+  if(entrance.base.kind!=='solid'||entrance.porch.approach||entrance.porch.canopy||entrance.porch.rails)
+   throw Error('特殊台基、雨棚、栏杆、折返梯和坡道请在独立住宅的台基与入口设置')
   if(a.shaded)throw Error('林荫商住街的固定门面不支持独立台基参数')
   const min=entrance.porch.depth+entrance.base.plinthHeight+1
   if(a.setback===undefined)a={...a,setback:min}
@@ -242,7 +279,7 @@ export function districtRevision(project:Project,previous:DistrictCandidate,raw:
   const area=input.area===undefined?base.area:box(input.area,'重种范围')
   for(const k of ['X','Y','Z'] as const)if(area[`min${k}`]<base.area[`min${k}`]||area[`max${k}`]>base.area[`max${k}`])
    throw Error('重种范围超出原选区')
-  const spec=districtSpec(project,{area,[mode]:{...base[mode],...patch}})
+  const spec=districtSpec(project,{area,...(base.parameterPack?{parameterPack:base.parameterPack}:{}),[mode]:{...base[mode],...patch}})
   return {edit:{area,[mode]:patch} as DistrictRevision,spec}
  }
  if(base.estate){

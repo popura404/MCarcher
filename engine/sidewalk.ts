@@ -20,6 +20,40 @@ export const sidewalkProfiles=Object.freeze({
  plaza:paving('plaza','广场',8,24,4,12,'polished_diorite','polished_blackstone','polished_granite')
 })
 export type SidewalkProfile=keyof typeof sidewalkProfiles
+export const sidewalkDetails=Object.freeze({corners:'弯道补面',guide:'连续导向带',drain:'带盖边沟',full:'弯道补面、导向带与边沟'})
+export type SidewalkDetail=keyof typeof sidewalkDetails
+export const drains=(detail?:SidewalkDetail)=>detail==='drain'||detail==='full'
+
+export function validateSidewalkDetail(road:Pick<Road,'sidewalkDetail'|'sidewalk'|'network'|'foundation'|'points'>){
+ const d=road.sidewalkDetail
+ if(d===undefined)return
+ if(road.network)throw Error('分级道路请用横断面设置人行道')
+ if(typeof d!=='string'||!Object.hasOwn(sidewalkDetails,d))throw Error('人行道构造无效')
+ const min=d==='corners'?1:d==='full'?4:3
+ if(road.sidewalk<min)throw Error(sidewalkDetails[d]+'需要单侧至少 '+min+' 格人行道')
+ if(drains(d)){
+  // Never deepen the user's foundation automatically to fit a channel.
+  const depth=road.foundation
+  if(depth===undefined||!Number.isInteger(depth)||depth<2||depth>64)
+   throw Error('带盖边沟需要预留 2–64 格路基，请先核对地下空间')
+  if(road.points.some(p=>p.y!==road.points[0].y))throw Error('带盖边沟仅支持同高路段')
+ }
+}
+export function withSidewalkDetail<T extends Road>(road:T,id:unknown):T{
+ const next={...road}
+ if(id===null)delete next.sidewalkDetail
+ else{
+  if(typeof id!=='string'||!Object.hasOwn(sidewalkDetails,id))throw Error('人行道构造无效')
+  next.sidewalkDetail=id as SidewalkDetail
+  validateSidewalkDetail(next)
+ }
+ return next
+}
+// The diagonal of a k-cell square sweeps a strip sqrt(2) times as wide.
+// This is the outer envelope used by clipping, previews and write budgets.
+export function sidewalkAllowance(detail:SidewalkDetail|undefined,width:number){
+ return detail==='corners'||detail==='full'?Math.ceil((Math.SQRT2-1)*width):0
+}
 type Profile=(typeof sidewalkProfiles)[SidewalkProfile]
 
 export function readSidewalkProfile(id:unknown){

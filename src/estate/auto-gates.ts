@@ -10,6 +10,10 @@ const sides=['south','east','west','north'] as const
 type Side=EstateGate['side']
 type Position={side:Side,offset:number,distance:number,offCentre:number}
 
+/** Local geometric failure. Invalid requests and exhausted budgets must
+ * still abort the whole search, including a multi-parcel fill. */
+export class GateUnavailable extends Error {}
+
 // Resolve only the omitted offsets and explicitly automatic sides of a
 // new plan. The layout and final block audit still approve every route.
 export function chooseGates(project:Project,area:Bounds,noBuild:Bounds[],e:EstateSpec,indices:number[],autoSides:number[]=[]){
@@ -117,6 +121,6 @@ export function chooseGates(project:Project,area:Bounds,noBuild:Bounds[],e:Estat
  }
  if(!assign(0)){
   if(tries>65536)throw Error('自动院门组合超过搜索预算，请指定部分门向或位置')
-  throw Error('自动院门 '+choices[0].gate.key+' 本次未找到可连接指定人行道的门位，请检查道路、禁建区和门距或指定位置')
+  throw new GateUnavailable('自动院门 '+choices[0].gate.key+' 本次未找到可连接指定人行道的门位，请检查道路、禁建区和门距或指定位置')
  }
 }

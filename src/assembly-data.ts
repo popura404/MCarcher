@@ -130,15 +130,19 @@ export function projectFormat(objects:Item[],patches:Project['patches']=[]):Proj
 // Compare against the actual file, even if the draft has been undone or redone.
 export function fileFeatures(p?:Project){
  return {
-  advancedGreen:!![...p?.streets??[],...p?.landscapes??[]].some(({spec})=>
-   ['crownRadius','heightRange','avoidWindows','allowCanopyOverWalk','coveragePercent','streetscape','railing'].some(k=>Object.hasOwn(spec,k))),
+  advancedGreen:!![...p?.streets??[],...p?.landscapes??[]].some(({spec,parameterPack})=>!!parameterPack||
+   ['crownRadius','heightRange','avoidWindows','allowCanopyOverWalk','coveragePercent','streetscape','railing','windowSight','promenade'].some(k=>Object.hasOwn(spec,k))),
   pendingClosure:!!p?.estates?.some(r=>r.pendingClosure),
+  infill:!!p?.fills?.length,
+  specialEntrance:!!p?.objects.some(o=>o.kind==='building'&&o.entranceDesign&&
+   (o.entranceDesign.base.kind!=='solid'||o.entranceDesign.porch.approach||o.entranceDesign.porch.rails||o.entranceDesign.porch.canopy)),
   gateUse:!!p?.estates?.some(r=>r.spec.estate.gates.some(g=>g.use)),
   gatePlaques:!!p?.estates?.some(r=>r.spec.estate.wall.plaques),
   advancedEstate:!!p?.estates?.some(({gateBindings,spec:{estate:e}})=>gateBindings||e.plinths||e.wall.style==='openHedge'||
    e.gates.some(g=>g.side!==e.gates[0].side||g.targetRoadIds[0]!==e.gates[0].targetRoadIds[0])),
   customDoors:!!p?.objects.some(o=>o.kind==='building'&&o.entranceDesign?.entries?.some(e=>Object.hasOwn(e,'porch')||Object.hasOwn(e,'required'))),
   sidewalkProfile:!!p?.objects.some(o=>o.kind==='road'&&o.sidewalkProfile),
+  sidewalkDetail:!!p?.objects.some(o=>o.kind==='road'&&o.sidewalkDetail),
   street:!!p?.streets?.length,
   landscape:!!p?.landscapes?.length,
   entrance:!!p?.objects.some(o=>o.kind==='building'&&o.entranceDesign)||!!p?.cityPlans?.some(r=>r.spec.entranceDesign),
@@ -150,9 +154,9 @@ export function fileFeatures(p?:Project){
 }
 export function requiresNewFile(before:Project['format']|undefined,after:Project['format'],prior=fileFeatures(),next=fileFeatures()){
  return !!before&&(after>before&&after>='mc-map-studio-3'||!prior.shop&&next.shop||!prior.frontage&&next.frontage||
-  !prior.entrance&&next.entrance||!prior.estate&&next.estate||!prior.sidewalkProfile&&next.sidewalkProfile||
-  !prior.street&&next.street||!prior.landscape&&next.landscape||!prior.estateStyle&&next.estateStyle||
-  !prior.pendingClosure&&next.pendingClosure||!prior.gateUse&&next.gateUse||
+  !prior.entrance&&next.entrance||!prior.estate&&next.estate||!prior.sidewalkProfile&&next.sidewalkProfile||!prior.sidewalkDetail&&next.sidewalkDetail||
+  !prior.infill&&next.infill||!prior.street&&next.street||!prior.landscape&&next.landscape||!prior.estateStyle&&next.estateStyle||
+  !prior.specialEntrance&&next.specialEntrance||!prior.pendingClosure&&next.pendingClosure||!prior.gateUse&&next.gateUse||
   !prior.gatePlaques&&next.gatePlaques||!prior.advancedGreen&&next.advancedGreen||!prior.advancedEstate&&next.advancedEstate||!prior.customDoors&&next.customDoors)
 }
 // Check both directions *after* unpacking and validating the assets. Never

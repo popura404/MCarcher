@@ -1,7 +1,8 @@
 import type {Bounds,Project} from '../model'
 import {FACADES,type Facade} from '../../engine/model.ts'
 import {generatorRefPattern,packVersionPattern,packDigestPattern} from '../../world/packs.cjs'
-import {eraNames,eraDefaults} from './eras'
+import {eraNames,eraDefaults,changeEra} from './eras'
+import type {EraMode} from './types'
 import type {EstateSpec,EstateRecord,RectXZ,EstateGate,EstateEra} from './types'
 export {eraNames,eraDefaults}
 export type {EstateEra,EstateEdit,WallStyle,WalkSurface} from './types'
@@ -33,7 +34,7 @@ function facadeKey(value:unknown):Facade{
  return value as Facade
 }
 // Loading an expanded record must not depend on an installed pack.
-function provenance(raw:unknown){
+export function provenance(raw:unknown){
  const {ref,version,digest}=fields(raw,'ref version digest')
  if(typeof ref!=='string'||!generatorRefPattern.test(ref)||typeof version!=='string'||!packVersionPattern.test(version)||
   typeof digest!=='string'||!packDigestPattern.test(digest))
@@ -156,7 +157,8 @@ export function moveGate(spec:EstateSpec,raw:unknown){
 }
 
 export function estateRevision(spec:EstateSpec,raw:unknown,area:Bounds,homes=32):EstateSpec{
- const edit=fields(raw,'gateOffset gateKey era home facade walk wall count crowding plinthHeight')
+ const edit=fields(raw,'gateOffset gateKey era eraMode home facade walk wall count crowding plinthHeight')
+ if(edit.eraMode!==undefined&&edit.era===undefined)throw Error('切换方式须同时指定年代')
  if(edit.count!==undefined||edit.crowding!==undefined){
   fields(raw,'count crowding')
   if(edit.count===33)throw Error('每院最多 32 栋，33 栋可拆成 17 + 16 栋')
@@ -175,10 +177,9 @@ export function estateRevision(spec:EstateSpec,raw:unknown,area:Bounds,homes=32)
  }
  if(edit.gateOffset!==undefined||edit.gateKey!==undefined)return estateSpec(moveGate(spec,raw),area,homes)
  if(edit.era!==undefined){
-  fields(raw,'era')
+  fields(raw,'era eraMode')
   const era=eraKey(edit.era)
-  const wall={...eraDefaults[era].wall,plaques:spec.wall.plaques}
-  return estateSpec({...spec,...eraDefaults[era],wall,era},area,homes)
+  return estateSpec(changeEra(spec,era,edit.eraMode as EraMode|undefined),area,homes)
  }
  if(edit.home!==undefined||edit.facade!==undefined){
   fields(raw,'home facade')

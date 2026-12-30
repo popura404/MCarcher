@@ -4,6 +4,7 @@ export interface PlantOptions {
  crownRadius?:number
  heightRange?:[number,number]
  avoidWindows?:boolean
+ windowSight?:boolean
  allowCanopyOverWalk?:boolean
  coveragePercent?:number
 }
@@ -36,11 +37,13 @@ export interface StreetInput extends StreetSpec {
 }
 export interface LandscapeSpec extends Omit<StreetSpec,'roadId'|'yard'|'streetscape'> {
  railing?:boolean
+ promenade?:boolean
  kind:'median'|'park'|'waterfront'
  targetId:string
  key:string
 }
 export interface LandscapeRecord {
+ parameterPack?:import('../urban/types').DistrictSpec['parameterPack']
  version:1
  spec:LandscapeSpec
  area:Bounds
@@ -53,12 +56,15 @@ export interface LandscapeReview extends Omit<StreetReview,'record'|'width'> {
 }
 export type StreetLink={key:string,id:string,digest:string}
 export interface StreetRecord {
+ parameterPack?:import('../urban/types').DistrictSpec['parameterPack']
  version:1
  spec:StreetSpec
  area:Bounds
  links:StreetLink[]
 }
 export interface StreetReview extends Omit<PlantResult,'items'> {
+ registeredTrees:number
+ treesComplete:boolean
  record:StreetRecord
  width:ReturnType<typeof import('./width').auditWalkWidth>
  retained:string[]

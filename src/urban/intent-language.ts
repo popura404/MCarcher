@@ -125,6 +125,9 @@ function fillIntent({spec:base,project,prompt,objects,previous}:Site){
  const spec=districtSpec(project,{area:base.area,keepIds:base.keepIds,noBuild:base.noBuild,seed:base.seed,
   fill:{roadId,additionalRoadIds,era,planting:off?false:green||base.fill?.planting,maxEstates:count(/(\d+)个?小区/g,base.fill?.maxEstates),
    homesPerEstate:count(/每(?:院|个?小区)(\d+)栋/g,base.fill?.homesPerEstate),
+   maxParks:count(/(\d+)(?:个|座)?(?:口袋)?公园/g,base.fill?.maxParks),
+   maxParking:count(/(\d+)(?:个|座)?停车场/g,base.fill?.maxParking),
+   maxActivity:count(/(\d+)(?:个|座)?活动场/g,base.fill?.maxActivity),
    maxFrontages:count(/沿街(?:楼|商住楼)?(?:最多)?(\d+)栋/g,base.fill?.maxFrontages)}})
  const f=spec.fill!
  return {spec,summary:eraNames[era]+' · 最多 '+f.maxEstates+' 个小区、'+f.maxFrontages+' 栋沿街楼，保留已有对象'}

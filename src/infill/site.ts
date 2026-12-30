@@ -114,15 +114,32 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,selected:Road[],sig
  }
  const occupied:Bounds[]=[],load=new Map<string,number>(),byRoad=new Map<string,number>()
  const edge=(q:{road:Road,front:Face})=>q.road.id+'/'+q.front
- function choose(width:number,depth:number,commercial=false,sidewalk=1){
-  let best:Plot|undefined,score=Infinity
+ // Keep a short list per road so a very long, poorly connected frontage
+ // cannot consume every alternative. Break ties in raster order.
+ function options(width:number,depth:number,commercial=false,sidewalk=1,walkWidth?:number,onBlocked?:(q:Plot)=>void){
+  type Choice={cost:number,plot:Plot}
+  const groups=new Map<string,Choice[]>(),rejected=new Set<string>()
   for(const r of runs){
-   if(r.road.sidewalk<sidewalk)continue
+   if(r.road.sidewalk<sidewalk||r.end-r.start+1<width)continue
    signal?.throwIfAborted()
+   const open=(u:number)=>{
+    const half=(walkWidth??3)>>1
+    for(let k=u-half;k<=u+half;k++)if(k<r.start||k>r.end||!r.open(k))return false
+    return true
+   }
+   // A seven-block gate needs five columns to each corner. Count all
+   // legal centres in this window, not just the nominal middle.
+   const usable=walkWidth?new Uint16Array(r.end-r.start+2):undefined
+   if(usable){
+    charge(usable.length*walkWidth!)
+    for(let i=1;i<usable.length;i++)usable[i]=usable[i-1]+Number(open(r.start+i-1))
+   }
+   const choices=groups.get(r.road.id)??[]
+   groups.set(r.road.id,choices)
    for(let u=r.start;u+width<=r.end+1;u++){
     charge(1)
     const mid=u+Math.floor(width/2)
-    if(!r.open(mid)||!r.open(mid-1)||!r.open(mid+1))continue
+    if(!usable&&!open(mid))continue
     const A=r.at(u,1),B=r.at(u+width-1,depth)
     if(!hit(a,A.x,A.z)||!hit(a,B.x,B.z))continue
     const b={...a,minX:Math.min(A.x,B.x),maxX:Math.max(A.x,B.x),minZ:Math.min(A.z,B.z),maxZ:Math.max(A.z,B.z)}
@@ -132,13 +149,26 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,selected:Road[],sig
     const target=(r.start+r.end)/2-(load.has(edge(r))?0:width/2+1)
     const fit=commercial&&r.end-r.start>=150?Math.abs(mid-target):Math.min(u-r.start,r.end-u-width+1)
     const cost=(byRoad.get(r.road.id)??0)*4194304+(load.get(edge(r))??0)*2048+fit
-    if(cost>=score)continue
-    score=cost
-    best={road:r.road,bounds:b,front:r.front,width,depth,at:(i,j)=>r.at(u+i,j),
-     open:k=>r.open(u+k-1)&&r.open(u+k)&&r.open(u+k+1)}
+    const plot:Plot={road:r.road,bounds:b,front:r.front,width,depth,at:(i,j)=>r.at(u+i,j),open:k=>open(u+k)}
+    if(usable&&usable[u-r.start+width-5]===usable[u-r.start+5]){
+     if(!rejected.has(r.road.id))onBlocked?.(plot)
+     rejected.add(r.road.id)
+     continue
+    }
+    const limit=walkWidth||sidewalk>1?4:1
+    if(choices.length===limit&&cost>=choices[limit-1].cost)continue
+    choices.push({cost,plot})
+    choices.sort((a,b)=>a.cost-b.cost)
+    if(choices.length>limit)choices.pop()
    }
   }
-  return best
+  const rows=[...groups.values()].filter(g=>g.length).sort((a,b)=>a[0].cost-b[0].cost)
+  const ranked:Plot[]=[]
+  for(let i=0;i<4;i++)for(const row of rows)if(row[i])ranked.push(row[i].plot)
+  return ranked
+ }
+ function choose(width:number,depth:number,commercial=false){
+  return options(width,depth,commercial)[0]
  }
  function claim(q:Plot){
   const b=q.bounds
@@ -185,5 +215,5 @@ export function plots(p:Project,s:DistrictSpec,survey:Survey,selected:Road[],sig
   }
   return {total,list}
  }
- return {choose,claim,remnants}
+ return {choose,options,claim,remnants}
 }

@@ -1,4 +1,4 @@
-import {objectBounds,generate,canonicalState,validateSidewalk,AIR} from '../engine/index.ts'
+import {objectBounds,generate,canonicalState,validateSidewalk,validateSidewalkDetail,AIR} from '../engine/index.ts'
 import {validateNetworkRoad} from '../engine/graded.ts'
 import {validateHeightfield,sampleHeight,type Heightfield} from './heightfield'
 import {validateArchitecture,validatePlans,validateFitout} from './architecture'
@@ -10,6 +10,7 @@ import type {NatureLayer} from './terrain/types'
 import {validateCityPlans} from './city/records'
 import {validateEstates} from './estate/records'
 import {validateStreets} from './streets/spec'
+import {validateFills} from './infill/record'
 import {box as streetBounds} from './urban/spec'
 import {readStylePresets} from './styles/data'
 import type {StylePreset} from './styles/types'
@@ -29,6 +30,7 @@ export type HistoryPatch=ChangeSet&{ids:string[],status:'pending'|'applied',biom
 export type CatalogData={blocks:import('./registry').BlockInfo[],biomes?:string[],names:Record<string,string>,sources?:string[],hints?:Record<string,string>,aliases?:string[],terms?:Record<string,string[]>}
 export interface Project{
  landscapes?:import('./streets/types').LandscapeRecord[]
+ fills?:import('./infill/types').FillRecord[]
  streets?:import('./streets/types').StreetRecord[]
  estates?:import('./estate/types').EstateRecord[]
  cityPlans?:import('./city/types').CityRecord[]
@@ -75,6 +77,7 @@ export function valid(o:Item):Item{
   if(o.points.some((p,i)=>i&&p.x===o.points[i-1].x&&p.z===o.points[i-1].z))throw Error('相邻路点重合')
   if(!Number.isInteger(o.width)||o.width<1||o.width>255)throw Error('道路宽度无效')
   validateSidewalk(o.sidewalkProfile,o.sidewalk,o.network)
+  validateSidewalkDetail(o)
   ;[o.material,o.markingMaterial,o.sidewalkMaterial].forEach(canonicalState)
   for(const material of [o.lampMaterial,o.poleMaterial,o.plinthMaterial])if(material!==undefined)canonicalState(material)
  }else{
@@ -149,8 +152,9 @@ export function serialize(p:Project,view:View){
  if(p.estates!==undefined)validateEstates(p.estates)
  if(p.cityPlans!==undefined)validateCityPlans(p.cityPlans)
  if(p.streets!==undefined||p.landscapes!==undefined)validateStreets(p,streetBounds)
+ if(p.fills!==undefined)validateFills(p,streetBounds)
  const format=projectFormat(p.objects,p.patches)
- for(const o of p.objects)if(o.kind==='road'&&(o.network||o.sidewalkProfile!==undefined))valid(o)
+ for(const o of p.objects)if(o.kind==='road'&&(o.network||o.sidewalkProfile!==undefined||o.sidewalkDetail!==undefined))valid(o)
  if(format!=='mc-map-studio-1')validateAssemblies(p.objects,format)
  const styles=p.stylePresets===undefined?{}:{stylePresets:readStylePresets(p.stylePresets)}
  const assets=new Map<Template,number>(),heights=new Map<Uint16Array,number>()
@@ -222,6 +226,7 @@ export function parseProject(text:string):Project&{view:View}{
  delete p.assets;delete p.heightmaps
  if(p.estates!==undefined)validateEstates(p.estates)
  if(p.streets!==undefined||p.landscapes!==undefined)validateStreets(p,streetBounds)
+ if(p.fills!==undefined)validateFills(p,streetBounds)
  validateAssemblies(p.objects,p.format)
  for(const z of p.zones){
   if(typeof z.name!=='string'||![z.minX,z.minY,z.minZ,z.maxX,z.maxY,z.maxZ].every(Number.isSafeInteger)||dims(z).some(x=>x<1))throw Error('保护区范围有误')

@@ -143,7 +143,7 @@ function endpoints(id:string,n:RoadNetwork,points:Point[]){
  }
 }
 function validate(n:RoadNetwork,r:Road,verify:boolean){
- if(r.sidewalkProfile!==undefined)throw Error('分级道路请用横断面设置人行道')
+ if(r.sidewalkProfile!==undefined||r.sidewalkDetail!==undefined)throw Error('分级道路请用横断面设置人行道')
  record(n,['version','grade','shape','controls','radius','layer','direction','ports','crossings','turns','section','spans',
   'minRadius','maxSlope','vehicles','pedestrians','freight','connector','style','works'],'道路网络')
  if(n.version!==1||!GRADES.includes(n.grade))throw Error('不支持的道路网络版本或等级')
@@ -262,7 +262,7 @@ function fitted(road:Road,n:RoadNetwork,points:Point[]){
 /** Create an independent editable network, including stable port identities.
  * Defaults are deliberately kept separate from project-specific palettes. */
 export function gradedRoad(id:string,controls:readonly Point[],grade:RoadGrade,options:RoadOptions={}):Road{
- if(Object.hasOwn(options,'sidewalkProfile'))throw Error('分级道路请用横断面设置人行道')
+ if(Object.hasOwn(options,'sidewalkProfile')||Object.hasOwn(options,'sidewalkDetail'))throw Error('分级道路请用横断面设置人行道')
  text(id,'道路编号')
  const d=preset(grade),o=structuredClone(options)
  const shape=o.shape??'line'
@@ -344,6 +344,6 @@ export function regrade(road:Road,grade:RoadGrade,reset=false):Road{
  })
  // Preserve project flags (locks, visibility, hand edits), but never
  // reintroduce a removed optional palette entry via the original object.
- const {lampMaterial,poleMaterial,plinthMaterial,sidewalkProfile,...item}=road
+ const {lampMaterial,poleMaterial,plinthMaterial,sidewalkProfile,sidewalkDetail,...item}=road
  return {...item,...next}
 }

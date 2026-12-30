@@ -90,6 +90,12 @@ export function withdrawnHomes(p:Project,s:DistrictSpec){
  return s.estate&&s.revisit?findEstate(p,s.revisit).groups.flat().slice(s.counts.residential):[]
 }
 export function proposedItems(p:Project,c:DistrictCandidate,items=c.items){
+ if(c.spec.fill?.mode==='replay'){
+  const record=p.fills?.find(r=>r.ids[0]===c.spec.fill!.from)
+  if(!record)throw Error('找不到已确认的自动填充记录')
+  const ids=new Set(record.ids)
+  return [...p.objects.filter(o=>!ids.has(o.id)),...items]
+ }
  if(c.landscape)return proposedStreet(p,items,c.landscape.removed)
  if(c.street)return proposedStreet(p,items,c.street.removed)
  if(!c.spec.revisit)return [...p.objects,...items]

@@ -13,7 +13,10 @@ import {estateId,findEstate} from '../estate/spec'
 import {validateEstates} from '../estate/records'
 import {validateStreets} from '../streets/spec'
 import {changeTree} from '../streets/tree'
+import {reviewTreeChanges,treeReviewError} from '../streets/tree-review'
+import {reviewStreets,streetReviewError} from '../streets/dependencies'
 import {fillStreets} from '../infill/types'
+import {saveFill,validateFills} from '../infill/record'
 import {sourceStamp} from './snapshot'
 import type {DistrictCandidate,DistrictSpec,PlanBatch,PlanIssue,PlanOptions} from './types'
 
@@ -144,6 +147,14 @@ export function reviewKey(project:Project,c:DistrictCandidate,stamp=sourceStamp(
 // Callers bind candidates to an editor session/revision and verify the linked
 // world immediately before this synchronous all-or-nothing publication.
 export function districtProject(project:Project,candidate:DistrictCandidate):Project{
+ const next=assembleDistrict(project,candidate)
+ const blocked=treeReviewError(reviewTreeChanges(project,next))??streetReviewError(reviewStreets(project,next))
+ if(blocked)throw Error(blocked)
+ return next
+}
+
+function assembleDistrict(project:Project,candidate:DistrictCandidate):Project{
+ if(candidate.spec.fill?.mode==='replay')throw Error('整批重放仅供预览，不能覆盖原件。请使用「只补空地」另行确认新增内容')
  if(!candidate.ready||!candidate.items.length&&!candidate.landscape?.removed.length||candidate.issues.some(i=>i.level==='error'))throw Error('街区方案未通过复核，请修正问题后重试')
  const original=baseItems(project,candidate.spec)
  const ids=new Set(original.map(o=>o.id))
@@ -170,6 +181,8 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
   if(landscapes.length)next.landscapes=[...project.landscapes??[],...landscapes]
   if(street)next.streets=[...project.streets??[],...fillStreets(candidate.fill)]
   if(next.landscapes||next.streets)validateStreets(next,box)
+  next.fills=[...project.fills??[],saveFill(next,candidate)]
+  validateFills(next,box)
   return next
  }
  if(candidate.street||candidate.landscape){
@@ -192,14 +205,20 @@ export function districtProject(project:Project,candidate:DistrictCandidate):Pro
     throw Error('单棵换种必须只修改所选乔木，请重新试算')
    return {...project,objects:project.objects.map(o=>o===old?next:o)}
   }
+  const pin=candidate.spec.parameterPack
   if(candidate.landscape){
-   const {record}=candidate.landscape
+   const record=pin?{...candidate.landscape.record,parameterPack:pin}:candidate.landscape.record
    const landscapes=[...project.landscapes?.filter(r=>r.spec.key!==record.spec.key)??[],record]
    return {...project,landscapes,objects:proposedItems(project,candidate,items)}
   }
-  const {record}=candidate.street!,id=record.spec.roadId
+  const id=candidate.street!.record.spec.roadId
+  const source=pin??(street?.pavingOnly?project.streets?.find(r=>r.spec.roadId===id)?.parameterPack:undefined)
+  const record=source?{...candidate.street!.record,parameterPack:source}:candidate.street!.record
+  const objects=proposedItems(project,candidate,items)
+  if(street?.pavingOnly&&!project.streets?.some(r=>r.spec.roadId===id)&&!record.links.length)
+   return {...project,objects}
   const streets=[...project.streets?.filter(r=>r.spec.roadId!==id)??[],record]
-  return {...project,streets,objects:proposedItems(project,candidate,items)}
+  return {...project,streets,objects}
  }
  if(candidate.estate){
   const {record}=candidate.estate

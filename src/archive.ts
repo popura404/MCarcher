@@ -6,7 +6,7 @@ import {sceneDelta,applyDelta} from './spatial'
  * Resolve these links by index before serializing the worker snapshot. */
 export function archiveDelta(last:Project|undefined,p:Project){
  const changes:Partial<Project>={catalog:p.catalog,world:p.world}
- for(const k of ['format','name','ground','marks','library','patches','zones','stylePresets','cityPlans','estates','streets','landscapes'] as const){
+ for(const k of ['format','name','ground','marks','library','patches','zones','stylePresets','cityPlans','estates','streets','landscapes','fills'] as const){
   if(p[k]!==last?.[k])Object.assign(changes,{[k]:p[k]})
  }
  if(p.catalog&&p.catalog===last?.catalog)delete changes.catalog
@@ -42,5 +42,6 @@ export function archiveSnapshot(last:Project|undefined,{changes,patch,links}:Ret
  if(project.estates===undefined)delete project.estates
  if(project.streets===undefined)delete project.streets
  if(project.landscapes===undefined)delete project.landscapes
+ if(project.fills===undefined)delete project.fills
  return project
 }

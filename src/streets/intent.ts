@@ -6,7 +6,7 @@ import {isWaterfront} from './waterfront'
 import type {LandscapeSpec,PlantOptions,Streetscape} from './types'
 
 function details(text:string,kind?:LandscapeSpec['kind']){
- const options:PlantOptions&{streetscape?:Streetscape,railing?:boolean}={}
+ const options:PlantOptions&{streetscape?:Streetscape,railing?:boolean,promenade?:boolean}={}
  const radius=text.match(/(?:树冠|冠幅)半径(?:为|上限)?(\d+)格/)
  const h=/树高(?:为)?(\d+)(?:格?[～~至到-](\d+))?格/
  const height=text.match(h),cap=text.match(/(?:树冠|绿地)覆盖率?(?:为|上限|不超过)?(\d+)%/)
@@ -14,6 +14,11 @@ function details(text:string,kind?:LandscapeSpec['kind']){
  if(height)options.heightRange=[Number(height[1]),Number(height[2]??height[1])]
  if(cap)options.coveragePercent=Number(cap[1])
  if(/避窗|避开窗/.test(text))options.avoidWindows=!/不避窗|取消避窗/.test(text)
+ if(/逐窗(?:避让|退让)|按实际窗位(?:避让|退让)/.test(text))options.windowSight=options.avoidWindows=true
+ if(kind==='waterfront'&&/(?:新建|铺设)(?:连续)?(?:滨水|沿岸|滨河)?(?:连续)?步道/.test(text)){
+  if(/不|取消|禁止/.test(text.replace(/不超过|不跨/g,'')))throw Error('请在表单中确认是否新建滨水步道')
+  options.promenade=true
+ }
  if(/树冠(?:允许|可以|不)?跨(?:过)?(?:步道|人行道)/.test(text))
   options.allowCanopyOverWalk=!text.includes('树冠不跨')
  const street=([['arcade',/柱廊|骑楼/],['shelter',/候车棚/],['railing',/栏杆|护栏/]] as const)
@@ -27,14 +32,15 @@ function details(text:string,kind?:LandscapeSpec['kind']){
  if(/树高|树冠半径|覆盖率/.test(text.replace(h,'').replace(radius?.[0]??'','').replace(cap?.[0]??'','')))
   throw Error('请指定树高与半径的整数格数、树冠覆盖率的百分数')
  const labels=[radius?.[0],height?.[0],cap?.[0],options.streetscape&&streetscapes[options.streetscape],
-  options.railing&&'岸外栏杆',options.avoidWindows===undefined?'':options.avoidWindows?'避窗':'仅避建筑',
+  options.railing&&'岸外栏杆',options.promenade&&'新建一段连续等高步道',
+  options.windowSight?'逐窗退让':options.avoidWindows===undefined?'':options.avoidWindows?'避窗':'仅避建筑',
   options.allowCanopyOverWalk===undefined?'':options.allowCanopyOverWalk?'树冠允许跨步道':'树冠不跨步道']
  return {options,summary:labels.filter(Boolean).map(v=>' · '+v).join(''),other:text.replace(h,'')}
 }
 
 function zone(text:string){
  const matches=(['median','park','waterfront'] as const).filter(k=>({
-  median:/中央(?:隔离带|绿带|分隔带)/,park:/(?:独立|口袋|街角|城市)公园/,waterfront:/(?:滨水|沿岸|滨河)(?:绿化|栏杆|护栏)/
+  median:/中央(?:隔离带|绿带|分隔带)/,park:/(?:独立|口袋|街角|城市)公园/,waterfront:/(?:滨水|沿岸|滨河)(?:绿化|栏杆|护栏|(?:连续)?步道)/
  })[k].test(text))
  if(matches.length>1)throw Error('一次只试算一个绿化分区')
  return matches[0]

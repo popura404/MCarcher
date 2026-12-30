@@ -1,12 +1,13 @@
 import {version as appVersion} from '../package.json'
 import {buildingEntries,buildingGroundY,entranceDesign,entranceReach,porchParts} from '../engine/index.ts'
-import {sidewalkProfiles,withSidewalkProfile} from '../engine/index.ts'
+import {sidewalkDetails,withSidewalkDetail,sidewalkProfiles,withSidewalkProfile} from '../engine/index.ts'
 import {makeBuilding,makePrefab,makeRoad,buildingPlan,buildingGeometry,normalizeBuildingRotation,AIR} from '../engine/index.ts'
 import {buildingOutline,attachmentColumns,drawAttachment} from './building-outline'
 import {readBlock,valid,uid,key,fresh,pt,shift,span,center,dims,limit,lengthOf,bounds,hit,initialView,type View,type World,type Project,type Item,type Template,type Road,type Building,type Bounds,type Point,type Zone} from './model'
 import {sample} from './sample'
 import {mapAgent} from './agent'
 import {roadReviewError} from './estate/road-review'
+import {streetBindings} from './planning/binding-ui'
 import {historyWarning,needsDraftReview,reviewDraft,reviewedDraft} from './estate/draft'
 import {districtCandidate} from './district-candidate'
 import {visibleRuns} from './path-overlay'
@@ -55,6 +56,7 @@ import {manageChunks} from './chunk-ui'
 import {selectionActions,selectionDialog,selectionPanel,type SelectionClipboard} from './selection-ui'
 import {floorPanel,adjustFloor} from './floor-ui'
 import {designBuilding} from './architecture-ui'
+import {floorAtLanding} from './entrance-site'
 import {recipes,applyRecipe,newBuildingDefaults,type Recipe,defaultTrim,adjustEntrance} from './architecture'
 import {sampleBlock,groundBlock} from './eyedropper'
 import {BrushStroke} from './brush'
@@ -172,7 +174,7 @@ async function step(back:boolean){
  if(!s)return
  const revision=version
  let warning:string|undefined
- if(s.p.estates?.length){
+ if(s.p.estates?.length||s.p.streets?.length||s.p.landscapes?.length){
   busy=true
   try{warning=await historyWarning(p,s.p)}finally{busy=false}
   if(revision!==version||a.at(-1)!==s)throw Error('工程已变化，请重新选择历史记录')
@@ -376,6 +378,8 @@ function inspector(){
   const profile=o.sidewalkProfile&&sidewalkProfiles[o.sidewalkProfile]
   const choices=Object.fromEntries(Object.values(sidewalkProfiles).map(p=>[p.id,p.name+' · 建议 '+p.width+' 格']))
   s+=propertyGroup('横截面',field('人行道铺装',select('sidewalkProfile',o.sidewalkProfile??'',{'':'自定义单色',...choices}))+
+   field('人行道构造',select('sidewalkDetail',o.sidewalkDetail??'',{'':'沿用原断面',...sidewalkDetails}))+
+   '<p>导向带或边沟单侧至少 3 格，组合需 4 格。边沟需同高和至少 2 格路基。</p>'+
    pair(fx('width','路宽',o.width,1,255),fx('sidewalk','单侧宽',o.sidewalk,profile?.min??0,profile?.max??64))+
    (profile?'<p>单侧 '+profile.min+'–'+profile.max+' 格 · 建议净走宽至少 '+profile.clear+' 格</p>':'')+
    field('中心标线',check('markings',o.markings))+field('沿路布灯',check('lamps',o.lamps))+(o.lamps?fx('lampSpacing','间距',o.lampSpacing??12,4,1024):'')+pair(fx('clearance','净空',o.clearance??0,0,64),fx('foundation','路基',o.foundation??0,0,64))+b('grade','Mountain','纵断面与坡度')+b('detour','Route','路段绕行')+b('frontage','Building2','沿街排布建筑'))
@@ -400,9 +404,18 @@ function inspector(){
    const entry=o.entranceDesign,door=shop&&entryChoice.id===o.id?entryChoice.key:''
    const override=entry?.entries?.find(e=>e.key===door),porch=override?.porch??entry?.porch
    const width=entry&&!shop?buildingEntries(o)[0].lanes.length:1
-   s+=propertyGroup('台基与入口',field('实心台基与门廊',check('entry.enabled',!!entry))+
+   const independent=!o.assembly&&o.style==='residential'&&!p.estates?.some(r=>r.groups.some(group=>group.includes(o.id)))
+   const bases={piers:'架空柱',stepped:'台阶式基座',retaining:'挡土墙',basement:'半地下室'}
+   s+=propertyGroup('台基与入口',field('台基与门廊',check('entry.enabled',!!entry))+
+    (!entry&&independent&&!p.world?field('坡地基座',select('entry.kind','',{'':'直接启用',...bases}))+
+     '<small>选基座可直接勘测坡地，首层默认高于入口落脚处 3 格。</small>':'')+
     (porch&&entry?'<p>地面 Y '+buildingGroundY(o)+' · 门槛 Y '+o.y+' · 门前需留 '+entranceReach(o)+' 格</p>'+
      fx('entry.height','整楼台基高',entry.base.plinthHeight,0,4)+
+     (independent?field('基座形式',select('entry.kind',entry.base.kind,{solid:'实心平地',...bases}))+
+      (entry.base.kind==='solid'?'':pair(fx('entry.maxCut','最大切方',entry.base.maxCut??4096,0,4096),fx('entry.maxFill','最大填方',entry.base.maxFill??16384,0,16384)))+
+      field('入口通路',select('entry.approach',porch.approach??'straight',{straight:'直梯',switchback:'折返梯',ramp:'半砖坡道'}))+
+      pair(field('平台栏杆',check('entry.rails',!!porch.rails)),field('入口雨棚',check('entry.canopy',!!porch.canopy)))+
+      '<small>特殊基座与坡道至少抬高 1 格，折返梯至少 2 格。栏杆与雨棚需在通路两侧各留 1 格。</small>':'')+
      (shop?field('编辑入口',select('entry.door',door,{'':'共用门廊',main:'住宅主门','shop-1':'商铺 1','shop-2':'商铺 2','shop-3':'商铺 3','shop-4':'商铺 4'})):'')+
      (door?(door==='main'?'<p>住宅主门必须通行。</p>':field('必达门',check('entry.required',override?.required!==false)))+
       field('独立门廊',check('entry.independent',!!override?.porch)):'')+
@@ -410,7 +423,7 @@ function inspector(){
      (door&&!override?.porch?'<p>沿用共用门廊。启用独立门廊可单独调整尺寸和材料。</p>':
      fx('entry.depth','平台深',porch.depth,1,4)+
      pair(field('平台宽',select('entry.width',porch.width,{3:'3',5:'5',7:'7',9:'9'})),
-      field('直梯宽',select('entry.stairWidth',porch.stairWidth,{1:'1',3:'3',5:'5',7:'7'})))+
+      field('梯道宽',select('entry.stairWidth',porch.stairWidth,{1:'1',3:'3',5:'5',7:'7'})))+
      field('门槛材料',input('entry.thresholdMaterial',porch.thresholdMaterial))+
      field('台阶材料',input('entry.stairMaterial',porch.stairMaterial))):'<p>适用于平地和四向建筑。启用时保留地面标高。</p>'))
    s+=propertyGroup('建筑材质',mat('wall','外墙',o.wall)+mat('roof','屋面',o.roof)+mat('floor','地板',o.floor)+mat('glass','窗户',o.glass)+(o.facade&&o.facade!=='classic'?mat('trim','收边',o.trim||defaultTrim):''))
@@ -437,22 +450,28 @@ $('inspector').addEventListener('change',e=>{
   if(tool==='brush'&&k==='brushY'){brushY=Number(data);return}
   if(area&&tool==='area'){const next={...area,[k]:data};if(dims(next).some(n=>n<1))throw Error('最小值不能超过最大值');area=next;vp.invalidate(false,false);render();return}
   const o=current();if(!o)return
+  if(o.kind==='road'&&k==='sidewalkDetail'){
+   update(withSidewalkDetail(o,data===''?null:data),'更换人行道构造')
+   return
+  }
   if(o.kind==='road'&&k==='sidewalkProfile'){
    update(withSidewalkProfile(o,data===''?null:data),'更换人行道铺装')
    return
   }
   if(o.kind==='building'&&k.startsWith('entry.')){
    if(k==='entry.door'){entryChoice={id:o.id,key:String(data)};inspector();return}
-   const ground=buildingGroundY(o),d=o.entranceDesign??entranceDesign({plinthHeight:0})
+   const survey=k==='entry.kind'&&!o.entranceDesign
+   const ground=buildingGroundY(o),d=o.entranceDesign??entranceDesign({plinthHeight:survey?3:0})
    const next={...o,y:ground}
    if(k==='entry.enabled'&&!data)delete next.entranceDesign
    else{
     const key=k.slice(6)
     const door=key==='minWidth'?'main':o.assembly?.recipe==='shop-house'&&entryChoice.id===o.id?entryChoice.key:''
     next.entranceDesign=adjustEntrance(d,door,key,data)
-    next.y=ground+(next.entranceDesign?.base.plinthHeight??0)
+    next.y=survey?floorAtLanding(p,next):ground+(next.entranceDesign?.base.plinthHeight??0)
    }
    update(next,'调整台基与入口')
+   if(survey)toast('入口地面 Y '+buildingGroundY(next)+'，台基默认高 3 格，可调整整楼台基高')
    return
   }
   if(o.kind==='building'&&o.id===levelId){
@@ -879,7 +898,8 @@ async function save(as=false){
  const preserveOriginal=requiresNewFile(originalFormat,format,savedFeatures,features)
  if(preserveOriginal){
   as=true
-  const reason=features.pendingClosure&&!savedFeatures.pendingClosure?'首次保存待修复的封门小区':
+  const reason=features.infill&&!savedFeatures.infill&&!features.estate&&!features.landscape?'首次保存街区填充记录':
+   features.pendingClosure&&!savedFeatures.pendingClosure?'首次保存待修复的封门小区':
    features.estate&&!savedFeatures.estate?'首次保存住宅小区':
    features.estateStyle&&!savedFeatures.estateStyle?'首次保存小区年代或建筑包':
    features.advancedEstate&&!savedFeatures.advancedEstate?'首次保存多侧门、开放院界或单楼台基':
@@ -887,8 +907,11 @@ async function save(as=false){
    features.advancedGreen&&!savedFeatures.advancedGreen?'首次保存高级绿化或街景':
    features.street&&!savedFeatures.street?'首次保存街道绿化':
    features.landscape&&!savedFeatures.landscape?'首次保存公共绿化':
+   features.sidewalkDetail&&!savedFeatures.sidewalkDetail?'首次保存人行道构造':
    features.sidewalkProfile&&!savedFeatures.sidewalkProfile?'首次保存人行道铺装预设':
    features.entrance&&!savedFeatures.entrance?'首次保存台基与入口':
+   features.specialEntrance&&!savedFeatures.specialEntrance?'首次保存特殊基座或扩展门廊':
+   features.infill&&!savedFeatures.infill?'首次保存街区填充记录':
    features.shop&&!savedFeatures.shop?'首次保存联动商住楼':
    features.frontage&&!savedFeatures.frontage?'首次保存临街立面变化参数':'工程将升级到 v'+format.at(-1)
   toast(reason+'，请另存新文件以保留原工程')
@@ -1261,6 +1284,7 @@ function fileMenu(){
   ['new','FilePlus2','新建平地工程','Ctrl+N'],['openWorld','FolderOpen','打开 MC 存档','Ctrl+O'],['project','FolderInput','打开工程','Ctrl+Shift+O'],['recover','History','恢复自动草稿',''],['example','Map','打开示例工程',''],[],
   ['save','Save','保存工程','Ctrl+S'],['saveAs','SaveAll','工程另存为','Ctrl+Shift+S'],['refresh','RefreshCw','刷新关联存档',''],...(p.world?[['relink','FolderOpen','重新关联存档',''],['verify','ShieldCheck','核对上次施工','']]:[]),
   ...(vp.world?[['manageChunks','Grid2X2','区块管理','']]:[]),[],
+  ...(p.streets?.length?[['streetBindings','Route','街道绿化关联','']]:[]),
   ['height','Mountain','导入灰度图',''],['import','Boxes','导入建筑投影',''],['catalog','Library','导入 Forge 方块目录',''],['mods','PackagePlus','扫描模组目录',''],['ai','Sparkles','AI 设计助手',''],[],
   ...(!p.world?[['newWorld','Boxes','生成独立 MC 存档','']]:[]),['export','PackageOpen','导出施工包',''],['help','CircleHelp','使用帮助','F1']]
  const m=$('menu'),pos=document.querySelector('[data-do=file]')!.getBoundingClientRect()
@@ -1390,6 +1414,13 @@ async function act(command:string){
   case 'styleManager':{
    if(drag||draft.length)throw Error('请先完成当前绘制，再管理工程风格')
    return showStyles(vp,()=>({project:p,selection:area,id:selected,version}),commit)
+  }
+  case 'streetBindings':{
+   const original=p,revision=version
+   return streetBindings(original,selected,(next,label)=>{
+    if(original!==p||revision!==version)throw Error('工程已变化，请重新核对绿化关联')
+    editProject(next,label)
+   })
   }
   case 'aiDistrict':case 'planDistrict':{
    if(drag||draft.length)throw Error('请先完成当前绘制，再规划街区')

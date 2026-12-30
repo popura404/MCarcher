@@ -1,5 +1,6 @@
 import type { Bounds,Building,Emit,DetailBox } from './model.ts'
 import { AIR, limitInt, makeBuilding, point, quarter, FLOOR_HEIGHT } from './model.ts'
+import {baseBlock,footing,validateFoundation} from './foundation.ts'
 import { interiorPalette, makeInterior } from './interiors.ts'
 import { makeFacade } from './facades.ts'
 import { inverseXZ, transformState, transformXZ } from './states.ts'
@@ -245,6 +246,7 @@ function detailAnchors(b:Building,g:BuildingGeometry,access:ReturnType<typeof ac
 
 export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
   const b=makeBuilding(input.id,input.x,input.y,input.z,input)
+  validateFoundation(b)
   if(b.entranceDesign)generatePorch(b,emit,bounds)
   const origin=point(b),turns=quarter(b.rotation)
   const g=b.rotation%90?buildingGeometry(b):undefined
@@ -471,11 +473,16 @@ export function generateBuilding(input:Building,emit:Emit,bounds:Bounds):void {
     const wx=origin.x+xx,wz=origin.z+zz
     const key=g?zz*g.width+xx:0,step=access?.flights.get(key)
     const edge=x===0||z===0||x===w-1||z===d-1
-    for(let y=yMin;y<=yMax;y++){
+    const low=yMin<0?Math.max(yMin,(footing(b,x,z)??b.y)-b.y):yMin
+    const basement=b.entranceDesign?.base.kind==='basement'&&x===1
+    for(let y=low;y<=yMax;y++){
       const f=Math.floor(y/FLOOR_HEIGHT),sy=y%FLOOR_HEIGHT
       const slot=access&&sy>0&&sy<=2?access.cells.get(f*access.stride+key):undefined
       let material:string
-      if(y<0)material=b.entranceDesign!.base.material
+      if(y<0)material=baseBlock(b,x,b.y+y,z)
+      else if(basement&&y===0&&z===d-3)
+        material=oriented('minecraft:oak_trapdoor[facing=east,half=top,open=false,powered=false,waterlogged=false]')
+      else if(basement&&y>0&&y<=2&&(z===d-3||z===d-2))material=AIR
       else if(y===0)material=z===d-1?
         thresholds?.find(e=>x>=e.x&&x<e.x+e.width)?.porch?.thresholdMaterial??flooring[0]:flooring[0]
       else if(y>=high)material=facade?.at(x,y,z)??rooftop(x,y,z)

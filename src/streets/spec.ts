@@ -1,17 +1,18 @@
 import {sidewalkProfiles} from '../../engine/index.ts'
+import {provenance} from '../estate/spec'
 import type {Bounds,Project,Road} from '../model'
 import type {LandscapeSpec,PlantOptions,StreetInput,StreetRecord,StreetSpec,Streetscape} from './types'
 
 export const pavingNames={smooth_stone:'平滑石',stone_bricks:'石砖',polished_andesite:'磨制安山岩',
  bricks:'红砖',sandstone:'砂岩',deepslate_tiles:'深板岩瓦'}
 export const palettes={mixed:'混合树种',camphor:'香樟',banyan:'榕树',flame:'凤凰木'}
-const treeKeys='crownRadius heightRange avoidWindows allowCanopyOverWalk coveragePercent'
+const treeKeys='crownRadius heightRange avoidWindows windowSight allowCanopyOverWalk coveragePercent'
 const baseStreet='roadId seed density spacing setback palette furniture yard minimumTrees clearWidth'
 const baseLandscape='kind targetId key seed density spacing setback palette furniture minimumTrees clearWidth'
 export const streetscapes:Record<Streetscape,string>={none:'不加建',auto:'按铺装选择',arcade:'有顶柱廊',shelter:'候车棚',railing:'沿路栏杆'}
 export const streetKeys=baseStreet+' '+treeKeys+' streetscape'
 export const landscapeNames={median:'中央隔离带',park:'独立公园',waterfront:'滨水绿化'}
-export const landscapeEdits='seed density spacing setback palette furniture minimumTrees clearWidth '+treeKeys+' railing'
+export const landscapeEdits='seed density spacing setback palette furniture minimumTrees clearWidth '+treeKeys+' railing promenade'
 const landscapeKeys='kind targetId key '+landscapeEdits
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[-.\w]{1,128}$/.test(v)
 function shape(v:unknown,keys:string,exact:boolean|string=false){
@@ -30,9 +31,13 @@ function advanced(o:Record<string,unknown>):PlantOptions{
  const out:PlantOptions={}
  if(o.crownRadius!==undefined)out.crownRadius=int(o.crownRadius,1,5,3,'树冠半径')
  if(o.coveragePercent!==undefined)out.coveragePercent=int(o.coveragePercent,0,100,100,'树冠覆盖率上限')
- for(const k of ['avoidWindows','allowCanopyOverWalk'] as const)if(o[k]!==undefined){
+ for(const k of ['avoidWindows','windowSight','allowCanopyOverWalk'] as const)if(o[k]!==undefined){
   if(typeof o[k]!=='boolean')throw Error('请明确避窗和步道上方树冠选项')
   out[k]=o[k]
+ }
+ if(out.windowSight){
+  if(out.avoidWindows===false)throw Error('逐窗退让与关闭避窗不能同时启用')
+  out.avoidWindows=true
  }
  const h=o.heightRange
  if(h!==undefined){
@@ -62,24 +67,43 @@ export function streetRoad(p:Project,roadId:unknown){
   throw Error('请指定有公共人行道的可见普通道路')
  return road
 }
-export const profileClear=(road:Road)=>road.sidewalkProfile?sidewalkProfiles[road.sidewalkProfile].clear:Math.min(2,road.sidewalk)
+export const profileClear=(road:Road)=>road.sidewalkProfile?sidewalkProfiles[road.sidewalkProfile].clear:
+ road.network?Math.max(1,Math.min(2,road.sidewalk||road.network.section.find(b=>b.kind==='path'||b.kind==='shared')?.width||1)):
+ Math.min(2,road.sidewalk)
+export function streetRepair(p:Project,s:StreetSpec){
+ const road=p.objects.find(o=>o.id===s.roadId)
+ if(!road||road.kind!=='road'||road.network||road.hidden||!road.sidewalk)
+  return '道路 '+s.roadId+' 缺失、隐藏或没有普通人行道。请恢复道路、改绑或解除绿化关联。'
+ if(road.points.some(v=>v.y!==p.ground))
+  return '道路 '+s.roadId+' 不再与地面同高。请恢复原高度、改绑或解除绿化关联。'
+ const min=profileClear(road)
+ if(s.clearWidth<min||s.clearWidth>road.sidewalk)
+  return '道路 '+s.roadId+' 已存净宽 '+s.clearWidth+' 格，当前单侧宽 '+road.sidewalk+' 格、预设下限 '+min+
+   ' 格。请调整道路或在完整重种中明确设置有效净宽。'
+}
 export function streetSpec(p:Project,raw:unknown):StreetInput{
  const o=shape(raw,streetKeys+' paving pavingOnly'),{roadId,paving,pavingOnly}=o
  const road=streetRoad(p,roadId),min=profileClear(road)
  const prior=p.streets?.find(r=>r.spec.roadId===roadId)?.spec
  const s=options(o,prior,min)
- if(s.clearWidth<min||s.clearWidth>road.sidewalk)
+ if(s.clearWidth<min||s.clearWidth>road.sidewalk){
+  const repair=prior&&streetRepair(p,prior)
+  if(repair)throw Error(repair)
   throw Error('本路段最小净宽应为 '+min+'–'+road.sidewalk+' 格，需满足所选铺装预设')
+ }
  if(paving!==undefined&&(typeof paving!=='string'||!Object.hasOwn(pavingNames,paving)))throw Error('不支持此人行道铺装')
  if(pavingOnly!==undefined&&typeof pavingOnly!=='boolean'||pavingOnly&&!paving)throw Error('只换铺装时请选择人行道材料')
  return {...s,...(paving===undefined?{}:{paving}),...(pavingOnly?{pavingOnly}:{})}
 }
 export function streetRecord(p:Project,id:string){return p.streets?.find(r=>r.spec.roadId===id)}
 export function savedStreets(p:Project){
- return p.streets?.slice(-16).map(({area,spec,links})=>({area,street:spec,objects:links.length}))
+ return p.streets?.slice(-16).map(({area,spec,links,parameterPack})=>{
+  const repair=streetRepair(p,spec)
+  return {area,street:spec,objects:links.length,...(parameterPack?{parameterPack}:{}),...(repair?{repair}:{})}
+ })
 }
 export function savedLandscapes(p:Project){
- return p.landscapes?.slice(-16).map(({area,spec,links})=>({area,landscape:spec,objects:links.length}))
+ return p.landscapes?.slice(-16).map(({area,spec,links,parameterPack})=>({area,landscape:spec,objects:links.length,...(parameterPack?{parameterPack}:{})}))
 }
 function landscapeOptions(o:Record<string,unknown>):LandscapeSpec{
  const {kind,targetId,key,palette='mixed',furniture=kind!=='median'}=o
@@ -89,12 +113,14 @@ function landscapeOptions(o:Record<string,unknown>):LandscapeSpec{
   throw Error('请检查树种与设施选项，中央隔离带不能放置座椅或路灯')
  if(o.railing!==undefined&&(typeof o.railing!=='boolean'||o.railing&&kind!=='waterfront'))
   throw Error('仅滨水绿化可以布置岸外栏杆')
+ if(o.promenade!==undefined&&(typeof o.promenade!=='boolean'||o.promenade&&kind!=='waterfront'))
+  throw Error('仅滨水绿化可以新建连续滨水步道')
  return {kind,targetId,key,seed:int(o.seed,0,2147483647,1997,'随机种子'),palette:palette as LandscapeSpec['palette'],
   density:int(o.density,0,100,65,'种植密度'),spacing:int(o.spacing,7,14,9,'株距'),
   setback:int(o.setback,kind==='median'?5:1,16,kind==='park'?3:5,'退让距离'),
   minimumTrees:int(o.minimumTrees,0,512,0,'最低树数'),
   clearWidth:int(o.clearWidth,2,kind==='median'?2:4,2,'步道净宽'),furniture,...advanced(o),
-  ...(o.railing===undefined?{}:{railing:o.railing})}
+  ...(o.railing===undefined?{}:{railing:o.railing}),...(o.promenade===undefined?{}:{promenade:o.promenade})}
 }
 export function landscapeSpec(p:Project,raw:unknown){
  const input=shape(raw,landscapeKeys),prior=p.landscapes?.find(r=>r.spec.key===input.key)
@@ -121,7 +147,8 @@ export function validateStreets(project:Project,box:(raw:unknown,label:string)=>
  const plans=new Set<string>()
  const shared=new Set(landscapes.map(r=>r?.spec?.targetId))
  for(const [group,records] of [streets,landscapes].entries())for(const r of records){
-  shape(r,'version spec area links',true)
+  shape(r,'version spec area links parameterPack','version spec area links')
+  if(r.parameterPack!==undefined)provenance(r.parameterPack)
   if(group){
    const {key}=landscapeOptions(shape(r.spec,landscapeKeys,baseLandscape))
    if(plans.has(key))throw Error('绿化规划编号重复')

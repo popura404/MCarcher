@@ -43,7 +43,7 @@ test('A01 · 关闭新入口保留旧方块，拒绝字段走样和不可走的�
  assert.deepEqual(blocks([home(0,0,{plinthHeight:0,porch:false})]),blocks([base]))
  for(const o of [
   {version:2},{plinthHeight:undefined},{plinthHeight:-1},{plinthHeight:2.5},{plinthHeight:5},{porch:false},
-  {porch:{depth:5}},{porch:{width:4}},{porch:{width:3,stairWidth:5}},{porch:{canopy:true}},
+  {porch:{depth:5}},{porch:{width:4}},{porch:{width:3,stairWidth:5}},{porch:{canopy:'yes'}},
   {porch:{stairMaterial:'bricks'}},{porch:{thresholdMaterial:'water'}},{porch:{unknown:0}},
   {entries:[{key:'shop-2'}]},{entries:[{key:'main',required:false}]},{entries:[{key:'main',minWidth:2}]}
  ])assert.throws(()=>home(2,0,{plinthHeight:2,...o}))

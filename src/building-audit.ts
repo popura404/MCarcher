@@ -18,7 +18,7 @@ export interface BuildingLevel {
   stairs:number
   reachableStairs:number
 }
-type IssueKind='entrance'|'door'|'stairs'|'windows'|'lights'|'space'
+type IssueKind='entrance'|'door'|'stairs'|'windows'|'lights'|'space'|'basement'
 export interface BuildingAudit {
   complete:boolean
   scope:string
@@ -242,5 +242,10 @@ export function auditBuilding(input:Building):BuildingAudit {
   check('door','室内门通行',doors?passedDoors+' / '+doors+' 扇内门两侧可达':'无内门')
   check('windows','立面窗材',windows+' 格，'+levels.filter(l=>l.windows).length+' / '+b.floors+' 层设窗')
   check('lights','室内照明',lights+' 格灯具，'+levels.filter(l=>l.lights).length+' / '+b.floors+' 层有灯')
+  if(b.entranceDesign?.base.kind==='basement'){
+    const hatch=index(1,0,b.depth-3)
+    if(!seen(hatch)||!seen(index(1,0,b.depth-2)))issue(0,'basement',hatch,'请清理首层活板门与梯口前的通道。')
+    check('basement','半地下室梯口','核验主入口至活板门及其前方的双格净空')
+  }
   return result
 }

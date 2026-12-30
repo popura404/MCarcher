@@ -33,6 +33,7 @@ export function revisionFields(choices:ReturnType<typeof planChoices>){
   <p>保留楼位与院内主路，复核每栋住宅到公共道路的通路。</p>
   </div><div id="editEstateEra" hidden>
   ${field('年代与风格',select('newEra','garden',eraNames))}
+  ${field('参数处理',select('newEraMode','',{'':'同年代沿用，换年代采用默认值',keep:'保留当前手填值',keepWall:'保留围墙，其余按年代',reset:'恢复该年代默认值'}))}
   <p>按年代重新布置楼栋和院路。试算后请核对变化清单与各楼出口。</p>
   </div><div id="editEstateFinish" hidden>
   ${field('围墙',select('newWall','',{'':'保留原围墙',...wallNames}))}
@@ -145,6 +146,7 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
    get('resizeCount').value=String((change&&'count' in change?change.count:undefined)??spec.counts.residential)
    get('resizeCrowding').value=String((change&&'crowding' in change?change.crowding:undefined)??spec.estate.crowding)
    get('newEra').value=change&&'era' in change?change.era:spec.estate.era??'garden'
+   get('newEraMode').value=change&&'era' in change?change.eraMode??'':''
    get('newWall').value=change&&'wall' in change?change.wall?.style??'':''
    const plaques=change&&'wall' in change?change.wall?.plaques:undefined
    get('newPlaques').value=plaques===undefined?'':plaques?'yes':'no'
@@ -249,7 +251,10 @@ export function planningRevision(map:ReturnType<typeof planningMap>,choices:Retu
   read(excludedLotIds:string[]):DistrictRevision{
    if(site?.spec.estate){
     const mode=get('estateChange').value
-    if(mode==='era')return {estate:{era:get('newEra').value as EstateEra}}
+    if(mode==='era'){
+     const eraMode=get('newEraMode').value as import('../estate/types').EraMode|''
+     return {estate:{era:get('newEra').value as EstateEra,...(eraMode?{eraMode}:{})}}
+    }
     if(mode==='resize')return {estate:{count:get('resizeCount').valueAsNumber,crowding:get('resizeCrowding').valueAsNumber}}
     if(mode==='plinth')return {estate:{home:get('plinthHome').valueAsNumber,plinthHeight:get('newPlinth').valueAsNumber}}
     if(mode==='facade')return {estate:{home:get('editHome').valueAsNumber,facade:get('newFacade').value as Facade}}

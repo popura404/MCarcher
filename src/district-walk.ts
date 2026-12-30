@@ -1,5 +1,6 @@
 import {inBounds,type Point} from '../engine/index.ts'
 import {isAir} from '../engine/states.ts'
+import {rampSlab} from '../engine/porch-run.ts'
 import {materialResolver,waterloggedProperty,type MaterialResolver} from './terrain/properties'
 import {SearchLimit,type DistrictCell,type DistrictGrid} from './district-sample'
 
@@ -42,9 +43,10 @@ export function walkers(g:DistrictGrid,probe?:(issue:Obstruction)=>void){
  }
  // A known obstruction takes precedence over an unrelated unknown sample.
  // The two door halves must describe the same door, including its hinge.
- function stand(at:Point,normal?:number,requireDoor=false):Standing|Obstruction{
+ function stand(at:Point,normal?:number,requireDoor=false,rampOwner?:string):Standing|Obstruction{
   const {x,y,z}=at,low=g.get(x,y,z),high=g.get(x,y+1,z),base=g.get(x,y-1,z)
-  const feet=classify(low),head=classify(high),floor=classify(base)
+  const feet=classify(low),head=classify(high)
+  const floor=rampOwner&&base.objectId===rampOwner&&base.state===rampSlab?'solid':classify(base)
   const above={x,y:y+1,z},below={x,y:y-1,z}
   const rule=g.restricted.get(g.index(x,y-1,z))
   if(rule?.code==='ACCESS_FORBIDDEN'&&rule.owner===base.objectId)return {code:'ENTRY_BLOCKED',at:below,roadId:rule.id}
@@ -136,7 +138,7 @@ export function walkers(g:DistrictGrid,probe?:(issue:Obstruction)=>void){
   lane:for(const run of runs){
    let parent:Node|undefined
    for(const [distance,at] of run.slice(0,-1).entries()){
-    const cell=stand(at)
+    const cell=stand(at,undefined,false,porchId)
     if('code' in cell){reject(cell);continue lane}
     parent={at,stand:cell,distance,parent}
    }

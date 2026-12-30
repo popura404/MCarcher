@@ -63,15 +63,21 @@ export function planningReport(map:ReturnType<typeof planningMap>,original:Item[
   const m=c.estate?.metrics
   const g=c.street??c.landscape
   const f=c.fill?.estimate,e=c.spec.estate
-  const source=e?.generator?' · '+esc(e.generator.ref)+' · '+esc(e.generator.version)+' · '+esc(e.generator.digest.slice(0,12))+'…':''
+  const pin=e?.generator??c.spec.parameterPack
+  const source=pin?' · '+esc(pin.ref)+' · '+esc(pin.version)+' · '+esc(pin.digest.slice(0,12))+'…':''
   const goals=f&&c.fill?f.buildings+' 栋 · 沿街 '+f.frontages+' 栋 · '+f.shops+' 间底商 · '+f.estates+' 院 · 覆盖 '+f.coverage.toFixed(2)+
    '% · 新增步道 '+num(f.walkColumns)+' 格 · 修改 '+num(f.changedColumns)+' 列 · '+f.parks+' 座公园 · '+f.parking+' 处停车 · '+f.activity+' 处活动场'+
-   (c.fill.street?' · 院内绿化和设施 '+fillStreets(c.fill).reduce((n,s)=>n+s.links.length,0)+' 件':'')+
+   source+(c.fill.street?' · 院内绿化和设施 '+fillStreets(c.fill).reduce((n,s)=>n+s.links.length,0)+' 件':'')+
    '</p><details><summary>用地安排与留白原因</summary>'+c.fill.parcels.map((p,i)=>'<p>'+lotLabel(i)+' · '+fillNames[p.kind]+(p.roadId?' · '+esc(p.roadId):'')+' · '+esc(p.reason)+
     '　X '+p.bounds.minX+'　Z '+p.bounds.minZ+'</p>').join('')+'</details><p>':
-   g?'乔木 '+g.trees+' / '+g.target+' 棵 · 灌木 '+g.shrubs+' 株 · 设施 '+g.furniture+' 处'+
+   g?'乔木 '+g.trees+' / '+g.target+' 棵 · 登记 '+(g.registeredTrees??g.trees)+' 棵'+(g.treesComplete===false?' · 核验未完成':'')+
+   ' · 灌木 '+g.shrubs+' 株 · 设施 '+g.furniture+' 处'+source+
    (g.coverage?' · 树冠投影 '+g.coverage.canopy+' / '+g.coverage.area+' 格，限 '+g.coverage.limit+' 格':'')+
-   (g.width?' · 人行道净宽 '+g.width.minimum+' 格':'')+(c.spec.landscape?.kind==='park'?' · 园路净宽下限 '+c.spec.landscape.clearWidth+' 格':'')+
+   (g.width?' · 人行道净宽 '+g.width.minimum+' 格，要求 '+g.width.required+' 格 · '+
+    (g.width.extent==='frontage'?'局部街段':g.width.extent==='road'?'整路':'未完成')+
+    (g.width.minimumSide?' · 最窄位置在'+({left:'左侧',right:'右侧',both:'两侧'})[g.width.minimumSide]:''):'')+
+   (c.spec.landscape?.kind==='park'?' · 园路净宽下限 '+c.spec.landscape.clearWidth+' 格':'')+
+   (c.spec.landscape?.promenade?' · 滨水步道净宽下限 '+c.spec.landscape.clearWidth+' 格':'')+
    (g.skippedCount?'</p><details><summary>跳过 '+g.skippedCount+' 处，显示前 '+g.skipped.length+' 处</summary>'+
     g.skipped.map(s=>'<p>X '+s.x+'　Z '+s.z+' · '+esc(s.reason)+'</p>').join('')+'</details><p>':''):
    m&&c.estate?(e?.era?eraNames[e.era]:'住宅小区')+source+' · 组团 '+c.estate.record.groups.map(g=>g.length).join(' + ')+' 栋 · 主体覆盖 '+m.coverage.toFixed(2)+

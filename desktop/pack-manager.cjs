@@ -1,7 +1,7 @@
 'use strict'
 const fs=require('node:fs/promises')
 const {randomUUID}=require('node:crypto')
-const {installPack,readPack,removePack,setPackEnabled,manifestZip}=require('../world/pack-files.cjs')
+const {installPack,readPack,removePack,setPackEnabled,manifestZip,replacePack,previousPack}=require('../world/pack-files.cjs')
 const {validateManifest,checkRiverEntries,resolveGenerator}=require('../world/packs.cjs')
 const {validateAdapter,refreshPacks}=require('../world/adapters.cjs')
 const {discover,legacyManifest,assertCurrentGenerator}=require('../world/pack-host.cjs')
@@ -42,10 +42,14 @@ function packManager(profile,changed){
    throw Error('小区生成器已变更、停用或无法核对，请重启编辑器后重新试算')
   }
  }
- async function available({manifest,files},confirm=false){
+ async function available({manifest,files},confirm=false,expected){
   const names=validate(manifest,files)
   const existing=new Set((await loadSkills(profile)).map(text=>parseSkill(text).name))
   for(const item of (confirm?inspect():state).packs){
+   if(expected&&item.manifest.id===manifest.id){
+    if(item.conflict||item.origin!=='local'||item.digest!==expected.digest)throw Error('原建筑包来源已变化，请刷新')
+    continue
+   }
    if(item.manifest.id===manifest.id)throw Error(confirm?'此扩展包编号已被占用，请刷新后核对来源':'此扩展包已存在，请先卸载原包或使用其他编号')
    for(const text of Object.values(item.files))existing.add(parseSkill(text).name)
   }
@@ -53,11 +57,17 @@ function packManager(profile,changed){
   if(duplicate)throw Error('设计文档编号已被使用 '+duplicate)
   return names
  }
- async function prepare(file){
+ async function prepare(file,replaceId,rollback=false){
   pending=undefined
-  if(!file)return null
+  if(!file&&!rollback)return null
+  const expected=replaceId===undefined?undefined:state.packs.find(p=>p.manifest.id===replaceId)
   let data
-  if(/\.adapter\.json$/i.test(file)){
+  if(replaceId!==undefined||rollback){
+   if(!expected?.digest||expected.origin!=='local'||expected.conflict)throw Error('请先选择无冲突的本机建筑包')
+   data=rollback?previousPack(home,expected,validate):await readPack(file,validate)
+   if(!data.digest||data.manifest.id!==replaceId||data.digest===expected.digest)
+    throw Error('请选择同一编号且内容不同的建筑包')
+  }else if(/\.adapter\.json$/i.test(file)){
    const stat=await fs.lstat(file)
    if(!stat.isFile()||stat.nlink!==1||stat.size>512*1024)throw Error('请选择普通适配文件，最大 512 KiB')
    const rule=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await fs.readFile(file)))
@@ -67,18 +77,20 @@ function packManager(profile,changed){
   else try{data=await readPack(file,validate)}
   catch(e){if(e.code==='PACK_ABSENT')return readSkill(file);throw e}
   const {manifest,digest}=data
-  const names=await available(data)
+  const names=await available(data,false,expected)
   const token=randomUUID()
-  pending={token,data}
-  return {token,manifest:structuredClone(manifest),names,...(digest?{digest}:{})}
+  pending={token,data,expected,rollback}
+  return {token,manifest:structuredClone(manifest),names,...(digest?{digest}:{}),
+   ...(expected?{replace:{version:expected.manifest.version,digest:expected.digest,rollback}}:{})}
  }
  async function change({action,id,enabled,token}){
-  if(action==='install'){
-   if(!pending||token!==pending.token)throw Error('请重新选择要安装的扩展包')
-   const {data}=pending
+  if(action==='install'||action==='replace'){
+   if(!pending||token!==pending.token||!!pending.expected!==(action==='replace'))throw Error('请重新选择要安装的扩展包')
+   const {data,expected,rollback}=pending
    pending=undefined
-   await available(data,true)
-   await installPack(home,data,validate)
+   await available(data,true,expected)
+   if(expected)await replacePack(home,data,expected,validate,rollback)
+   else await installPack(home,data,validate)
   }else{
    const item=state.packs.find(p=>p.manifest.id===id)
    if(!item)throw Error('找不到扩展包，请重新打开管理面板')

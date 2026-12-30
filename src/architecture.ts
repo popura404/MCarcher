@@ -3,6 +3,7 @@ import type {Building} from './model'
 import {canonicalState} from '../engine/states.ts'
 import {buildingPlan,floorLayout} from '../engine/buildings.ts'
 import {entranceDesign,validateEntrance,type EntranceDesign} from '../engine/entrance.ts'
+import {validateFoundation} from '../engine/foundation.ts'
 
 export const facades:Record<Facade,string>={classic:'原有样式',frame:'明框柱网',ribbon:'水平带窗',masonry:'砖砌拱窗',loggia:'花台外廊'}
 export const crowns:Record<Crown,string>={classic:'原有屋顶',parapet:'天窗围檐',plant:'屋顶机组',garden:'屋顶花园'}
@@ -13,8 +14,13 @@ export const architectureOptions={facade:FACADES,crown:CROWNS,use:FLOOR_USES,fin
 /** Inspector edits are immutable. A custom porch takes a snapshot of the
  * shared dimensions and materials, then remains independent until reset. */
 export function adjustEntrance(d:EntranceDesign,door:string,key:string,value:string|number|boolean){
- const patch={[key]:key.endsWith('Material')?value:Number(value)}
+ const patch={[key]:key.endsWith('Material')||['approach','canopy','rails'].includes(key)?value:Number(value)}
  if(key==='enabled')return d
+ if(key==='kind'){
+  const {material,plinthHeight}=d.base
+  return entranceDesign({...d,base:{kind:value,material,plinthHeight}})
+ }
+ if(key==='maxCut'||key==='maxFill')return entranceDesign({...d,base:{...d.base,[key]:Number(value)}})
  if(key==='height')return entranceDesign({...d,base:{...d.base,plinthHeight:value}})
  if(!door)return entranceDesign({...d,porch:{...d.porch,...patch}})
  const entries=d.entries?.slice()??[]
@@ -33,12 +39,14 @@ export function adjustEntrance(d:EntranceDesign,door:string,key:string,value:str
  return entranceDesign({...d,entries:entries.length?entries:undefined})
 }
 export function validateArchitecture(b:Partial<Building>){
+ if(b.foundationTerrain!==undefined&&!b.entranceDesign)throw Error('地基测高记录缺少台基')
  if(b.entranceDesign!==undefined){
   // Stored objects must already have complete defaults. Accept shorthand
   // only at the constructor / edit boundary, never as a partial snapshot.
   const d=entranceDesign(b.entranceDesign)
   if(!d||!sameEntrance(b.entranceDesign,d))throw Error('工程中的入口配置不完整')
   validateEntrance(b as Building)
+  validateFoundation(b as Building)
  }
  if(b.autoLayout!==undefined&&b.autoLayout!=='classic'&&b.autoLayout!=='program')throw Error('无效的自动陈设布局')
  for(const k of ['facade','crown','use','finish'] as const)

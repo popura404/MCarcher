@@ -250,6 +250,24 @@
 - 放弃时调用 `cancel_district` 并提供 `revision`、`districtId`。接受时调用 `apply_district`，除上述两个参数外还必须明确传入 `confirm: true`。每个会话最多暂存 4 个街区候选，满额时优先移除最早未通过复核的一份，否则移除最早的一份。版本变化或重启后候选失效。普通设计的 `planId` 不可混用。
 - 确认时重读参与分析的原始区块，数据变化则重新试算。整片只产生一条撤销记录。用 `manage_design` 的 `undo` 或 `redo` 回退或恢复，`save_project` 另行保存。对关联世界仍需独立预检、导出施工包及游戏内确认。
 
+### 复核净宽、树木和道路关联
+
+调用 `inspect_district` 并传 `mode="sidewalkWidth"`、`roadId`。比较 `presetMinimum`、`savedWidth`、`required`、`minimum` 和 `minimumSide`。省略 `clearWidth` 优先使用工程记录，显式传值只改变本次查询。检查 `extent` 是整路 `road`、局部 `frontage` 还是未完成 `incomplete`。坡段另查 `headroom`，不要把净高结果当作整路净宽。普通道路可选 `sidewalkDetail` 的 `corners`、`guide`、`drain` 或 `full`，见[人行道说明](城市绿化与人行道.md)。
+
+只换铺面时传 `street.roadId`、`pavingOnly:true` 和 `paving`，不要更改约束。绿化结果中的 `registeredTrees` 是登记数，`trees` 是最终场景中核实的数量，`treesComplete` 表示复核是否完成。可选 `windowSight:true` 对真实窗位退让。滨水绿化另可传 `landscape.promenade:true`。
+
+独立服务的 `manage_design` 传最新 `revision` 和原道路 `id`，用 `action="detach_street"` 解除关联，或用 `action="rebind_street"` 加 `targetRoadId` 改绑。两者保留原物件，允许整体撤销。桌面使用 **文件 → 街道绿化关联**。已有失联记录的修复提示在 `studio_status.streets[].repair`。
+
+### 参数包与年代
+
+从 `studio_status.generators` 选择[对应类型的生成器](建筑包与街区填充.md)。小区、围墙和步道使用 `estate.generator`，种植、街具和新建自动填充使用顶层 `parameterPack`。首次传 `{"ref":"包编号/生成器编号@1"}`，试算和确认按原版本与内容摘要复核。重复当前年代保留参数，改年代可用 `edit.estate.eraMode` 指定 `keep`、`keepWall` 或 `reset`。切换单院年代不会把修改扩散到其他院落。
+
+### 沿街填充与只读重放
+
+未关联存档的平地工程可按[自动填充示例](建筑包与街区填充.md#沿路自动填充)提交 `area` 和 `fill`。每院住宅 `homesPerEstate` 为 2–12 栋，另有沿街楼上限 `maxFrontages`。每批按 `maxParks`、`maxParking`、`maxActivity` 分配公共空间，三项各为 0–4，省略时各 1。
+
+从 `studio_status.fills` 选择一条记录，使用它的 `area` 和 `"fill":{"from":"<该条记录的 from>","mode":"replay"}` 调用 `plan_district`。返回的 `fill.readOnly=true` 表示只能预览。原批次已经手改或锁定时，请改用 `mode="vacant"` 只补空地。核对候选后可按正常流程确认新增物件。桌面 `submit_district` 将相同的 `area` 和 `fill` 放入 `spec`。
+
 ### 新建小区时自动避障
 
 在未关联存档的平地上，先准备一条可见的普通道路。下例沿用[青荫里](住宅小区.md)的场地，南路 `public-south` 从 (−45, 64, 46) 到 (45, 64, 46)，车道宽 7 格、单侧人行道宽 3 格、无路灯。向独立服务的 `plan_district` 提交以下参数。门前中线有一小块禁建区，主门省略 `offset` 让规划器另选门位。
@@ -606,6 +624,8 @@
 ### 建筑与附属构件联动
 
 要放置沿街商住楼，请使用 `template: "china-millennium"` 和 `variant: "shop-house"`。也可直接在 `building.add` 传入 `"assembly":{"recipe":"shop-house","version":1}`。每组包含主体和一件门面投影，占两项操作额度。默认六层，支持 2–17 层、25×13 住宅、入口偏移 +10，限直角旋转。降层保留已编辑的装修，增层补齐新住宅。覆盖依次执行 `resetFloors`、`floorRanges` 和 `floorPlans`，`details: []` 明确清空摆件。首层保持零售用途及五条通道。
+
+**独立住宅** 的 `entranceDesign.base.kind` 支持 `solid`、`piers`、`stepped`、`retaining` 和 `basement`。后四种只在未关联存档的草稿地面或设计地形上采样。传 `base.plinthHeight` 设置 1–4 格高度，`base.maxCut`、`base.maxFill` 分别限制切方和填方。门廊 `porch.approach` 可设为直梯 `straight`、折返梯 `switchback` 或半砖坡道 `ramp`。参考[独立住宅的基座与入口](住宅小区.md#独立住宅的基座与入口)设置净空和预算。用 `inspect_building` 检查当前住宅的 `foundation`。
 
 **给第二间店单设门廊**　在地面 Y 为 64 的空白工程中，用 `studio_status` 返回的当前版本替换 `<revision>`，将以下参数传给 `validate_design`。整楼台基高 3 格，省略 `y` 时首层地板为 Y 67。第二间店的平台深 4 格，直梯 3 级，含梯脚共需预留 8 格。
 

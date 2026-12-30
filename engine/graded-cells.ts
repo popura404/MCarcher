@@ -16,7 +16,7 @@ type Segment={
  p:Paint,a:Point,dx:number,dy:number,dz:number,len:number,arc:number,nx:number,nz:number,
  end?:'circle'|'tee',terminal?:number,turnIn:boolean,turnOut:boolean
 }
-type Hit=GradedCell&{sq:number,seg:Segment,mark:boolean,bulb:boolean}
+type Hit=GradedCell&{sq:number,seg:Segment,mark:boolean,bulb:boolean,drain?:true}
 type Stack={x:number,z:number,hits:Hit[],works?:{road:Road,w:RoadWork}[]}
 type Legacy=(roads:readonly Road[],emit:Emit,clip:Clip)=>void
 type Box={x0:number,x1:number,z0:number,z1:number}
@@ -32,7 +32,7 @@ const material=(kind:BandKind,road:Road,span?:RoadSpan)=>{
 }
 function paint(road:Road):Paint{
  const network=road.network
- if(network&&road.sidewalkProfile!==undefined)throw Error('分级道路请用横断面设置人行道')
+ if(network&&(road.sidewalkProfile!==undefined||road.sidewalkDetail!==undefined))throw Error('分级道路请用横断面设置人行道')
  const legacy:Band[]=[{kind:'lane',width:road.width}]
  if(road.sidewalk){
   legacy.unshift({kind:'sidewalk',width:road.sidewalk})
@@ -316,7 +316,7 @@ function collectLegacy(table:Map<number,Stack>,parts:Segment[],box:Box,legacy:Le
   state=m
   if(previous&&x===previous.x&&z===previous.z&&y===previous.y+1&&m!==AIR)previous.lamp=true
  }
- emit.roadSurface=({x,y,z,roadId,kind})=>{
+ emit.roadSurface=({x,y,z,roadId,kind,drain})=>{
   const list=byId.get(roadId)!
   let sq=Infinity,along=0,lateral=0,seg=list[0]
   for(const s of list){
@@ -327,6 +327,7 @@ function collectLegacy(table:Map<number,Stack>,parts:Segment[],box:Box,legacy:Le
   }
   const p=seg.p,r=p.road,mark=kind==='lane'&&state===p.stripe
   previous={x,y,z,roadId,kind:kind==='lamp_base'?'shoulder':kind,along,lateral,layer:0,structure:'ground',
+   ...(drain?{drain}:{}),
    state:mark?canonicalState(r.material):state,clearance:r.clearance??0,edge:kind!=='lane',crossing:false,
    junction:false,lamp:false,direction:'both',width:p.base.width,sq,seg,mark,bulb:false}
   stack(table,x,z).hits.push(previous)
@@ -412,7 +413,9 @@ export function generateNetworks(roads:readonly Road[],emit:Emit,clip:Clip,legac
   for(const [i,h] of hits.entries()){
    if(h.structure!=='ground')continue
    const lower=hits[i+1]
-   for(let y=Math.max(lower?lower.y+1:-Infinity,h.y-(h.seg.p.road.foundation??0));y<h.y;y++)set(h.roadId,y,'minecraft:stone')
+   const base=Math.max(lower?lower.y+1:-Infinity,h.y-(h.seg.p.road.foundation??0))
+   const drain=h.drain&&!h.junction&&base<=h.y-2
+   for(let y=base;y<h.y;y++)set(h.roadId,y,drain&&y===h.y-1?AIR:drain&&y===h.y-2?'minecraft:stone_bricks':'minecraft:stone')
   }
   for(const {w,road} of works??[]){
    const m=state(w.state)
@@ -438,7 +441,7 @@ export function generateNetworks(roads:readonly Road[],emit:Emit,clip:Clip,legac
   if(emit.roadSurface)for(const h of hits)if(h.y>=lo&&h.y<=hi){
    const kind=drive(h.kind)?'lane':h.kind==='sidewalk'||h.kind==='path'?'sidewalk':'lamp_base'
    emit.source?.(h.roadId)
-   emit.roadSurface({x,y:h.y,z,roadId:h.roadId,kind,cell:surface(h)})
+   emit.roadSurface({x,y:h.y,z,roadId:h.roadId,kind,cell:surface(h),...(h.drain&&!h.junction?{drain:true as const}:{})})
   }
  })
 }

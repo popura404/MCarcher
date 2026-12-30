@@ -1,8 +1,10 @@
 import {buildingEntries,buildingEntrances,buildingGroundY,inBounds,type BuildingEntrance} from '../engine/index.ts'
 import type {Building,Point} from './model'
+import {flight,rampSlab} from '../engine/porch-run.ts'
 import type {DistrictGrid} from './district-sample'
 import {normals,uncertain,type walkers,type Obstruction} from './district-walk'
 import {foundationIssue} from './entrance-support'
+import {terrainBase} from '../engine/foundation.ts'
 import {materialResolver} from './terrain/properties'
 
 export function checkSupport(g:DistrictGrid,b:Building){
@@ -43,7 +45,10 @@ export function entryGroups(b:Building){
      shift+=Math.sign(center-i)
      add(depth)
     }
-    for(let d=depth+1;d<=depth+h+1;d++)add(d)
+    if(porch.approach){
+     for(const {d,u,drop} of flight(porch,h))
+      run.push({x:l.x+d*dx+u*dz,y:b.y+1-drop,z:l.z+d*dz-u*dx})
+    }else for(let d=depth+1;d<=depth+h+1;d++)add(d)
    }
    return {...points,run,aisle,porch}
   })
@@ -81,10 +86,15 @@ export function checkLane(g:DistrictGrid,walk:ReturnType<typeof walkers>,b:Build
  const ground=buildingGroundY(b)
  // A walkable top face alone cannot prove a solid plinth. Include the
  // actual threshold and the reserved indoor aisle as well as the run.
- function support({x,y,z}:Point,stair=false,landing=false):Obstruction|undefined{
+ function support({x,y,z}:Point,stair=false,landing=false,slab=false):Obstruction|undefined{
   if(!inBounds(g.box,x,ground-1,z))return {code:'SEARCH_LIMIT',at:{x,y:ground-1,z}}
   for(let sy=ground-1;sy<y;sy++){
    const cell=g.get(x,sy,z),at={x,y:sy,z},shape=walk.classify(cell)
+   if(slab&&sy===y-1){
+    if(cell.state!==rampSlab||cell.objectId!==b.id||cell.protected||cell.blockEntity)
+     return shape==='unknown'&&cell.state!==rampSlab?walk.unknown(at,cell):{code:'ENTRY_BLOCKED',at}
+    continue
+   }
    if(shape==='unknown')return walk.unknown(at,cell)
    if(shape!==(stair&&sy===y-1?'stairs':'solid'))return {code:'ENTRY_UNSUPPORTED',at}
    if(sy>=ground&&(cell.protected||cell.blockEntity||!landing&&cell.objectId!==b.id))
@@ -94,26 +104,50 @@ export function checkLane(g:DistrictGrid,walk:ReturnType<typeof walkers>,b:Build
  let doubt:Obstruction|undefined
  for(const at of [...aisle,door,outside]){
   const check=walk.stand(at,dir,at===door&&b.style!=='warehouse')
-  const issue='code' in check?check:porch&&at!==outside?support(at):undefined
+  // A suspended floor or cellar has an intentional void underneath it.
+  // Its actual load paths are checked separately by checkSupport.
+  if(!('code' in check)&&terrainBase(b)&&at!==outside){
+   const floor=g.get(at.x,at.y-1,at.z)
+   if(floor.objectId!==b.id||floor.protected||floor.blockEntity)
+    return {code:'ENTRY_BLOCKED',at:{...at,y:at.y-1}}
+  }
+  const issue='code' in check?check:porch&&at!==outside&&!terrainBase(b)?support(at):undefined
   if(issue){
    if(!uncertain(issue))return issue
    doubt??=issue
   }
  }
  if(!porch||doubt)return doubt
+ const extended=flight(porch,b.y-ground)
  for(const [i,at] of run.entries()){
   const {x,y,z}=at,base={x,y:y-1,z}
   if(!inBounds(g.box,x,ground-1,z)||!inBounds(g.box,x,y+1,z))return {code:'SEARCH_LIMIT',at}
-  const current=walk.stand(at,dir)
+  const surface=extended[i-porch.depth]?.surface
+  const slab=surface==='slab'
+  const current=walk.stand(at,dir,false,slab?b.id:undefined)
   if('code' in current)return current
   const [dx,dz]=normals[dir]
-  const onStair=i<run.length-1&&(x-door.x)*dx+(z-door.z)*dz>porch.depth
-  if(current.stairs!==(onStair?dir^2:-1))return {code:'ENTRY_BLOCKED',at:base}
+  const onStair=porch.approach?surface==='out'||surface==='back':
+   i<run.length-1&&(x-door.x)*dx+(z-door.z)*dz>porch.depth
+  if(current.stairs!==(onStair?(surface==='back'?dir:dir^2):-1))return {code:'ENTRY_BLOCKED',at:base}
   if(g.interior[g.index(x,y,z)])return {code:'ENTRY_BLOCKED',at}
-  const issue=support(at,onStair,i===run.length-1)
+  const issue=support(at,onStair,i===run.length-1,slab)
   if(issue)return issue
   const next=run[i+1]
   if(!next)continue
+  if(porch.approach==='ramp'){
+   // Only the owner's exact bottom slabs are walkable here. Check the
+   // swept head volume when leaving a half-step for the lower block.
+   const halfNext=extended[i+1-porch.depth]?.surface==='slab'
+   if(Math.abs(at.y-(slab?0.5:0)-next.y+(halfNext?0.5:0))>0.5)return {code:'ENTRY_BLOCKED',at}
+   if(next.y<at.y){
+    const head={...next,y:at.y+1}
+    if(!inBounds(g.box,head.x,head.y,head.z))return {code:'SEARCH_LIMIT',at:head}
+    const cell=g.get(head.x,head.y,head.z),shape=walk.classify(cell)
+    if(shape!=='air')return shape==='unknown'?walk.unknown(head,cell):{code:'ENTRY_BLOCKED',at:head}
+   }
+   continue
+  }
   const move=normals.findIndex(([dx,dz])=>next.x===x+dx&&next.z===z+dz)
   const step=walk.step(at,current,move)
   if('code' in step)return step

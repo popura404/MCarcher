@@ -29,6 +29,7 @@ export function sourceStamp(project:Project,extra?:unknown){
  if(project.estates)value(project.estates)
  if(project.streets)value(project.streets)
  if(project.landscapes)value(project.landscapes)
+ if(project.fills)value(project.fills)
  value([format,world,ground,zones,stylePresets,project.cityPlans,objects.length,patches.length,catalog?.blocks.length,catalog?.biomes])
  for(const o of objects){
   if(o.kind==='terrain'){

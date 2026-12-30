@@ -10,13 +10,15 @@ import {districtProject,reviewKey,stageBatches} from '../urban/stage'
 import {surveySite} from '../urban/survey'
 import type {DistrictCandidate,DistrictSpec,PlanOptions} from '../urban/types'
 import {plantStreet,slotKey} from './plant'
-import {landscapeNames,profileClear,streetRoad,streetRecord} from './spec'
+import {landscapeNames,profileClear,streetKeys,streetRoad,streetRecord,streetSpec} from './spec'
 import type {LandscapeSpec,PlantResult,StreetLink,StreetRecord} from './types'
-import {buildingConflict,changeTree,plantDigest,treeSite} from './tree'
-import {auditWalkWidth} from './width'
+import {buildingConflict,changeTree,plantDigest} from './tree'
+import {auditTrees} from './tree-review'
+import {auditBoundWidth,auditWalkWidth} from './width'
 import {plantMedian} from './median'
 import {plantPark,auditPark} from './park'
 import {plantWaterfront} from './waterfront'
+import {promenadePrefix} from './promenade'
 
 export function containsBox(a:Bounds,b:Bounds){
  return a.minX<=b.minX&&a.minY<=b.minY&&a.minZ<=b.minZ&&a.maxX>=b.maxX&&a.maxY>=b.maxY&&a.maxZ>=b.maxZ
@@ -57,15 +59,18 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  signal?.throwIfAborted()
  if(project.world||source.world)throw Error('街道绿化仅支持未关联存档的平地工程')
  const stamp=sourceStamp(project)
- const {area,street,landscape:s,tree}=input
- const {roadId,paving,pavingOnly}=street??{}
- const spec={...input,area:previous?.spec.area??area}
+ const {area,street:requested,landscape:s,tree}=input
+ const {roadId,paving,pavingOnly}=requested??{}
  const published=s?findRecord(project,s):streetRecord(project,roadId!)
  if(!published&&((s?project.landscapes:project.streets)?.length??0)>=256)throw Error('同类绿化记录最多保存 256 条')
  // A revision may cover only part of an unaccepted candidate. Keep the
  // rest in a private scene. Re-stage its delta against the real project.
  const working=previous?districtProject(project,previous):project
  const prior=s?findRecord(working,s):streetRecord(working,roadId!)
+ // A paving-only revision inherits the exact working record, including any
+ // unconfirmed revisions. Its audit must never use a temporary lower target.
+ const street=pavingOnly?streetSpec(working,{roadId,paving,pavingOnly}):requested
+ const spec={...input,...(street?{street,seed:street.seed}:{}),area:previous?.spec.area??area}
  const site=prior&&(s||containsBox(prior.area,area)||pavingOnly)?prior.area:
   prior?.links.length?streetExtent(prior.area,spec.area):spec.area
  if(s&&!containsBox(site,area))throw Error('重种范围超出原绿化分区，请使用原范围或另设规划编号')
@@ -93,6 +98,16 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   signal?.throwIfAborted()
   if(source.project!==project||sourceStamp(project)!==stamp)throw Error('工程已更改，请重新规划街道')
  }
+ if(pavingOnly){
+  const changed=streetKeys.split(' ').filter(k=>JSON.stringify(Reflect.get(street!,k))!==JSON.stringify(Reflect.get(requested!,k)))
+  if(changed.length)c.issues.push({code:'PAVING_ONLY_OPTIONS',level:'error',
+   message:'只换铺装不能同时修改 '+changed.join('、')+'。沿用净宽 '+street!.clearWidth+' 格、最低树数 '+street!.minimumTrees+' 棵，请另做完整重种。'})
+ }else if(street&&prior){
+  const old=prior.spec
+  if(street.clearWidth!==old.clearWidth||street.minimumTrees!==old.minimumTrees)
+   c.issues.push({code:'STREET_CONSTRAINTS',level:'warning',message:'街道约束调整，净宽 '+old.clearWidth+' → '+street.clearWidth+
+    ' 格，最低树数 '+old.minimumTrees+' → '+street.minimumTrees+' 棵。请核对重种清单。'})
+ }
  const before=new Map(project.objects.map(o=>[o.id,o])),objects=new Map(working.objects.map(o=>[o.id,o]))
  const priorIds=new Map(prior?.links.map(l=>[slotKey(l.key),l.id]))
  const keep=new Map<string,Item>(),saved=new Map<string,StreetLink>()
@@ -110,7 +125,8 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
    single=changeTree(old,l,tree.palette)
    saved.set(l.key,l)
    replace.add(l.id)
-  }else if(tree||pavingOnly||street&&!street.yard&&l.key.includes('-yard-')||protectedPlant(working,l,old,area)){
+  }else if(tree||pavingOnly||street&&!street.yard&&l.key.includes('-yard-')||
+   l.key.startsWith(promenadePrefix)&&!containsBox(area,site)||protectedPlant(working,l,old,area)){
    keep.set(l.key,old)
    saved.set(l.key,l)
   }else{
@@ -134,6 +150,9 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   if(single){
    result={items:[single],trees:1,shrubs:0,target:1,furniture:0,skipped:[]}
   }else if(s){
+   if(s.kind==='waterfront'&&prior&&'kind' in prior.spec&&!containsBox(area,site)&&
+    (!!s.promenade!==!!prior.spec.promenade||s.promenade&&(s.clearWidth!==prior.spec.clearWidth||s.setback!==prior.spec.setback)))
+    throw Error('请恢复原规划范围后再新建、移除滨水步道或调整步道净宽和退距')
    // Park paths use the original boundary. Apply the edit limit while
    // trying each individual shape, before accepting or moving a slot.
    result=s.kind==='park'?plantPark(scene,s,site,keep,signal,area):plan[s.kind](scene,s,area,keep,signal)
@@ -175,25 +194,27 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
   links.push({key,id,digest:plantDigest(next.get(id)!)})
  }
  const removed=published?.links.filter(l=>before.has(l.id)&&!next.has(l.id)).map(l=>l.id)??[]
- const totals={trees:0,shrubs:0,furniture:0}
+ const totals={shrubs:0,furniture:0}
  for(const l of links){
   const o=next.get(l.id)
   if(!o||o.hidden||l.key.startsWith('path-'))continue
-  if(l.key.startsWith('tree-')){
-   if(visibleTree(o,site))totals.trees++
-  }else totals[l.key.startsWith('bush-')?'shrubs':'furniture']++
+  if(!l.key.startsWith('tree-'))totals[l.key.startsWith('bush-')?'shrubs':'furniture']++
  }
  const skippedCount=result.skipped.length
  if(removed.length&&result.skipped.some(s=>s.reason.includes('上限')))
   c.issues.push({code:'STREET_BUDGET',level:'error',message:'已达本轮绿化数量上限。请缩小范围分区重种，避免遗漏旧物件'})
- const target=result.target+totals.trees-result.trees
  const proposal={...project,objects:proposedStreet(project,c.items,removed)}
  if(single&&tree)keep.set(single.id,next.get(tree.id)!)
- const conflict=buildingConflict(source,keep,signal)??(tree&&treeSite(source,next.get(tree.id)!,s,signal))
+ const conflict=buildingConflict(source,keep,signal)
  if(conflict)c.issues.push(conflict)
  const verify=s?'核对绿化与通行':'核对人行道连续净宽'
  onProgress?.(verify,0,1)
- const summary={...totals,target,skippedCount,skipped:result.skipped.slice(0,32),removed,retained:retained.map(o=>o.id)}
+ const inventory=auditTrees(proposal,s?{version:1,spec:s,area:site,links}:
+  {version:1,spec:street!,area:site,links},signal,tree?.id)
+ const {registered:registeredTrees,valid:trees,complete:treesComplete}=inventory
+ const target=result.target+registeredTrees-result.trees
+ c.issues.push(...inventory.issues)
+ const summary={...totals,target,registeredTrees,trees,treesComplete,skippedCount,skipped:result.skipped.slice(0,32),removed,retained:retained.map(o=>o.id)}
  const {coverage}=result
  if(coverage&&coverage.canopy>coverage.limit)c.issues.push({code:'CANOPY_RETAINED',level:'warning',
   message:'保留树木的树冠已覆盖 '+coverage.canopy+' 格，超过本轮上限 '+coverage.limit+' 格。未移除保留树木'})
@@ -204,8 +225,9 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  const approach=s?.kind==='park'?streetRoad(proposal,s.targetId):paved
  // A local planting cannot narrow inspection to its own footprint. A
  // whole block must pass, including any obstacle outside the edit box.
- const scope=s?.kind==='park'?site:street&&!paving&&!pavingOnly?(single?bounds(single):spec.area):undefined
- const width=approach&&auditWalkWidth(proposal,approach,street?.clearWidth??Math.max(profileClear(approach),s!.clearWidth),signal,scope)
+ const scope=s?.kind==='park'?site:street&&!paving&&!pavingOnly?(single?bounds(single):site):undefined
+ const width=approach&&(street&&scope?auditBoundWidth(proposal,approach,{version:1,spec:street,area:scope,links},street.clearWidth,signal):
+  auditWalkWidth(proposal,approach,street?.clearWidth??Math.max(profileClear(approach),s!.clearWidth),signal,scope))
  if(width?.frontage){
   const {axis,min,max}=width.frontage
   c.issues.push({code:s?'PARK_FRONTAGE':'STREET_FRONTAGE',level:'warning',message:(s?'公园':'绿化')+'两侧净宽仅核对所在街段 '+axis.toUpperCase()+
@@ -214,7 +236,7 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  if(s){
   const record=single?structuredClone(findRecord(project,s)!):{version:1 as const,spec:s,area:site,links}
   proposal.landscapes=[...project.landscapes?.filter(r=>r.spec.key!==s.key)??[],record]
-  c.landscape={...summary,...cover,record,width,paths:links.filter(l=>l.key.startsWith('path-park-')).length}
+  c.landscape={...summary,...cover,record,width,paths:links.filter(l=>l.key.startsWith('path-park-')||l.key.startsWith(promenadePrefix)).length}
   if(!links.length&&!removed.length)c.issues.push({code:'LANDSCAPE_EMPTY',level:'error',message:'此范围没有可布置的绿化，请检查目标、密度与退让距离'})
   if(s.kind==='park')try{auditPark(proposal,s,site,signal)}catch(e){
    check()
@@ -230,13 +252,11 @@ export async function computeGreenery(source:SamplingContext,input:DistrictSpec,
  }
  c.network.connected=!width||width.complete&&width.passed
  for(const side of width?.sides??[])if(!side.passed)c.issues.push({code:'SIDEWALK_WIDTH',level:'error',point:side.point,
-  message:(side.side==='left'?'左':'右')+'侧净宽 '+side.minimum+' 格，要求 '+width!.required+' 格。'+(side.reason??'请移开障碍或调整道路')})
+  message:(side.side==='left'?'左':'右')+'侧净宽 '+side.minimum+' 格，要求 '+width!.required+' 格。'+
+   (side.reason??'')+(side.point?' ('+[side.point.x,side.point.y,side.point.z].join(', ')+')':'')+'。请移开障碍或加宽人行道。'})
  if(width&&!width.complete)c.issues.push({code:'SIDEWALK_UNKNOWN',level:'error',message:'未能完成整条路的净宽复核，请检查道路或缩小范围'})
- const config=s??street!
- if(totals.trees<config.minimumTrees)c.issues.push({code:'TREE_MINIMUM',level:'error',
-  message:'实际 '+totals.trees+' 棵，最低要求 '+config.minimumTrees+' 棵，还差 '+(config.minimumTrees-totals.trees)+' 棵'})
- else if(target>totals.trees)c.issues.push({code:'TREE_TARGET',level:'warning',
-  message:'目标 '+target+' 棵，实际 '+totals.trees+' 棵。其余 '+(target-totals.trees)+' 个位置改种灌木或留空'})
+ if(treesComplete&&target>registeredTrees&&trees>=(s??street!).minimumTrees)c.issues.push({code:'TREE_TARGET',level:'warning',
+  message:'目标 '+target+' 棵，有效 '+trees+' 棵。另有 '+(target-registeredTrees)+' 个位置改种灌木或留空'})
  for(const r of project.estates??[]){
   if(!r.spec.estate.gates.some(g=>g.targetRoadIds[0]===roadId)&&!touches(r.spec.area,spec.area))continue
   const audit=await auditEstate(proposal,r,signal)

@@ -1,14 +1,15 @@
 import type {GradedCell,RoadNetwork} from './road-types.ts'
-import {readSidewalkProfile,validateSidewalk,type SidewalkProfile} from './sidewalk.ts'
+import {readSidewalkProfile,sidewalkAllowance,validateSidewalk,validateSidewalkDetail,type SidewalkDetail,type SidewalkProfile} from './sidewalk.ts'
 import {buildingGeometry,normalizeBuildingRotation} from './building-geometry.ts'
-import {buildingGroundY,entranceDesign,porchParts,validateEntrance,type EntranceDesign} from './entrance.ts'
+import {entranceDesign,porchParts,validateEntrance,type EntranceDesign} from './entrance.ts'
+import {foundationBottom} from './foundation.ts'
 /** Integer world block coordinates. All range endpoints are inclusive. */
 export interface Point { x:number; y:number; z:number }
 export interface Bounds { minX:number; minY:number; minZ:number; maxX:number; maxY:number; maxZ:number }
 export type Clip = Partial<Bounds>
 /** source is optional. The desktop compiler uses it to track which design
  * owns the last write at a position, without duplicating geometry rules. */
-export type RoadSurface = Point & {roadId:string,kind:'lane'|'sidewalk'|'lamp_base',cell?:GradedCell}
+export type RoadSurface = Point & {roadId:string,kind:'lane'|'sidewalk'|'lamp_base',cell?:GradedCell,drain?:true}
 export type Emit = ((x:number, y:number, z:number, state:string) => void) & {
   source?:(id:string)=>void
   /** Merged road tops only. Subsequent design layers can still cover these. */
@@ -27,6 +28,7 @@ export interface Road extends Common {
   sidewalk:number
   /** Ordinary roads only. Omitted for the original single-material edge. */
   sidewalkProfile?:SidewalkProfile
+  sidewalkDetail?:SidewalkDetail
   markings:boolean
   lamps:boolean
   material:string
@@ -95,6 +97,8 @@ export interface Building extends Common, Point {
   doorOffset:number
   /** y remains the floor block, independent of the exposed plinth. */
   entranceDesign?:EntranceDesign
+  /** Surveyed grade minus entrance datum in local Z-major order. Omitted on level ground. */
+  foundationTerrain?:number[]
   furnished:boolean
   split:boolean
   /** Sparse, zero-based overrides. Storey zero is the ground floor. */
@@ -142,12 +146,14 @@ export function makeRoad(id:string, points:readonly Point[], options:Partial<Roa
   const profile=options.sidewalkProfile===undefined?undefined:readSidewalkProfile(options.sidewalkProfile)
   const sidewalk=options.sidewalk===undefined?profile?.width??2:options.sidewalk
   validateSidewalk(options.sidewalkProfile,sidewalk,options.network)
-  return {
+  const road:Road={
     name:'道路',markings:true, lamps:false, material:'minecraft:black_concrete',
     sidewalkMaterial:profile?.material??'minecraft:smooth_stone', markingMaterial:'minecraft:yellow_concrete',
     ...options, kind:'road', id, points:points.map(point),
     width:limitInt(options.width,1,255,7), sidewalk
   }
+  validateSidewalkDetail(road)
+  return road
 }
 const MATERIALS:Record<BuildingStyle,Pick<Building,'wall'|'floor'|'roof'|'glass'>> = {
   warehouse:{wall:'minecraft:light_gray_concrete',floor:'minecraft:smooth_stone',roof:'minecraft:blue_concrete',glass:'minecraft:light_blue_stained_glass'},
@@ -188,7 +194,8 @@ export function roadRadius(r:Road):number {
     if(r.network.works?.length)return (bulb?width:Math.floor(width/2))+3.5
     return bulb?width+.5:width/2
   }
-  return limitInt(r.width,1,255,7)/2+Math.max(r.lamps?1:0,limitInt(r.sidewalk,0,64,2))
+  const width=limitInt(r.sidewalk,0,64,2)
+  return limitInt(r.width,1,255,7)/2+Math.max(r.lamps?1:0,width+sidewalkAllowance(r.sidewalkDetail,width))
 }
 
 interface RoadRun {
@@ -244,7 +251,7 @@ export function roadPath(points:Point[]):RoadPath {
 /** The front projection must never move the body's minimum corner. */
 export function buildingRegions(b:Building,includeLanding=false){
   const {width,depth}=buildingGeometry(b)
-  const body={minX:b.x,maxX:b.x+width-1,minZ:b.z,maxZ:b.z+depth-1,minY:buildingGroundY(b),maxY:b.y+b.floors*FLOOR_HEIGHT+2}
+  const body={minX:b.x,maxX:b.x+width-1,minZ:b.z,maxZ:b.z+depth-1,minY:foundationBottom(b),maxY:b.y+b.floors*FLOOR_HEIGHT+2}
   return [body,...porchParts(b).filter(r=>includeLanding||r.kind!=='landing')]
 }
 
@@ -287,7 +294,7 @@ export function objectBounds(obj:SceneObject):Bounds {
   }
   const box={minX:x,minY:y,minZ:z,maxX:x+(swapped?d:w)-1,maxY:y+h-1,maxZ:z+(swapped?w:d)-1}
   if(!prefab&&obj.entranceDesign){
-    box.minY=buildingGroundY(obj)
+    box.minY=foundationBottom(obj)
     for(const a of porchParts(obj))if(a.kind!=='landing'){
       box.minX=Math.min(box.minX,a.minX);box.maxX=Math.max(box.maxX,a.maxX)
       box.minZ=Math.min(box.minZ,a.minZ);box.maxZ=Math.max(box.maxZ,a.maxZ)

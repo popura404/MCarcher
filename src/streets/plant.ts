@@ -13,6 +13,7 @@ import {facility,roofed} from './facilities'
 import {facing,streetSlots,type Slot} from './slots'
 import {slotKey} from './spec'
 import {treeName} from './tree'
+import {windowGap,windowRays} from './windows'
 import type {LandscapeSpec,PlantResult,StreetSpec} from './types'
 
 export {slotKey}
@@ -80,7 +81,8 @@ function siteMask(project:Project,road:Road,s:StreetSpec,area:Bounds,signal?:Abo
   const b=bounds(o)
   if(!touches(b,clip))continue
   if(o.kind==='building'){
-   const gap=s.avoidWindows===undefined?1:s.avoidWindows?3:0
+   const gap=windowGap(s)
+   if(s.windowSight)windowRays(o,{...clip,minY:y0},charge,(x,y,z)=>{mask[index(x,z)]|=1<<(y-y0)})
    for(const q of buildingRegions(o,true))paint(q.minX-gap,q.minZ-gap,q.maxX+gap,q.maxZ+gap,ALL|BUILDING)
    for(const e of buildingEntries(o))for(const {x,z,dx,dz} of e.lanes){
     const run=Math.max(entranceReach(o)+3,10)

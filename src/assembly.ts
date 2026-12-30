@@ -3,7 +3,7 @@ import {newAssembly,derivedPrefabs} from './assembly-data'
 import {checkShopShape,shopFloorPlans} from './assembly-recipes/shop-house'
 import {cost,checkRange} from './design-limits'
 import {MAX_CELLS,type Budget} from './structure'
-import {checkEntranceSite} from './entrance-site'
+import {checkEntranceSite,surveyBase} from './entrance-site'
 
 export function changedItems(before:Item[],after:Item[]){
  const old=new Map(before.map(o=>[o.id,o]))
@@ -60,6 +60,7 @@ export function checkedEdit(p:Project,next:Item,old?:Item,area?:Bounds,budget=em
   if(old?.kind==='building'&&next.floors>old.floors)
    next={...next,floorPlans:shopFloorPlans(next.floorPlans,next.floors,old.floors)}
  }
+ if(next.kind==='building')next=surveyBase(p,next)
  valid(next)
  const after=next.kind==='building'&&next.assembly?[next,...derivedPrefabs(next,budget)]:[next]
  for(const o of after){
